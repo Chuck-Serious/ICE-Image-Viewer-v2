@@ -1,0 +1,86 @@
+<!-- -->
+<!-- index.html -->
+<!-- -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Image Viewer</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: white;
+            color: darkgray;
+        }
+        .directory-list {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+        }
+        .directory-list a {
+            margin-bottom: 10px;
+            text-decoration: none;
+            color: blue;
+        }
+        .directory-list a:hover {
+            text-decoration: underline;
+        }
+        .dark-mode {
+            background-color: black;
+            color: #cccccc; /* Ändern Sie die Schriftfarbe auf Grau */
+        }
+        .dark-mode .directory-list a {
+            color: #cccccc; /* Ändern Sie die Schriftfarbe auf Grau */
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Select a Directory</h1>
+        <button id="darkModeToggle">Dark Mode</button>
+    </div>
+    <div class="directory-list">
+        {% if current_directory %}
+            <a href="{{ url_for('navigate', subdirectory=parent_directory) }}">> zurück <</a>
+            <a href="{{ url_for('view_directory', subdirectory=current_directory) }}">{{ current_directory }}</a>
+        {% endif %}
+        {% for subdirectory in subdirectories %}
+            <a href="{{ url_for('navigate', subdirectory=os.path.join(current_directory, subdirectory)) }}">{{ subdirectory }}</a>
+        {% endfor %}
+    </div>
+
+    <script>
+        document.getElementById('darkModeToggle').addEventListener('click', function() {
+            document.body.classList.toggle('dark-mode');
+            var button = document.getElementById('darkModeToggle');
+            if (document.body.classList.contains('dark-mode')) {
+                button.textContent = 'Bright Mode';
+            } else {
+                button.textContent = 'Dark Mode';
+            }
+        });
+
+        // Speichern des Dark-Modus-Zustands im Local Storage
+        if (localStorage.getItem('darkMode') === 'enabled') {
+            document.body.classList.add('dark-mode');
+            document.getElementById('darkModeToggle').textContent = 'Bright Mode';
+        }
+
+        // Speichern des Dark-Modus-Zustands im Local Storage beim Ändern
+        document.getElementById('darkModeToggle').addEventListener('click', function() {
+            if (document.body.classList.contains('dark-mode')) {
+                localStorage.setItem('darkMode', 'enabled');
+            } else {
+                localStorage.setItem('darkMode', 'disabled');
+            }
+        });
+    </script>
+</body>
+</html>
+

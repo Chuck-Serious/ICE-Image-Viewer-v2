@@ -1,0 +1,219 @@
+<!-- -->
+<!-- view.html -->
+<!-- -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Image Viewer</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: white;
+            color: black;
+        }
+        .header {
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .header p {
+            margin: 0;
+        }
+        .image-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 80vh;
+        }
+        .image-container img {
+            max-width: 100%;
+            max-height: 100%;
+            cursor: pointer;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0, 0, 0, 0.8);
+        }
+        .modal-content {
+            margin: auto;
+            display: block;
+            width: 80%;
+            max-width: 1200px;
+        }
+        .close {
+            position: absolute;
+            top: 15px;
+            right: 35px;
+            color: #f1f1f1;
+            font-size: 40px;
+            font-weight: bold;
+            transition: 0.3s;
+        }
+        .close:hover,
+        .close:focus {
+            color: #bbb;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .navigation {
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            margin-top: 20px;
+        }
+        .navigation button {
+            margin-right: 10px;
+        }
+        .dark-mode {
+            background-color: black;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <p>Create Date: {{ exif_data['CreateDate'] }} | Real Name: {{ exif_data['FileName'] }} | Orientation: {{ exif_data['Orientation'] }} | Image Width: {{ exif_data['ImageWidth'] }} | Image Height: {{ exif_data['ImageHeight'] }}</p>
+        <!-- Neue Änderung: Anzeige der Anzahl der bearbeiteten Dateien -->
+        <p>{{ current_index }}/{{ total_images }} Dateien bearbeitet</p>
+    </div>
+    <div class="navigation">
+        <!-- <button onclick="window.location.href='{{ url_for('index') }}'">Back to Directory</button> -->
+        <button onclick="goBackOneLevel()">Back to Directory</button>
+        {% if prev_image %}
+            <button onclick="window.location.href='{{ url_for('view_image', subdirectory=subdirectory, image=prev_image) }}'">Previous</button>
+        {% endif %}
+        <!-- Neue Änderung: GoTo Button hinzugefügt -->
+        <button onclick="showGoToDialog()">GoTo</button>
+        {% if next_image %}
+            <button onclick="window.location.href='{{ url_for('view_image', subdirectory=subdirectory, image=next_image) }}'">Next</button>
+        {% endif %}
+        <button onclick="window.location.href='{{ url_for('rotate_image', subdirectory=subdirectory, image=image, orientation='normal') }}'">Horizontal (normal)</button>
+        <button onclick="window.location.href='{{ url_for('rotate_image', subdirectory=subdirectory, image=image, orientation='cw90') }}'">Rotate 90 CW</button>
+        <button onclick="window.location.href='{{ url_for('rotate_image', subdirectory=subdirectory, image=image, orientation='cw180') }}'">Rotate 180</button>
+        <button onclick="window.location.href='{{ url_for('rotate_image', subdirectory=subdirectory, image=image, orientation='cw270') }}'">Rotate 270 CW</button>
+
+        <button id="darkModeToggle" style="margin-left: auto;">Dark Mode</button>
+    </div>
+    <div class="image-container">
+        <!-- <img src="{{ url_for('serve_image', subdirectory=subdirectory, image=image) }}" alt="{{ image }}" onclick="openModal()"> -->
+        <img src="{{ url_for('serve_image', subdirectory=subdirectory, image=image) }}?cache_buster={{ cache_buster }}" alt="{{ image }}" onclick="openModal()">
+    </div>
+    <!--  # Neu -->
+    <div id="goToDialog" style="display: none;">
+        <input type="text" id="goToInput" placeholder="Enter image number">
+        <button onclick="goToImage()">Go</button>
+        <button onclick="closeGoToDialog()">Close</button>
+    </div>
+
+    <div id="myModal" class="modal">
+        <span class="close" onclick="closeModal()">&times;</span>
+        <img class="modal-content" id="modalImg">
+    </div>
+
+    <div id="goToDialog" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeGoToDialog()">&times;</span>
+            <p>Go to image number:</p>
+            <input type="number" id="goToInput" min="1" max="{{ total_images }}">
+            <button onclick="goToImage()">Go</button>
+        </div>
+    </div>
+
+    <script>
+        function goBackOneLevel() {
+            var currentPath = window.location.pathname;
+            var pathSegments = currentPath.split('/');
+            if (pathSegments.length > 3) {
+                pathSegments.splice(1, 1); // Entferne das zweite Segment ("/view")
+                pathSegments.pop(); // Entferne das letzte Segment (Bildname)
+                var newPath = pathSegments.join('/');
+                window.location.href = newPath;
+            } else {
+                window.location.href = '{{ url_for('index') }}'; // Fallback zur Startseite
+            }
+        }
+
+        function openModal() {
+            var modal = document.getElementById("myModal");
+            var modalImg = document.getElementById("modalImg");
+            modal.style.display = "block";
+            modalImg.src = event.target.src;
+        }
+
+        function closeModal() {
+            var modal = document.getElementById("myModal");
+            modal.style.display = "none";
+        }
+
+        window.onclick = function(event) {
+            var modal = document.getElementById("myModal");
+            if (event.target == modal) {
+                modal.style.display = "none";
+            }
+        }
+
+        document.getElementById('darkModeToggle').addEventListener('click', function() {
+            document.body.classList.toggle('dark-mode');
+            var button = document.getElementById('darkModeToggle');
+            if (document.body.classList.contains('dark-mode')) {
+                button.textContent = 'Bright Mode';
+                localStorage.setItem('darkMode', 'enabled');
+            } else {
+                button.textContent = 'Dark Mode';
+                localStorage.setItem('darkMode', 'disabled');
+            }
+        });
+
+        // Abrufen des Dark-Modus-Zustands im Local Storage
+        if (localStorage.getItem('darkMode') === 'enabled') {
+            document.body.classList.add('dark-mode');
+            document.getElementById('darkModeToggle').textContent = 'Bright Mode';
+        }
+
+
+        // Funktionen für das GoTo Dialogfeld
+        function showGoToDialog() {
+            var dialog = document.getElementById("goToDialog");
+            dialog.style.display = "block";
+        // Fokussieren des Eingabefelds # Neu
+        document.getElementById("goToInput").focus();
+        }
+
+        function closeGoToDialog() {
+            var dialog = document.getElementById("goToDialog");
+            dialog.style.display = "none";
+        }
+
+        function goToImage() {
+            var input = document.getElementById("goToInput");
+            var imageNumber = parseInt(input.value);
+            if (imageNumber >= 1 && imageNumber <= {{ total_images }}) {
+                var imageList = {{ image_list | safe }};
+                var image = imageList[imageNumber - 1];
+                window.location.href = '{{ url_for('view_image', subdirectory=subdirectory, image='') }}' + image;
+            }
+            closeGoToDialog();
+        }
+        // Event-Listener für die Enter-Taste # Neu
+        document.addEventListener('DOMContentLoaded', function() {
+            var input = document.getElementById("goToInput");
+            input.addEventListener('keyup', function(event) {
+                if (event.key === 'Enter') {
+                    goToImage();
+                }
+            });
+        });
+    </script>
+</body>
+</html>
+

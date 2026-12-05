@@ -1,0 +1,16 @@
+services:
+  image-viewer:
+    build: .
+    ports:
+      - 5000:5000
+    container_name: ICE-Image-Viewer
+    volumes:
+      - /mnt/Daten/Pictures:/app/images
+      - /mnt/Daten/Logos:/app/images/Logos
+#      - /mnt/daten/photo:/app/images
+#      - /mnt/daten/Bilder:/app/images
+    restart: 'unless-stopped'
+
+# docker-compose up -d --build
+# docker-compose down
+
