@@ -9,5 +9,14 @@ Fachbegriffe des Projekts. Neue Begriffe sofort ergänzen (Consumer-Regeln: `doc
 | **Logo** | Kleingrafik, klassisch unter `Logos/` separat einge.mountet; in v0.1 doppelt gemountet (siehe ADR-Backup) |
 | **Orientation** | EXIF-Tag, das die hardware-/kameraseitige Rotation eines Bildes beschreibt; die App setzt es **direkt in der Originaldatei** (exiftool `-overwrite_original`). |
 | **Cache-Buster** | Zeitstempel in URL/Session, der Clients (bes. Cloudflare) zwingt, frisch gedrehte Bilder neu zu laden statt aus dem Cache. |
-| **Tracer Bullet** | Ticket-Typ: vertikal durch alle Schichten gehenderMinimal-Schnitt (von Ticket v2 Pocock `to-tickets`). |
+| **Tracer Bullet** | Ticket-Typ: vertikal durch alle Schichten gehender Minimal-Schnitt (nach Matt Pocock `to-tickets`). |
 | **Legacy** | Der v0.1-Code, unverändert unter `legacy/` archiviert als Referenz für den Neubau. |
+| **Gerätetoken** | Langlebiges Authentifizierungs-Token pro Gerät, nach einmaliger Code-Einlösung im Benutzerportal hinterlegt (ADR-0003). |
+| **Flag** | Einzelne Benutzerberechtigung (`download`, `upload`, `rotate`, `mark_private`, `edit_description`, `edit_capture_date`) – kein Rollensystem (ADR-0003). |
+| **Filmstreifen** | Horizontale Bildfolge um das aktuelle Bild: links Chronik, rechts Warteschlange gemäß Filter/Sortierung (ADR-0005). |
+| **Einstellungen (Zone)** | Obere UI-Zone oberhalb des Bildes; mobil perSwipe nach unten bildüberdeckend (ADR-0005). |
+| **Metadaten-Zone** | Untere UI-Zone: EXIF-Daten, Orientierung, Favorit, Beschreibungstext; mobil perSwipe nach oben (ADR-0005). |
+| **Speichern-beim-Zurückkehren** | Regel: Änderungen einer Zone werden beim Zuklappen committed und wirksam (ADR-0005). |
+| **Privat** | Globaler Bildstatus: sichtbar nur für Markierer und Admin; Ersatz fürs Löschen (ADR-0006). |
+| **Ungesehen** | Pro-Benutzer-Status (automatisch beim Anzeigen); Basis des Default-Filters „neueste ungesehene“ (ADR-0006). |
+| **Wrap-around** | Blättern über die Filtergrenze: letztes → erstes Bild (und zurück) mit Hinweis (ADR-0005). |

@@ -1,7 +1,7 @@
 # ADR-0002: Themenliste für den Neubau (offen bis zum Grilling)
 
 **Datum:** 2026-12-05
-**Status:** Vorgeschlagen – wird durch `grill-with-docs` entschieden
+**Status:** Aufgelöst – alle Themen durch ADR-0003 … 0008 entschieden (Grilling-Runde 1–7, 2026-12-05); Spec: `docs/SPEC.md`
 
 ## Kontext
 

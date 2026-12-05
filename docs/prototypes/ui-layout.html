@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<style>
+  :root{color-scheme:light}
+  body{font-family:sans-serif;margin:0;padding:16px;color:#222;background:#fff}
+  h2{margin:8px 0 4px;font-size:16px}
+  p.sub{margin:0 0 14px;font-size:12px;color:#666}
+  .frame{display:flex;gap:16px;flex-wrap:wrap}
+  .device{border:2px solid #333;border-radius:12px;overflow:hidden;width:340px;height:640px;display:flex;flex-direction:column;position:relative;background:#111;color:#eee}
+  .phone{width:280px;height:600px}
+  .zone{padding:6px 10px;font-size:11px;line-height:1.5}
+  .lbl{font-weight:bold;letter-spacing:.4px;text-transform:uppercase;font-size:10px}
+  .settings{background:#1d2b45;flex:0 0 34%;border-bottom:2px dashed #5b7bb4;display:flex;align-items:center;justify-content:center;text-align:center}
+  .meta{background:#20301f;flex:0 0 30%;border-top:2px dashed #6fae6f;display:flex;align-items:center;justify-content:center;text-align:center}
+  .strip{flex:1;display:flex;position:relative}
+  .cell{flex:1;display:flex;align-items:center;justify-content:center;font-size:11px;text-align:center}
+  .prev,.next{opacity:.45;background:#181818}
+  .cur{background:#232323;font-size:13px;font-weight:bold}
+  .arrow{position:absolute;top:50%;transform:translateY(-50%);font-size:20px;opacity:.6}
+  .sw{position:absolute;left:6px;right:6px;height:26px;display:flex;align-items:center;justify-content:center;font-size:10px;color:#9db7e8}
+  .sw.up{top:2px}.sw.down{bottom:2px;color:#9ed89e}
+  .ghost{opacity:.35;font-style:italic}
+  ul.names{font-size:12.5px;line-height:1.7;columns:2;gap:24px;margin:6px 0 0;padding-left:18px}
+  .warn{font-size:11px;color:#a05a00;background:#fff7e0;border:1px solid #e8d49a;border-radius:6px;padding:6px 10px;margin-top:12px;display:inline-block}
+</style>
+</head>
+<body>
+<div class="frame">
+
+  <div class="device phone">
+    <div class="sw up">▲ eingeklappt: kleiner Griff – nach unten wischen ⇒ voll überdeckend ▲</div>
+    <div class="zone settings"><div><span class="lbl" style="color:#9db7e8">EINSTELLUNGEN</span><br>(Mobile: überdeckt das Bild<br>auf Vollbildgröße)</div></div>
+    <div class="strip">
+      <div class="cell prev">vorheriges Bild</div>
+      <div class="cell cur">AKTUELLES BILD<br>(Vollbild)</div>
+      <div class="cell next">nächstes Bild</div>
+      <div class="arrow" style="left:8px">‹</div><div class="arrow" style="right:8px">›</div>
+    </div>
+    <div class="zone meta"><div><span class="lbl" style="color:#9ed89e">METADATEN &amp; BESCHREIBUNG</span><br>(Mobile: wischt über das Bild,<br>enthält Textfeld)</div></div>
+    <div class="sw down">▼ nach oben wischen ⇒ fährt auf / deckt Bild ab ▼</div>
+  </div>
+
+  <div class="device">
+    <div class="zone settings" style="flex-basis:26%"><div><span class="lbl" style="color:#9db7e8">EINSTELLUNGEN</span><br>Maus an oberen Rand halten<br><span class="ghost">inkl. Benutzerprofil, Sprache,<br>Dark Mode, Upload, Abmelden*</div></div></div>
+    <div class="strip">
+      <div class="cell prev">vorheriges Bild<br>(Chronik)</div>
+      <div class="cell cur">AKTUELLES BILD<br>(so groß wie das Browserfenster)</div>
+      <div class="cell next">nächstes Bild<br>(gemäß Filter)</div>
+    </div>
+    <div class="zone meta" style="flex-basis:34%"><div><span class="lbl" style="color:#9ed89e">METADATEN &amp; BESCHREIBUNG</span><br>Datum · Kamera · Dateiname · Größe · Orientierung · Kommentar <span class="ghost">(Bearbeitung je Berechtigung)</span></div></div>
+  </div>
+
+</div>
+<ul class="names">
+  <li><b>Aktuelles Bild</b> – Zentrum, Vollbild</li>
+  <li><b>Filmstreifen</b> – links zurück, rechts vorwärts</li>
+  <li><b>Einstellungen</b> – obere Zone (Mobile: Swipe abwärts)</li>
+  <li><b>Metadaten &amp; Beschreibung</b> – untere Zone (Mobile: Swipe aufwärts)</li>
+  <li>* <b>Benutzerportal</b> = Bereich <i>innerhalb</i> der Einstellungen, nicht eigene Seite</li>
+</ul>
+<div class="warn">Grau (= ohne Berechtigung) ● Aktionen wie Drehen/Privat/Download bleiben am Bild bzw. in Einstellungen – <b>nächster Festlegungsschritt</b>.</div>
+</body>
+</html>
