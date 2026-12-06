@@ -102,6 +102,54 @@ def viewer(request: Request):
     )
 
 
+@router.get("/diagnose", response_class=HTMLResponse)
+def diagnose():
+    """Selbstauskunft des Browsers (nur für den Prototype, unbestritten nacktes HTML).
+
+    Beantwortet: Kommt frisches HTML an? Greift JS? Was liefert /api/albums
+    DURCH DIESEN BROWSER (mit dessen Cache) gesehen? Alles ohne externe
+    Dateien – die Seite selbst ist der Messfühler.
+    """
+    return HTMLResponse(content="""<!doctype html>
+<html lang="de"><meta charset="utf-8"><title>ICE-Diagnose</title>
+<style>body{font-family:sans-serif;background:#111;color:#eee;padding:1rem}
+td{padding:.3rem .6rem;border-bottom:1px solid #333}#tabelle td:first-child{color:#9aa}</style>
+<h1>ICE-Browser-Diagnose</h1>
+<table id="tabelle"></table>
+<script>
+const zeilen = [];
+const melde = (k, v) => { zeilen.push([k, String(v)]);
+  document.getElementById('tabelle').innerHTML =
+    zeilen.map(([a,b])=>'<tr><td>'+a+'</td><td>'+b+'</td></tr>').join(''); };
+
+melde('JavaScript', 'aktiv');
+melde('UA', navigator.userAgent);
+
+// 1) Was meldet /auth/me durch den Browser-Cache?
+fetch('/auth/me', {cache:'default'}).then(async r =>
+  melde('/auth/me (Cache=Normal)', r.status + ' ' + (await r.text()).slice(0,60)))
+.catch(e => melde('/auth/me', 'FEHLER ' + e));
+
+// 2) Was meldet /api/albums normal?
+fetch('/api/albums', {cache:'default'}).then(async r =>
+  melde('/api/albums (Cache=Normal)', r.status + ' ' + (await r.text()).slice(0,80)))
+.catch(e => melde('/api/albums', 'FEHLER ' + e));
+
+// 3) Frisch erzworchenes / – enthält es das Build-Badge?
+fetch('/', {cache:'reload'}).then(async r => {
+  const t = await r.text();
+  const m = t.match(/Build ([a-f0-9]+)/);
+  melde("HTML '/' mit cache:reload", 'Badge: ' + (m ? m[1] : 'NICHT GEFUNDEN'));
+}).catch(e => melde("HTML '/'", 'FEHLER ' + e));
+
+// 4) Normales / (wie ein Klick auf die Startseite):
+fetch('/', {cache:'default'}).then(async r => {
+  const t = await r.text();
+  const m = t.match(/Build ([a-f0-9]+)/);
+  melde("HTML '/' normal", 'Badge: ' + (m ? m[1] : 'NICHT GEFUNDEN'));
+}).catch(e => melde("HTML '/' normal", 'FEHLER ' + e));
+</script>""")
+
 @router.get("/impressum", response_class=HTMLResponse)
 def impressum(request: Request):
     """Impressums-Stub (rechtlicher Mindestinhalt kommt mit TB-12)."""
