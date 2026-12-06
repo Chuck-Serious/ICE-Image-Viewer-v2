@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from app.deps import get_connection
 from app.routes_auth import normalisiere_email
+from app.schema import FLAG_COLUMNS
 from app.security import generate_invite_code, invite_expiry, tokens_match
 
 
@@ -78,6 +79,53 @@ def approve_freigeben(payload: EmailIn, conn=Depends(get_connection)) -> dict:
         "INSERT INTO invite_codes (code, user_id, created_at, expires_at)"
         " VALUES (?, ?, ?, ?)",
         (code, benutzer_id, erstellt.isoformat(), invite_expiry(erstellt).isoformat()),
+    )
+    conn.commit()
+    return {"email": email, "code": code}
+
+
+class NewUserIn(BaseModel):
+    """Body von POST /admin/users (Voreintrag mit Flags, ADR-0003)."""
+
+    email: str
+    download: bool = False
+    upload: bool = False
+    rotate: bool = False
+    mark_private: bool = False
+    edit_description: bool = False
+    edit_capture_date: bool = False
+    is_admin: bool = False
+
+
+@router.post("/users", status_code=201)
+def lege_benutzer_an(payload: NewUserIn, conn=Depends(get_connection)) -> dict:
+    """Trägt einen Benutzer vorab mit Flags ein und erzeugt seinen Einösecode (ADR-0003).
+
+    Dies ist der Weg „Admin hinterlegt E-Mails vorab“: Der Account existiert
+    ab sofort mit seinen Flags, erst die Einlösung des Codes legt ein Gerät an.
+    """
+    email = normalisiere_email(payload.email)
+    if not email:
+        raise HTTPException(status_code=422, detail="E-Mail fehlt")
+    if conn.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
+        raise HTTPException(status_code=409, detail="E-Mail bereits hinterlegt")
+
+    flag_werte = {flag: int(getattr(payload, flag)) for flag in FLAG_COLUMNS}
+    spalten = ",".join(FLAG_COLUMNS)
+    platzhalter = ",".join("?" * len(FLAG_COLUMNS))
+    cursor = conn.execute(
+        f"INSERT INTO users (email, {spalten}, is_admin, created_at)"
+        f" VALUES (?, {platzhalter}, ?, ?)",
+        (email, *flag_werte.values(), int(payload.is_admin),
+         datetime.now(timezone.utc).isoformat()),
+    )
+
+    code = generate_invite_code()
+    erstellt = datetime.now(timezone.utc)
+    conn.execute(
+        "INSERT INTO invite_codes (code, user_id, created_at, expires_at)"
+        " VALUES (?, ?, ?, ?)",
+        (code, cursor.lastrowid, erstellt.isoformat(), invite_expiry(erstellt).isoformat()),
     )
     conn.commit()
     return {"email": email, "code": code}
