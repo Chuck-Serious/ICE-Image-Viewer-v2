@@ -17,6 +17,7 @@ implementiert.
 """
 
 import os
+import sqlite3
 from typing import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -31,8 +32,10 @@ from app.catalog import (
     list_images_page,
 )
 from app.config import Settings, load_config
+from app.current_user import sichtkontext
 from app.db import open_database
 from app.media_scan import scan_images
+from app.privacy import darf_bild_sehen
 
 router = APIRouter(prefix="/api", tags=["Bildindex"])
 
@@ -56,9 +59,21 @@ def get_settings(request: Request) -> Settings:
     return settings if settings is not None else load_config()
 
 
+#: Ehrliches Caching (ADR-0006): Bildantworten nie als oeffentlich
+#: cachebar deklarieren – private Ausblendung ist serverseitig, sofort
+#: wirksam; absolute Tilgung aus fremden Caches ist nicht garantiert.
+CACHE_HEADER = {"Cache-Control": "private, no-store"}
+
+
 def _connection(settings: Settings = Depends(get_settings)) -> Iterator[Connection]:
-    """Request-scoped SQLite-Verbindung (WAL), sauber geschlossen."""
+    """Request-scoped SQLite-Verbindung (WAL), sauber geschlossen.
+
+    TB-5: row_factory Row, damit die Cookie-Auflösung (current_user /
+    routes_auth-Mechanik) spaltennamenweise greift; positionale Index-
+    Zugriffe der Index-Funktionen funktionieren mit Row gleichermaßen.
+    """
     conn = open_database(settings.db_path)
+    conn.row_factory = sqlite3.Row
     try:
         yield conn
     finally:
@@ -66,35 +81,63 @@ def _connection(settings: Settings = Depends(get_settings)) -> Iterator[Connecti
 
 
 @router.get("/albums")
-def alle_alben(conn: Connection = Depends(_connection)) -> list[dict]:
-    """Alle Alben mit Bildzahl (weich geloeschte Bilder zaehlen nicht mit)."""
-    return list_albums(conn)
+def alle_alben(
+    request: Request,
+    conn: Connection = Depends(_connection),
+) -> list[dict]:
+    """Alle Alben mit Bildzahl (TB-5: private Bilder differenziert gezählt)."""
+    betrachter_id, ist_admin = sichtkontext(request, conn)
+    return list_albums(conn, betrachter_id=betrachter_id, ist_admin=ist_admin)
 
 
 @router.get("/albums/{name}/images")
 def album_bilder(
     name: str,
+    request: Request,
     page: int = Query(default=1, ge=1, description="Seitennummer ab 1"),
     page_size: int = Query(
         default=PAGE_SIZE_DEFAULT, ge=1, description="Seitengroesse (max 200)"
     ),
     conn: Connection = Depends(_connection),
 ) -> dict:
-    """Gepagete Bilderliste eines Albums; Seite hinter dem Ende -> leere Liste."""
+    """Gepagete Bilderliste eines Albums; Seite hinter dem Ende -> leere Liste.
+
+    TB-5: private Bilder erscheinen nur für Admin und Markierer.
+    """
     if page_size > PAGE_SIZE_MAX:
         page_size = PAGE_SIZE_MAX  # still kapppen, Meta zeigt den effektiven Wert
-    return list_images_page(conn, name, page, page_size)
+    betrachter_id, ist_admin = sichtkontext(request, conn)
+    return list_images_page(
+        conn,
+        name,
+        page,
+        page_size,
+        betrachter_id=betrachter_id,
+        ist_admin=ist_admin,
+    )
 
 
 @router.get("/images/{path_rel:path}")
 def bilddatei(
     path_rel: str,
+    request: Request,
     conn: Connection = Depends(_connection),
     settings: Settings = Depends(get_settings),
 ):
-    """Bild-Datei ausliefern; 404 bei fehlendem, unsicheren oder geloeschtem Eintrag."""
+    """Bild-Datei ausliefern; 404 bei fehlendem, unsicheren oder geloeschtem
+    Eintrag.
+
+    TB-5 (ADR-0006, ehrliches Caching): Private Bilder liefern fuer
+    Nicht-Berechtigte 404 STATT 403, damit deren Existenz nicht zu
+    erraten ist. Alle Bildantworten tragen Cache-Control: private,
+    no-store.
+    """
     eintrag = get_active_image(conn, path_rel)
     if eintrag is None:
+        raise HTTPException(status_code=404, detail="Bild nicht im aktiven Index")
+
+    betrachter_id, ist_admin = sichtkontext(request, conn)
+    if not darf_bild_sehen(conn, eintrag["id"], betrachter_id, ist_admin):
         raise HTTPException(status_code=404, detail="Bild nicht im aktiven Index")
 
     if not _ist_pfadsicher(path_rel):
@@ -106,7 +149,7 @@ def bilddatei(
 
     extension = os.path.splitext(path_rel)[1].lower()
     media_type = _MIME_BY_EXTENSION.get(extension, "application/octet-stream")
-    return FileResponse(datei, media_type=media_type)
+    return FileResponse(datei, media_type=media_type, headers=CACHE_HEADER)
 
 
 def _ist_pfadsicher(path_rel: str) -> bool:

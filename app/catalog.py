@@ -26,6 +26,15 @@ CREATE TABLE IF NOT EXISTS images (
     deleted_at  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_images_album ON images(album);
+
+-- Privat-Markierung (TB-5, ADR-0006): GLOBAL pro Bild, nicht pro
+-- Benutzer. marked_by traegt den LETZTEN Markierer (Upsert); die
+-- historische Vereinfachung ist in app/privacy.py dokumentiert.
+CREATE TABLE IF NOT EXISTS private_marks (
+    image_id   INTEGER PRIMARY KEY REFERENCES images(id) ON DELETE CASCADE,
+    marked_by  INTEGER NOT NULL REFERENCES users(id),
+    marked_at  TEXT NOT NULL
+);
 """
 
 
@@ -107,13 +116,35 @@ def ingest(
     return {"added": added, "updated": updated, "deleted_soft": deleted_soft}
 
 
-def list_albums(conn: sqlite3.Connection) -> list[dict]:
-    """Alle Alben mit Bildzahl; weich geloeschte Bilder zaehlen nicht mit."""
+def list_albums(
+    conn: sqlite3.Connection,
+    *,
+    betrachter_id: int | None = None,
+    ist_admin: bool = False,
+) -> list[dict]:
+    """Alle Alben mit Bildzahl; weich geloeschte Bilder zaehlen nicht mit.
+
+    TB-5 (ADR-0006): Fuer Nicht-Berechtigte (weder Admin noch der
+    aktuelle Markierer) sind privat markierte Bilder AUSGEBLENDET –
+    auch in den Zaehlungen. Anonymous (betrachter_id None) sieht kein
+    privates Bild.
+    """
     ensure_schema(conn)
-    zeilen = conn.execute(
-        "SELECT album, COUNT(*) AS image_count FROM images"
-        " WHERE deleted_at IS NULL GROUP BY album ORDER BY album"
-    ).fetchall()
+    if ist_admin:
+        zeilen = conn.execute(
+            "SELECT i.album, COUNT(*) AS image_count FROM images i"
+            " WHERE i.deleted_at IS NULL GROUP BY i.album ORDER BY i.album"
+        ).fetchall()
+    else:
+        einblick = betrachter_id if betrachter_id is not None else -1
+        zeilen = conn.execute(
+            "SELECT i.album, COUNT(*) AS image_count FROM images i"
+            " WHERE i.deleted_at IS NULL"
+            " AND NOT EXISTS (SELECT 1 FROM private_marks pm"
+            "     WHERE pm.image_id = i.id AND pm.marked_by != ?)"
+            " GROUP BY i.album ORDER BY i.album",
+            (einblick,),
+        ).fetchall()
     return [{"album": album, "image_count": zahl} for album, zahl in zeilen]
 
 
@@ -122,22 +153,39 @@ def list_images_page(
     album: str,
     page: int,
     page_size: int,
+    *,
+    betrachter_id: int | None = None,
+    ist_admin: bool = False,
 ) -> dict:
     """Eine Seite von Bildern eines Albums, sortiert nach path_rel.
 
     Seite hinter dem Ende liefert eine leere items-Liste (kein 404).
+    TB-5 (ADR-0006): Private Bilder sind fuer Nicht-Berechtigte
+    (weder Admin noch aktueller Markierer) ausgeblendet; total zaehlt
+    ebenfalls nur die sichtbaren Bilder (differenzierte Sicht).
     """
     ensure_schema(conn)
+    if ist_admin:
+        filter_sql = ""
+        filter_params: tuple = ()
+    else:
+        einblick = betrachter_id if betrachter_id is not None else -1
+        filter_sql = (
+            " AND NOT EXISTS (SELECT 1 FROM private_marks pm"
+            "     WHERE pm.image_id = i.id AND pm.marked_by != ?)"
+        )
+        filter_params = (einblick,)
     gesamt = conn.execute(
-        "SELECT COUNT(*) FROM images WHERE album = ? AND deleted_at IS NULL",
-        (album,),
+        "SELECT COUNT(*) FROM images i"
+        " WHERE i.album = ? AND i.deleted_at IS NULL" + filter_sql,
+        (album, *filter_params),
     ).fetchone()[0]
     offset = (page - 1) * page_size
     zeilen = conn.execute(
-        "SELECT path_rel, album, taken_at FROM images"
-        " WHERE album = ? AND deleted_at IS NULL"
-        " ORDER BY path_rel LIMIT ? OFFSET ?",
-        (album, page_size, offset),
+        "SELECT i.path_rel, i.album, i.taken_at FROM images i"
+        " WHERE i.album = ? AND i.deleted_at IS NULL" + filter_sql +
+        " ORDER BY i.path_rel LIMIT ? OFFSET ?",
+        (album, *filter_params, page_size, offset),
     ).fetchall()
     return {
         "album": album,
@@ -152,12 +200,21 @@ def list_images_page(
 
 
 def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
-    """Index-Eintrag holen, wenn aktiv (nicht weich geloescht), sonst None."""
+    """Index-Eintrag holen, wenn aktiv (nicht weich geloescht), sonst None.
+
+    TB-5: liefert zusaetzlich die interne Bild-ID (Join-Schluessel fuer
+    private_marks, ADR-0006).
+    """
     zeile = conn.execute(
-        "SELECT path_rel, album, taken_at FROM images"
+        "SELECT id, path_rel, album, taken_at FROM images"
         " WHERE path_rel = ? AND deleted_at IS NULL",
         (path_rel,),
     ).fetchone()
     if zeile is None:
         return None
-    return {"path_rel": zeile[0], "album": zeile[1], "taken_at": zeile[2]}
+    return {
+        "id": zeile[0],
+        "path_rel": zeile[1],
+        "album": zeile[2],
+        "taken_at": zeile[3],
+    }

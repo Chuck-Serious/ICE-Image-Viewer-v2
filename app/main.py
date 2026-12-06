@@ -54,6 +54,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.routes_catalog import router as catalog_router
     app.include_router(catalog_router)
 
+    # Privat-Markierung & Sichtbarkeit (TB-5, ADR-0006):
+    from app.privacy import router as privacy_router
+    app.include_router(privacy_router)
+
     # Benutzerportal-Routen (TB-2, ADR-0003):
     from app.routes_auth import router as auth_router
     app.include_router(auth_router)
@@ -61,6 +65,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Admin-Routen des Portals (TB-2, ADR-0003, vereinfacht per X-Admin-Token):
     from app.routes_admin import router as admin_router
     app.include_router(admin_router)
+
+    # Rechte-Guard-Demonstration rotate/capture-date (TB-3, ADR-0003; NoOp
+    # bis TB-7 die echte EXIF-Logik bringt):
+    from app.routes_flags_demo import router as flags_demo_router
+    app.include_router(flags_demo_router)
+
+    # Nutzerzustand Gesehen/Favorit (TB-6, ADR-0006, additive Einbindung):
+    from app.routes_views import router as views_router
+    app.include_router(views_router)
 
     return app
 

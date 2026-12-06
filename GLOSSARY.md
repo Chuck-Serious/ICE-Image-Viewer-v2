@@ -14,6 +14,7 @@ Fachbegriffe des Projekts. Neue Begriffe sofort ergänzen (Consumer-Regeln: `doc
 | **Gerätetoken** | Langlebiges Authentifizierungs-Token pro Gerät, nach einmaliger Code-Einlösung im Benutzerportal hinterlegt (ADR-0003). |
 | **Einösecode (Invite-Code)** | Kurzlebiger Einmalcode, den der Admin nach Freigabe/Voreintrag weitergibt; dessen Einlösung (`/auth/redeem`) erzeugt das Gerätetoken (ADR-0003). |
 | **Flag** | Einzelne Benutzerberechtigung (`download`, `upload`, `rotate`, `mark_private`, `edit_description`, `edit_capture_date`) – kein Rollensystem (ADR-0003). |
+| **Admin-Bypass** | Vereinbarung (TB-3, ADR-0003): `is_admin = 1` impliziert sämtliche Flags **wirksam**, auch wenn die Flag-Spalten der DB auf 0 stehen; Guards und Flags-Serialisierung bilden das identisch ab. |
 | **Filmstreifen** | Horizontale Bildfolge um das aktuelle Bild: links Chronik, rechts Warteschlange gemäß Filter/Sortierung (ADR-0005). |
 | **Einstellungen (Zone)** | Obere UI-Zone oberhalb des Bildes; mobil perSwipe nach unten bildüberdeckend (ADR-0005). |
 | **Metadaten-Zone** | Untere UI-Zone: EXIF-Daten, Orientierung, Favorit, Beschreibungstext; mobil perSwipe nach oben (ADR-0005). |
