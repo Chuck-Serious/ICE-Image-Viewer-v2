@@ -27,6 +27,23 @@ def jetzt_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def sitzung_aus_cookie(request: Request, conn):
+    """Löst das Gerätetoken-Cookie zu (Benutzer, Gerät) auf – oder None.
+
+    Verglichen wird ausschließlich über den SHA256-Hash; Klartext-Tokens
+    tauchen nie in der Datenbank auf (ADR-0003).
+    """
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        return None
+    return conn.execute(
+        "SELECT u.*, d.id AS device_id, d.label AS device_label, d.last_seen_at"
+        " FROM devices d JOIN users u ON u.id = d.user_id"
+        " WHERE d.token_hash = ?",
+        (hash_token(token),),
+    ).fetchone()
+
+
 class RedeemIn(BaseModel):
     """Body von POST /auth/redeem."""
 
@@ -76,3 +93,28 @@ def redeem(payload: RedeemIn, response: Response, request: Request,
         path="/",
     )
     return {"status": "ok"}
+
+
+@router.get("/me")
+def me(request: Request, conn=Depends(get_connection)) -> dict:
+    """Wer bin ich? Benutzerdaten, Flags und Gerätekennung aus dem Cookie (ADR-0003).
+
+    Ohne gültiges Gerätetoken: 401. Bei erfolgreichem Zugriff wird
+    devices.last_seen_at aktualisiert (Geräteverwaltung, ADR-0003).
+    """
+    sitzung = sitzung_aus_cookie(request, conn)
+    if sitzung is None:
+        raise HTTPException(status_code=401, detail="Kein gültiges Gerätetoken")
+
+    conn.execute(
+        "UPDATE devices SET last_seen_at = ? WHERE id = ?",
+        (jetzt_iso(), sitzung["device_id"]),
+    )
+    conn.commit()
+
+    return {
+        "email": sitzung["email"],
+        "is_admin": bool(sitzung["is_admin"]),
+        "device_label": sitzung["device_label"],
+        "flags": {flag: bool(sitzung[flag]) for flag in FLAG_COLUMNS},
+    }
