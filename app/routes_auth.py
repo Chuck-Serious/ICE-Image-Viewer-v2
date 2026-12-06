@@ -11,7 +11,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app.deps import get_connection, get_settings
-from app.schema import FLAG_COLUMNS
 from app.security import (
     COOKIE_MAX_AGE_SECONDS,
     COOKIE_NAME,
@@ -141,11 +140,17 @@ def me(request: Request, conn=Depends(get_connection)) -> dict:
     )
     conn.commit()
 
+    # TB-8 (ADR-0005 „Ohne Recht: ausgrauen“): Das Frontend berechnet die
+    # Grauschaltung aus DENSELBEN wirksamen Flags wie die Guards (inkl.
+    # Admin-Bypass). Import verzögert, da app.guards seinerseits
+    # sitzung_aus_cookie aus diesem Modul bezieht (Import-Zyklus meiden).
+    from app.guards import user_flags
+
     return {
         "email": sitzung["email"],
         "is_admin": bool(sitzung["is_admin"]),
         "device_label": sitzung["device_label"],
-        "flags": {flag: bool(sitzung[flag]) for flag in FLAG_COLUMNS},
+        "flags": user_flags(sitzung),
     }
 
 

@@ -83,7 +83,9 @@ def user_flags(benutzer) -> dict[str, bool]:
 
     Liest ausschließlich die übergebenen DB-Werte – bewusst zustandslos, das
     Frontend bekommt dieselben effektiv geltenden Werte wie die Guards
-    (inkl. Admin-Bypass). /auth/me bleibt bis zum Folge-Ticket unverändert.
+    (inkl. Admin-Bypass). Seit TB-8 dient sie auch der /auth/me-Antwort,
+    damit das Filmstreifen-UI (ADR-0005 „ausgrauen statt verstecken“)
+    exakt die Guard-Sicht erhält.
     """
     if benutzer["is_admin"]:
         return {flag: True for flag in FLAG_COLUMNS}

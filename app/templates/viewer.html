@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<!--
+  viewer.html – Haupt-UI „Filmstreifen“ (TB-8, ADR-0005).
+
+  Visueller Contract: docs/prototypes/ui-layout.html. Drei Zonen um das
+  aktuelle Bild: Einstellungen oben, Metadaten & Beschreibung unten,
+  Filmstreifen als horizontaler Slider. Jegliche Dynamik passiert in
+  /static/js/viewer.js (Vanilla JS) über die /api-Surface.
+-->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ICE Bildbetrachter</title>
+<link rel="stylesheet" href="/static/css/viewer.css">
+</head>
+<body data-zone="streifen">
+
+<!-- ══ Zone: EINSTELLUNGEN (oben, ADR-0005) ══ -->
+<section id="zone-einstellungen" class="zone zone-oben" aria-label="Einstellungen" hidden>
+  <header class="zonenkopf">
+    <h1>Einstellungen</h1>
+    <button type="button" class="zonenschliessen" data-schliesst="einstellungen" aria-label="Einstellungen zuklappen">✕</button>
+  </header>
+  <div class="zoneninhalt">
+    <!-- Prototypumfang (TB-8): Album/Filter/Sortierung funktional; Rest Stub bis TB-9. -->
+    <label class="feld">Album
+      <select id="auswahl-album"></select>
+    </label>
+    <label class="feld">Ansicht
+      <select id="auswahl-filter">
+        <option value="alle">Alle Bilder</option>
+        <option value="ungesehen">Ungesehen</option>
+        <option value="gesehen">Gesehene</option>
+        <option value="favoriten">Favoriten</option>
+      </select>
+    </label>
+    <label class="feld">Sortierung
+      <select id="auswahl-sortierung">
+        <option value="name_auf">Name aufsteigend</option>
+        <option value="datum_ab">Neueste zuerst</option>
+        <option value="datum_auf">Älteste zuerst</option>
+      </select>
+    </label>
+    <hr>
+    <label class="feld feld-switch"><span>Dunkles Farbschema</span>
+      <input type="checkbox" id="schalter-darkmode">
+    </label>
+    <div class="knopfleiste">
+      <button type="button" id="knopf-profil" title="">Profil</button>
+      <button type="button" id="knopf-slideshow" disabled title="Kommt später (Einstellungen-Feature)">Slideshow</button>
+      <button type="button" id="knopf-privat" title="" data-flag-needed="mark_private">Als privat</button>
+      <button type="button" id="knopf-download" disabled title="Keine Berechtigung: download">Herunterladen</button>
+      <button type="button" id="knopf-abmelden">Abmelden</button>
+    </div>
+    <p id="profil-info" class="still" hidden></p>
+  </div>
+</section>
+
+<!-- ══ Filmstreifen (Zentrum + Nachbarn lugen, ADR-0005) ══ -->
+<main id="filmstreifen" aria-label="Bildnavigierung">
+  <div id="streifen-spur">
+    <figure class="zelle nachbar links"><img id="bild-links" alt="" hidden><figcaption>Chronik</figcaption></figure>
+    <figure class="zelle aktuell" id="bild-aktuell"><img id="bild-img" alt="Aktuelles Bild" hidden><figcaption>–</figcaption></figure>
+    <figure class="zelle nachbar rechts"><img id="bild-rechts" alt="" hidden><figcaption>Nächstes</figcaption></figure>
+  </div>
+  <button type="button" id="greif-einstellungen" class="greifer greifer-oben" aria-label="Einstellungen aufziehen">▾ Einstellungen ▾</button>
+  <button type="button" id="greif-metadaten" class="greifer greifer-unten" aria-label="Metadaten aufziehen">▴ Metadaten ▴</button>
+</main>
+
+<!-- ══ Zone: METADATEN & BESCHREIBUNG (unten, ADR-0005) ══ -->
+<section id="zone-metadaten" class="zone zone-unten" aria-label="Metadaten und Beschreibung" hidden>
+  <header class="zonenkopf">
+    <h1>Metadaten</h1>
+    <button type="button" class="zonenschliessen" data-schliesst="metadaten" aria-label="Metadaten zuklappen">✕</button>
+  </header>
+  <div class="zoneninhalt">
+    <dl class="metadaten-tabelle">
+      <dt>Datei</dt><dd id="md-pfad">–</dd>
+      <dt>Album</dt><dd id="md-album">–</dd>
+      <dt>Aufnahmedatum</dt>
+      <dd>
+        <span id="md-datum">–</span>
+        <input type="datetime-local" id="md-datum-edit" hidden>
+      </dd>
+      <dt>Orientierung</dt>
+      <dd>
+        <span id="md-orientierung">–</span>
+        <span class="knopfgruppe" id="dreh-buttons">
+          <button type="button" data-dreh="cw270" title="">⟲ 90°</button>
+          <button type="button" data-dreh="normal" title="">Ausrichten</button>
+          <button type="button" data-dreh="cw90" title="">⟳ 90°</button>
+        </span>
+      </dd>
+      <dt>Favorit</dt>
+      <dd><label><input type="checkbox" id="md-favorit"> Als Favorit merken</label></dd>
+      <dt>Beschreibung</dt>
+      <dd>
+        <textarea id="md-beschreibung" rows="3" placeholder="Beschreibung …"></textarea>
+        <button type="button" id="md-beschreibung-speichern" disabled title="Speichern folgt mit Ticket TB-10">Speichern (TODO TB-10)</button>
+      </dd>
+    </dl>
+  </div>
+</section>
+
+<!-- ══ Hinweis-Toast (Wrap-around & Co., ADR-0005) ══ -->
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<!-- ══ Leerzustand (keine Alben/Bilder oder nicht angemeldet) ══ -->
+<section id="leerzustand" hidden>
+  <h1>Kein Bild im Streifen</h1>
+  <p id="leerzustand-text">Es sind keine Alben für diesen Betrachter sichtbar.</p>
+  <form id="dev-anmeldung" method="post" action="#" hidden>
+    <p class="still">Entwicklungsanmeldung (Dev-Autologin):</p>
+    <label>E-Mail <input type="email" id="dev-email" autocomplete="username" required></label>
+    <button type="submit">Anmelden</button>
+  </form>
+</section>
+
+<noscript><p>Der Betrachter benötigt JavaScript.</p></noscript>
+
+<script src="/static/js/gestures.js"></script>
+<script src="/static/js/viewer.js"></script>
+</body>
+</html>

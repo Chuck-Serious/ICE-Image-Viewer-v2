@@ -20,6 +20,9 @@ class Settings:
     db_path: str
     admin_token: str = DEV_ADMIN_TOKEN
     cookie_secure: bool = True
+    #: Dev-Autologin (TB-8): erlaubte E-Mails als CSV aus DEV_AUTOLOGIN_EMAILS;
+    #: leere Menge = Feature aus (POST /dev/login antwortet dann 404).
+    dev_autologin_emails: tuple[str, ...] = ()
 
 
 def _env(key: str, default: str) -> str:
@@ -38,6 +41,16 @@ def _env_bool(key: str, default: bool) -> bool:
     return default
 
 
+def _csv_lower(key: str) -> tuple[str, ...]:
+    """CSV-Env-Variable als getrimmte, kleingeschriebene Menge lesen.
+
+    Leerer/fehlender Wert ergibt eine LEERE Tupelmenge (= Feature aus).
+    """
+    roh = _env(key, "")
+    teile = [teil.strip().lower() for teil in roh.split(",")]
+    return tuple(t for t in teile if t)
+
+
 def load_config() -> Settings:
     """Konfiguration aus der Umgebung lesen.
 
@@ -49,4 +62,5 @@ def load_config() -> Settings:
         db_path=_env("DB_PATH", "/app/data/viewer.sqlite3"),
         admin_token=_env("ADMIN_TOKEN", DEV_ADMIN_TOKEN),
         cookie_secure=_env_bool("COOKIE_SECURE", True),
+        dev_autologin_emails=_csv_lower("DEV_AUTOLOGIN_EMAILS"),
     )

@@ -1,0 +1,249 @@
+"""Web-UI-Tests: Jinja-Serving, Static-Assets und Dev-Autologin (TB-8, ADR-0005/0008).
+
+Abgedeckte Nahtstellen (Seams) des Tickets:
+
+(1) GET /  → 200, HTML (viewer.html rendert) mit Kern-Markern des
+    Filmstreifen-Layouts (Zonen-Div-IDs, Gesten-/Viewer-Skripte)
+(2) GET /impressum → 200, Stub mit Impressums-Marker
+(3) /static/js/gestures.js und /static/css/viewer.css → 200
+(4) /dev/login: Feature AN (Env-CSV match) → 200 + HttpOnly-Cookie und
+    ECHTES Gerätetoken (Label 'dev-autologin', via /auth/me verifiziert);
+    unbekannte E-Mail → 404; Feature AUS → 404
+(5) /auth/me: Flags additiv erweitert um die wirksame Serialisierung
+    (guards.user_flags inkl. Admin-Bypass, ADR-0003)
+
+Strategie: echter FastAPI-Server via TestClient, echte Temp-Dirs und
+echte Temp-SQLite (Konstruktor-Injektion wie TB-2/TB-6-Tests); kein
+Mocking. Visuelle Gesten (Pointer Events im Browser) sind hier NICHT
+automatisiert prüfbar – sie laufen als manueller Prototyp-Check
+(siehe Ticket-Bericht TB-8).
+"""
+
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
+from app.security import COOKIE_NAME, hash_token
+
+
+EMAIL_ANNA = "anna@example.org"
+EMAIL_BEN = "ben@example.org"
+
+#: HTML-Marker des visuellen Contracts (docs/prototypes/ui-layout.html, ADR-0005):
+MARKER_HAUPT_UI = (
+    'id="filmstreifen"',
+    'id="zone-einstellungen"',
+    'id="zone-metadaten"',
+    'id="bild-aktuell"',
+    "/static/js/gestures.js",
+    "/static/js/viewer.js",
+    "/static/css/viewer.css",
+)
+
+
+def baue_app(verzeichnis, *, autologin_emails: tuple[str, ...] = ()) -> TestClient:
+    """App mit injizierten Test-Settings: isolierte DB, Cookie unsicher."""
+    settings = Settings(
+        media_path=str(verzeichnis / "images"),
+        db_path=str(verzeichnis / "viewer.sqlite3"),
+        admin_token="test-admin-token",
+        cookie_secure=False,
+        dev_autologin_emails=autologin_emails,
+    )
+    return TestClient(create_app(settings=settings))
+
+
+@pytest.fixture()
+def client(tmp_path):
+    """Standard-Client: Dev-Autologin AUS (leere Env-CSV = Feature aus)."""
+    with baue_app(tmp_path) as aktiver_client:
+        yield aktiver_client
+
+
+@pytest.fixture()
+def client_autologin(tmp_path):
+    """Client mit eingeschaltetem Dev-Autologin für zwei bekannte E-Mails."""
+    with baue_app(
+        tmp_path,
+        autologin_emails=(EMAIL_ANNA, EMAIL_BEN.upper()),
+    ) as aktiver_client:
+        yield aktiver_client
+
+
+def seed_nutzer(db_pfad, email: str, *, is_admin: bool = False, flags: dict | None = None):
+    """Legt Benutzer (ohne Gerät) direkt in der DB an; gibt die user_id zurück."""
+    conn = sqlite3.connect(db_pfad)
+    try:
+        moment = "2026-12-06T10:00:00+00:00"
+        spalten = {
+            "download": 0, "upload": 0, "rotate": 0, "mark_private": 0,
+            "edit_description": 0, "edit_capture_date": 0,
+        }
+        if flags:
+            spalten.update(flags)
+        namen = ", ".join(["email", *spalten.keys(), "is_admin", "created_at"])
+        platzhalter = ", ".join(["?"] * (len(spalten) + 3))
+        werte = [email, *[int(v) for v in spalten.values()], int(is_admin), moment]
+        cur = conn.execute(
+            f"INSERT INTO users ({namen}) VALUES ({platzhalter})", werte
+        )
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def gerät_anlegen(db_pfad, user_id: int, token: str, label: str = "Testgerät"):
+    """Device-Zeile mit Klartext-Token erzeugen (Cookie = Klartext, DB = Hash)."""
+    conn = sqlite3.connect(db_pfad)
+    try:
+        moment = "2026-12-06T10:00:00+00:00"
+        conn.execute(
+            "INSERT INTO devices (user_id, token_hash, label, created_at, last_seen_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (user_id, hash_token(token), label, moment, moment),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def db_pfad_von_client(client: TestClient) -> str:
+    """DB-Pfad aus den injizierten Settings lesen."""
+    return client.app.state.settings.db_path
+
+
+# ---------------------------------------------------------------- Seam (1)+(3)
+
+
+def test_root_liefert_viewer_html_mit_layoutmarkern(client):
+    """GET / rendert viewer.html: 200, text/html, Kernmarker des Layouts drin."""
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    for marker in MARKER_HAUPT_UI:
+        assert marker in resp.text, f"Fehlender Marker: {marker}"
+    assert "<html" in resp.text
+
+
+def test_impressum_liefert_stub(client):
+    """GET /impressum rendert den Impressums-Stub (TB-8-Akzeptanz: Existenz)."""
+    resp = client.get("/impressum")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert "Impressum" in resp.text
+
+
+def test_statische_assets_werden_geliefert(client):
+    """Gesten-Modul und Stylesheet sind unter /static erreichbar (200)."""
+    for pfad, inhalt_marker in (
+        ("/static/js/gestures.js", "Gesten"),
+        ("/static/js/viewer.js", ""),
+        ("/static/css/viewer.css", "--"),
+    ):
+        resp = client.get(pfad)
+        assert resp.status_code == 200, pfad
+        if inhalt_marker:
+            assert inhalt_marker in resp.text, pfad
+
+
+# ------------------------------------------------------------------- Seam (4)
+
+
+def test_dev_login_eingeschaltet_erzeugt_echtes_geraetetoken(client_autologin):
+    """AN + bekannte E-Mail → 200, Cookie gesetzt, /auth/me erkennt das Gerät.
+
+    Ehrlicher Dev-Login: Es entsteht ein normales Gerätetoken (Label
+    'dev-autologin') über die bestehende Sicherheitsmechanik – kein
+    Shortcut in produktiven Routen.
+    """
+    seed_nutzer(db_pfad_von_client(client_autologin), EMAIL_ANNA)
+
+    resp = client_autologin.post("/dev/login", json={"email": EMAIL_ANNA})
+    assert resp.status_code == 200
+    assert COOKIE_NAME in resp.cookies
+
+    cookie_wert = resp.cookies.get(COOKIE_NAME)
+    assert cookie_wert, "Cookie-Wert fehlt"
+    assert "HttpOnly" in resp.headers["set-cookie"]
+
+    # Mit dem Cookie allein ist die API erreichbar (echtes Gerät):
+    me = client_autologin.get("/auth/me")
+    assert me.status_code == 200
+    body = me.json()
+    assert body["email"] == EMAIL_ANNA
+    assert body["device_label"] == "dev-autologin"
+
+    # Groß/Klein-normalisierte E-Mail funktioniert ebenfalls:
+    anders = client_autologin.post("/dev/login", json={"email": " ANNA@EXAMPLE.ORG "})
+    assert anders.status_code == 200
+
+
+def test_dev_login_unbekannte_email_404(client_autologin):
+    """AN + unbekannte E-Mail → 404 (keine Benutzer-Existenz-Rückschlüsse)."""
+    seed_nutzer(db_pfad_von_client(client_autologin), EMAIL_ANNA)
+    resp = client_autologin.post("/dev/login", json={"email": "unbekannt@example.org"})
+    assert resp.status_code == 404
+
+
+def test_dev_login_ausgeschaltet_404(client):
+    """AUS (leere Env-CSV) → 404, auch bei eigentlich bekannter E-Mail."""
+    seed_nutzer(db_pfad_von_client(client), EMAIL_ANNA)
+    resp = client.post("/dev/login", json={"email": EMAIL_ANNA})
+    assert resp.status_code == 404
+
+
+def test_dev_login_leere_email_404(client_autologin):
+    """Leere/Whitespace-E-Mail → 404 statt 500."""
+    resp = client_autologin.post("/dev/login", json={"email": "   "})
+    assert resp.status_code == 404
+
+
+# ------------------------------------------------------------------- Seam (5)
+
+
+def test_auth_me_flags_additiv_ohne_admin_bypass_unterschied(client_autologin):
+    """Flags stehen in /auth/me (additives Feld, TB-8 nutzt sie zum Ausgrauen)."""
+    uid = seed_nutzer(
+        db_pfad_von_client(client_autologin),
+        EMAIL_BEN,
+        flags={"download": 1, "rotate": 1},
+    )
+    gerät_anlegen(db_pfad_von_client(client_autologin), uid, "token-ben")
+    client_autologin.cookies.set("device_token", "token-ben")
+
+    me = client_autologin.get("/auth/me")
+    assert me.status_code == 200
+    flags = me.json()["flags"]
+    assert flags == {
+        "download": True,
+        "upload": False,
+        "rotate": True,
+        "mark_private": False,
+        "edit_description": False,
+        "edit_capture_date": False,
+    }
+
+
+def test_auth_me_flags_widerspiegeln_admin_bypass(client_autologin):
+    """Admin ohne gepflegte Flag-Spalten bekommt sämtliche Flags wirksam True.
+
+    Konsistenz mit app.guards.user_flags (TB-3, Admin-Bypass-Verabredung
+    ADR-0003): Frontend-Grauschaltung sieht exakt dieselben Werte wie die
+    Guards – Additive-Assert von TB-8.
+    """
+    uid = seed_nutzer(db_pfad_von_client(client_autologin), EMAIL_ANNA, is_admin=True)
+    gerät_anlegen(db_pfad_von_client(client_autologin), uid, "token-anna")
+    client_autologin.cookies.set("device_token", "token-anna")
+
+    me = client_autologin.get("/auth/me")
+    assert me.status_code == 200
+    flags = me.json()["flags"]
+    assert all(flags[f] for f in (
+        "download", "upload", "rotate", "mark_private",
+        "edit_description", "edit_capture_date",
+    ))
+    assert me.json()["is_admin"] is True
