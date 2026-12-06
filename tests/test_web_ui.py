@@ -384,7 +384,7 @@ def test_anmeldeseite_ruhig_und_badge_kopierbar():
     3) Build-Badge ist markier-/kopierbar (pointer-events, user-select)."""
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
     css = (WEB_STATIC / "css" / "viewer.css").read_text(encoding="utf-8")
-    tpl = (WEB_APP.parent / "templates" / "viewer.html").read_text(encoding="utf-8")
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(encoding="utf-8")
     oz = js.split("function oeffneZone")[1][:300]
     assert 'contains("vor-anmeldung")' in oz, "oeffneZone beachtet Anmeldezustand nicht"
     assert "anmeldung_titel" in js and "leerzustand-titel" in js, \
