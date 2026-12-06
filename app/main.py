@@ -66,14 +66,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.routes_admin import router as admin_router
     app.include_router(admin_router)
 
-    # Rechte-Guard-Demonstration rotate/capture-date (TB-3, ADR-0003; NoOp
-    # bis TB-7 die echte EXIF-Logik bringt):
-    from app.routes_flags_demo import router as flags_demo_router
-    app.include_router(flags_demo_router)
-
     # Nutzerzustand Gesehen/Favorit (TB-6, ADR-0006, additive Einbindung):
     from app.routes_views import router as views_router
     app.include_router(views_router)
+
+    # EXIF-Mutations-Routen (TB-7, ADR-0004, additive Einbindung):
+    # ACP: ersetzt TB-3s NoOp-Demorouten auf denselben Pfaden (Superset).
+    from app.routes_exif import router as exif_router
+    app.include_router(exif_router)
 
     return app
 
