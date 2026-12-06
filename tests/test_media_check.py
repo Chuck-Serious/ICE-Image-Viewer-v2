@@ -12,3 +12,14 @@ def test_gefuellt_verzeichnis_gibt_true():
         (Path(tmp) / "album1").mkdir()
         (Path(tmp) / "album1" / "bild.jpg").write_bytes(b"\xff\xd8 jpeg-demo")
         assert start_gate(tmp) is True
+
+
+def test_leeres_verzeichnis_gibt_false():
+    """Leeres Verzeichnis blockiert den Start (Mount-Reihenfolgenproblematik!)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        assert start_gate(tmp) is False
+
+
+def test_fehlendes_verzeichnis_gibt_false():
+    """Nicht vorhandener Pfad blockiert den Start."""
+    assert start_gate("/nicht/vorhanden/pfad") is False
