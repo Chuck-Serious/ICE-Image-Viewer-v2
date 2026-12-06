@@ -344,10 +344,8 @@ def test_leerzustand_laesst_steuerung_erreichen_und_zonen_zentriert():
     assert 'classList.add("vor-anmeldung")' in js, \
         "herichteAnmeldung setzt den Ausblend-Zustand nicht"
     # 2) Zonen zentriert (margin-inline:auto) statt rechtsbuendig (left:auto):
-    zone_ober = re.search(r"\.zone-oben\s*\{([^}]*)\}", css)
-    zone_unter = re.search(r"\.zone-unten\s*\{([^}]*)\}(?!.*body)", css)
+    zone_ober = re.search(r"\.zone-oben[^{]*\{[^}]*margin-inline:\s*auto", css)
+    zone_unter = re.search(r"\.zone-unten[^{]*\{[^}]*margin-inline:\s*auto", css)
     for name, reg in (("oben", zone_ober), ("unten", zone_unter)):
-        assert reg and "margin-inline: auto" in reg.group(1), \
-            f"Zone {name} nicht zentriert"
-        assert "left: auto" not in reg.group(1), \
-            f"Zone {name} haengt noch rechtsbuendig"
+        assert reg, f"Zone {name} nicht zentriert"
+    assert "left: auto" not in css, "Zone haengt noch rechtsbuendig (left:auto)"
