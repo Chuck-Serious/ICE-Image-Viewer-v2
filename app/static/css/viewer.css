@@ -133,6 +133,12 @@ img { display: block; }
 body.offen-einstellungen .zone-oben { transform: none; }
 body.offen-metadaten     .zone-unten { transform: none; }
 
+/* Einstellungs- und Metadaten-Zone (User-Beschluss 2026-12-06): nicht
+   volle Bildbreite — ~60% genügen am Notebook; auf schmalen Fenstern
+   (Handy Hochformat) wachsen beide über 60% hinaus bis max. 100%. */
+.zone-oben  { left: auto; width: min(100%, max(60%, 420px)); }
+.zone-unten { left: auto; width: min(100%, max(60%, 420px)); }
+
 .zonenkopf {
   display: flex;
   align-items: center;
