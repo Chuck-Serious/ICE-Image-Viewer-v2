@@ -294,3 +294,22 @@ def test_css_respektiert_hidden_attribut():
     import re
     regel = re.search(r"\[hidden\]\s*\{[^}]*display:\s*none\s*!important", css)
     assert regel, "Utility-Regel [hidden]{display:none !important} fehlt"
+
+
+def test_zonensteuerung_hebt_hidden_attr_auf():
+    """Review-Regression 2026-12-06: viewer.html trägt `hidden` an
+    #zone-einstellungen/#zone-metadaten; die Öffnungslogik setzte aber nur
+    Body-Klassen (Transform-Slide). Seit der [hidden]{display:none
+    !important}-Utility-Regel sind die Zonen dadurch PERMANENT
+    display:none — oeffneZone/schliesseZone MUESSEN das hidden-Attribut
+    mit führen (an/aus), sonst sind ADR-0005-Zonen tot."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    oeffne_abschnitt = js.split("function oeffneZone")[1].split("function zeigeZoneAngemessen")[0]
+    assert ".hidden = false" in oeffne_abschnitt, (
+        "oeffneZone hebt das hidden-Attribut der Zone nicht auf "
+        "-> Zone bleibt display:none (Reviewer-Befund)")
+    schliess_abschnitt = js.split("async function schliesseZone")[1].split("async function committiereEinstellungen")[0]
+    assert ".hidden = true" in schliess_abschnitt, (
+        "schliesseZone setzt das hidden-Attribut der Zone nicht zurück")
+    # Toter Stub verschwunden (Duplikat-Logikquelle):
+    assert "function zeigeZoneAngemessen" not in js
