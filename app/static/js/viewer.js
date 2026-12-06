@@ -444,15 +444,17 @@
   /* ── Zonen öffnen/schließen + COMMIT beim Zuklappen (ADR-0005) ────────── */
 
   function oeffneZone(welche) {
-    zeigeZoneAngemessen(welche);
+    const zone = ELEMENT[welche === "einstellungen" ? "zone-einstellungen" : "zone-metadaten"];
+    if (zone) zone.hidden = false;
     document.body.classList.add(welche === "einstellungen" ? "offen-einstellungen" : "offen-metadaten");
   }
-  function zeigeZoneAngemessen(_) { /* sichtbar macht das CSS via Klasse */ }
 
   async function schliesseZone(welche) {
     const klasse = welche === "einstellungen" ? "offen-einstellungen" : "offen-metadaten";
     if (!document.body.classList.contains(klasse)) return;
     document.body.classList.remove(klasse);
+    const zone = ELEMENT[welche === "einstellungen" ? "zone-einstellungen" : "zone-metadaten"];
+    if (zone) zone.hidden = true;
     if (welche === "einstellungen") await committiereEinstellungen();
     else await committiereMetadaten();
   }
