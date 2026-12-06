@@ -26,7 +26,7 @@
     leer_keine_alben: "Es sind keine Alben für diesen Betrachter sichtbar.",
     leer_album_leer: "Dieses Album enthält keine sichtbaren Bilder.",
     leer_ansicht_leer: "Für diese Ansicht gibt es keine Treffer.",
-    filter_fallback: "Keine ungesehenen Bilder mehr – zeige alle.",
+    filter_alles_gesehen: "Alles gesehen – keine ungesehenen Bilder in diesem Album.",
     leer_anmeldung: "Bitte am Portal anmelden, um Bilder zu sehen.",
     wrap_am_ende: "Das war das letzte Bild – zurück zum Anfang.",
     wrap_am_anfang: "Wieder am Anfang der Übersicht – hier geht es zum letzten Bild.",
@@ -232,15 +232,16 @@
 
   function darstelleStreifen(mitAnimation, richtung) {
     let sichtbare = sichtbareItems();
-    /* Spec-Default „neueste ungesehene": Ist die Ungesehen-Menge leer
-       (z. B. alle Demobilder gesehen), fällt der Streifen auf alle
-       Bilder zurück – sonst wirkt die App nach der ersten Sichtung
-       dauerhaft leer (Prototyp-Lektion vom 2026-12-06). */
+    /* Explizit gewählte Filter bleiben STRENG (User-Report 2026-12-06):
+       Leere 'ungesehen'-Menge → ehrlicher Leerzustand, KEIN stilles
+       Umfüllen auf 'alle' (das maskierte die bewusste Filterwahl und
+       wirkte wie ein defektes gesehen-Flag). */
     if (!sichtbare.length && zustand.ansichtsFilter === "ungesehen" && zustand.items.length) {
-      zustand.ansichtsFilter = "alle";
-      ELEMENT["auswahl-filter"].value = "alle";
-      sichtbare = sichtbareItems();
-      zeigeToast(TEXTE.filter_fallback);
+      zeigeLeerzustand(TEXTE.filter_alles_gesehen);
+      ELEMENT["bild-img"].hidden = true;
+      ELEMENT["bild-links"].hidden = true;
+      ELEMENT["bild-rechts"].hidden = true;
+      return;
     }
     if (!sichtbare.length) {
       const ursache = zustand.items.length ? TEXTE.leer_ansicht_leer : TEXTE.leer_album_leer;
