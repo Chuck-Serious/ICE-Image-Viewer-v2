@@ -65,3 +65,11 @@ Offene Schuldenliste (bewusst NICHT im Sofortlauf, für Ticket-/Refactoring-Well
 Connection-Factory ×3 konsolidieren; Cookie-Helper extrahieren; require_admin umbenennen
 (Konto vs. Header); statik_version() cachen (mtime); Zonen-Toggle-Zentralisierung;
 STATUS-Entkopplung (SEITENGROESSE-Hardcodes); Warn-Log bei gesetztem DEV_AUTOLOGIN.
+
+---
+## GUI-Verhalten-Backlog (User, Abend 2026-12-06 — arbeitet MORGEN nach großem Review strategisch ab, mit Matt-Pocock-Skills)
+
+1. Metadaten bleiben aufgeklappt beim Albumwechsel in ein 'alles gesehen'-Album mit Filter 'ungesehen' → sollten schließen (kein Bild → keine Metadaten).
+2. Metadaten müssen KONDITIONELL automatisch schließen: bei Öffnen der Einstellungen ODER wenn der Streifen leer wird — aber NICHT wenn der Nutzer sie aktiv zum Favorisieren-Mehrfachmarkieren nutzt (Intent-Unterscheidung nötig!).
+3. User-Selbstreflexion: „Dieses GUI-Verhalten gibt noch vieles zu Bedenken" → eigener Strategy-Termin: Zonen-Lebenszyklen (öffnen/schließen/auto-schließen/Edge-States) als zusammenhängendes Design-Thema (Kandidat: eigenes ADR oder Update ADR-0005), NICHT als Einzelfixes.
+4. Kreis状的 Fix-Muster der Session (Overlay→Zonen→Greifer→Hotspots→…) belegt: UI-State-Machine braucht formale Modellierung (Zustände: logged-out, film-aktiv, film-leer-gesehen, leer-album; Übergänge: hotspots/greifer/keys/swipe/badge — Ereignismatrix statt inkrementeller Guards).
