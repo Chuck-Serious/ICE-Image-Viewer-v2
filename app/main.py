@@ -58,6 +58,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.routes_auth import router as auth_router
     app.include_router(auth_router)
 
+    # Admin-Routen des Portals (TB-2, ADR-0003, vereinfacht per X-Admin-Token):
+    from app.routes_admin import router as admin_router
+    app.include_router(admin_router)
+
     return app
 
 

@@ -51,6 +51,35 @@ class RedeemIn(BaseModel):
     label: str
 
 
+def normalisiere_email(email: str) -> str:
+    """Trimmt und kleinschreibt E-Mail-Adressen (eindeutige Benutzerkennung)."""
+    return email.strip().lower()
+
+
+class EmailIn(BaseModel):
+    """Body mit einer E-Mail-Adresse."""
+
+    email: str
+
+
+@router.post("/request-access", status_code=202)
+def request_access(payload: EmailIn, conn=Depends(get_connection)) -> dict:
+    """Nimmt eine Zugangsanfrage entgegen → pending_request (ADR-0003).
+
+    Der Admin sieht die Anfrage unter /admin/pending und kann sie freigeben;
+    automatisch passiert hier nichts.
+    """
+    email = normalisiere_email(payload.email)
+    if not email:
+        raise HTTPException(status_code=422, detail="E-Mail fehlt")
+    conn.execute(
+        "INSERT INTO pending_requests (email, requested_at, status) VALUES (?, ?, 'pending')",
+        (email, jetzt_iso()),
+    )
+    conn.commit()
+    return {"status": "pending"}
+
+
 @router.post("/redeem")
 def redeem(payload: RedeemIn, response: Response, request: Request,
            conn=Depends(get_connection), settings=Depends(get_settings)) -> dict:

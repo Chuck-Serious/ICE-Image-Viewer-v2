@@ -7,7 +7,7 @@ Geheimnissen nur mit secrets.compare_digest.
 
 import hashlib
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Final
 
 #: Zufallslänge eines Gerätetokens in Bytes (ADR-0003: langlebiges Token).
@@ -43,6 +43,6 @@ def tokens_match(a: str, b: str) -> bool:
     return secrets.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
-def invite_expiry(created_at) -> object:
+def invite_expiry(created_at: datetime) -> datetime:
     """Ablaufzeitstempel für einen jetzt erzeugten Invite-Code."""
     return created_at + timedelta(days=INVITE_VALIDITY_DAYS)
