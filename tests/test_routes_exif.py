@@ -322,6 +322,7 @@ def test_exiftool_fehler_wird_zu_500_gemeldet(exif_umgebung, monkeypatch):
 @echtes_exiftool
 def test_live_roundtrip_rotate_endpoint(exif_umgebung):
     """Ohne Mocks: echte JPEG-Datei dreht echt, Wrapper schreibt in die Datei."""
+    pytest.importorskip("PIL", reason="Pillow fehlt – Live-Mini-JPEG nicht erzeugbar")
     from PIL import Image
 
     bild = exif_umgebung.wurzel / "Urlaub" / "echt.jpg"

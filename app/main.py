@@ -62,6 +62,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.routes_admin import router as admin_router
     app.include_router(admin_router)
 
+    # EXIF-Mutations-Routen (TB-7, ADR-0004, additive Einbindung):
+    from app.routes_exif import router as exif_router
+    app.include_router(exif_router)
+
     return app
 
 

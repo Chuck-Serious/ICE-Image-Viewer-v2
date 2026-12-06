@@ -150,6 +150,7 @@ def test_echt_kaputte_datei_liefert_runtimeerror_mit_stderr(tmp_path):
 @echtes_exiftool
 def test_echter_roundtrip_orientation(tmp_path):
     """Setzen + Lesen gegen ein echtes Mini-JPEG (Pillow): 270 CW kommt zurueck."""
+    pytest.importorskip("PIL", reason="Pillow fehlt – Live-Mini-JPEG nicht erzeugbar")
     bild = tmp_path / "mini.jpg"
     from PIL import Image
 
@@ -162,6 +163,7 @@ def test_echter_roundtrip_orientation(tmp_path):
 @echtes_exiftool
 def test_echtes_bild_ohne_orientation_liefert_none(tmp_path):
     """Frisches Pillow-JPEG hat keinen Orientation-Tag → None."""
+    pytest.importorskip("PIL", reason="Pillow fehlt – Live-Mini-JPEG nicht erzeugbar")
     from PIL import Image
 
     bild = tmp_path / "nackt.jpg"
@@ -172,6 +174,7 @@ def test_echtes_bild_ohne_orientation_liefert_none(tmp_path):
 @echtes_exiftool
 def test_echter_roundtrip_beide_datumstags(tmp_path):
     """Live: Beide Tags stehen danach identisch in der Datei (ADR-0004)."""
+    pytest.importorskip("PIL", reason="Pillow fehlt – Live-Mini-JPEG nicht erzeugbar")
     from PIL import Image
 
     bild = tmp_path / "datiert.jpg"
@@ -191,6 +194,7 @@ def test_echter_roundtrip_beide_datumstags(tmp_path):
 @echtes_exiftool
 def test_get_orientation_parsen_live_am_convenience_aufruf(tmp_path):
     """get_orientation-Gesamtweg: Aufruf, Parsen, Rueckgabe (Naht 1 live)."""
+    pytest.importorskip("PIL", reason="Pillow fehlt – Live-Mini-JPEG nicht erzeugbar")
     from PIL import Image
 
     bild = tmp_path / "live.jpg"
