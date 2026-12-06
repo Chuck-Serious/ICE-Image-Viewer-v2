@@ -75,6 +75,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.routes_exif import router as exif_router
     app.include_router(exif_router)
 
+    # Web-UI (TB-8, ADR-0005/0008): Jinja-Templates + StaticFiles mounten;
+    # Routen selbst sind ungeschützt – die API darunter bleibt cookiepflichtig.
+    from app.routes_web import router as web_router, stelle_statisch_bereit
+    stelle_statisch_bereit(app)
+    app.include_router(web_router)
+
+    # Dev-Autologin (TB-8): feature-gated (Env DEV_AUTOLOGIN_EMAILS), erzeugt
+    # ECHTE Gerätetokens über die übliche Sicherheitsschiene; AUS → 404.
+    from app.dev_login import router as dev_login_router
+    app.include_router(dev_login_router)
+
     return app
 
 

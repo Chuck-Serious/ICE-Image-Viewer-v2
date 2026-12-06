@@ -1,4 +1,6 @@
-# Laufzeit-Abhängigkeiten (Produktions-Image, TB-1)
+# Laufzeit-Abhängigkeiten (Produktions-Image, TB-1/TB-8)
 # Pins: mindestens Major.Minor, damit gebaute Images reproduzierbar bleiben.
 fastapi>=0.165,<0.166
 uvicorn[standard]>=0.55,<0.56
+# Template-Serving der Web-UI (TB-8, ADR-0008: Jinja + Vanilla JS)
+jinja2>=3.1,<4

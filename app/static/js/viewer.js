@@ -1,0 +1,641 @@
+/*
+ * viewer.js – Betrachterlogik „Filmstreifen“ (TB-8, ADR-0005).
+ *
+ * Entscheidungen (dokumentiert):
+ * - Carousel-TYP: feste Dreierzelle (links Chronik / Zentrum / rechts
+ *   „Warteschlange“) mit CSS-Keyframe-Slide statt Endlos-Track ODER
+ *   scroll-snap. Warum: Wrap-around und nachladendes Paging (Skala
+ *   ~20.000 Bilder) lassen einen durchgängigen Track unkalkulierbar
+ *   wachsen; die Dreierzelle hält exakt die ADR-0005-Semantik
+ *   „Nachbarn lugen als Antizipation herein“. Die Animationsrichtung
+ *   folgt der Wischrichtung.
+ * - UI-Texte: hartcodierte deutsche Strings, gesammelt im Objekt TEXTE
+ *   (zentrale Kopplungsstelle für TB-12, wenn JSON-i18n kommt).
+ * - Speichern-beim-Zurückkehren (ADR-0005): Zuklappen einer Zone
+ *   committed ihren Entwurf – Einstellungen (Album/Filter/Sortierung)
+ *   und Metadaten (Aufnahmedatum; Beschreibungs-Blur, Backend-Save
+ *   folgt TB-10, der Knopf ist deshalb bewusst disabled).
+ * - Gesten: gestures.js-Erkner (pure function) erhält die komplette
+ *   Pointerfolge; die Ausführung mapped Gestenrichtungen auf Aktionen.
+ */
+(function () {
+  "use strict";
+
+  /* ── UI-Texte (TB-12-Hook: hier später austauschbar koppeln) ─────────── */
+  const TEXTE = Object.freeze({
+    leer_keine_alben: "Es sind keine Alben für diesen Betrachter sichtbar.",
+    leer_album_leer: "Dieses Album enthält keine sichtbaren Bilder.",
+    leer_ansicht_leer: "Für diese Ansicht gibt es keine Treffer.",
+    leer_anmeldung: "Bitte am Portal anmelden, um Bilder zu sehen.",
+    wrap_am_ende: "Das war das letzte Bild – zurück zum Anfang.",
+    wrap_am_anfang: "Wieder am Anfang der Übersicht – hier geht es zum letzten Bild.",
+    devlogin_aus: "Dev-Autologin ist nicht aktiviert (Umgebung DEV_AUTOLOGIN_EMAILS?).",
+    aktion_fehler: "Aktion fehlgeschlagen – bitte erneut versuchen.",
+    privat_setzen_ok: "Bild als privat markiert.",
+    privat_loesen_ok: "Privat-Markierung entfernt.",
+    abgemeldet: "Abgemeldet.",
+    ansicht_angewandt: "Ansicht angewendet – Streifen startet beim ersten Treffer.",
+    album_gewechselt: "Album gewechselt – Streifen startet vorne.",
+  });
+
+  const TOOLTIP_FLAG = (flag) => `Keine Berechtigung: ${flag}`;
+
+  const SEITENGROESSE = 200;  // API-Deckel PAGE_SIZE_MAX (routes_catalog)
+  const ZUSTANDS_HAUFEN = 400; // eigener Chunk-Deckel < BULK_LIMIT 500 (routes_views)
+
+  /* ── Zustand ──────────────────────────────────────────────────────────── */
+  const zustand = {
+    benutzer: null,            // /auth/me-Body {email, flags, device_label, is_admin}
+    alben: [],
+    album: null,
+    items: [],                 // geladene Items {path_rel, album, taken_at}
+    gesamt: 0,
+    naechsteSeite: 1,
+    komplett: false,           // letzte Seite geladen
+    index: 0,                  // Position innerhalb sichtbareListe()
+    ansichtsFilter: "alle",
+    sortierung: "name_auf",
+    zustandProPfad: new Map(), // path_rel → {seen, favorited}
+    geplantDatumsWert: null,   // Entwurf Aufnahmedatum (Commit beim Zuklappen)
+    geschicktSeen: new Set(),  // paths, für die der seen-POST bereits lief
+    privatGemerkte: new Set(), // in dieser Sitzung umgeschaltete Privatmarks
+  };
+
+  const ELEMENT = {};
+  for (const id of [
+    "filmstreifen", "streifen-spur", "bild-img", "bild-aktuell", "bild-links", "bild-rechts",
+    "zone-einstellungen", "zone-metadaten", "greif-einstellungen", "greif-metadaten",
+    "auswahl-album", "auswahl-filter", "auswahl-sortierung", "schalter-darkmode",
+    "knopf-profil", "knopf-abmelden", "knopf-privat", "knopf-download", "knopf-slideshow",
+    "profil-info", "md-pfad", "md-album", "md-datum", "md-datum-edit", "md-orientierung",
+    "md-favorit", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
+    "toast", "leerzustand", "leerzustand-text", "dev-anmeldung", "dev-email",
+  ]) {
+    ELEMENT[id] = document.getElementById(id);
+  }
+
+  /* ── Werkzeuge ────────────────────────────────────────────────────────── */
+
+  function zeigeToast(text) {
+    ELEMENT.toast.textContent = text;
+    ELEMENT.toast.hidden = false;
+    clearTimeout(zustand.toastTimer);
+    zustand.toastTimer = setTimeout(() => { ELEMENT.toast.hidden = true; }, 2600);
+  }
+
+  function pfadSegmenteCodiert(pfad) {
+    // Slashes bleiben Pfadtrenner; nur einzelne Segmente escapen.
+    return pfad.split("/").map(encodeURIComponent).join("/");
+  }
+
+  function bildUrl(pfad, cacheBuster) {
+    return cacheBuster
+      ? `/api/images/${pfadSegmenteCodiert(pfad)}?cb=${cacheBuster}`
+      : `/api/images/${pfadSegmenteCodiert(pfad)}`;
+  }
+
+  async function api(pfad, optionen = {}) {
+    const antwort = await fetch(pfad, {
+      headers: optionen.bodyJson ? { "Content-Type": "application/json" } : {},
+      method: optionen.methode || "GET",
+      body: optionen.bodyJson ? JSON.stringify(optionen.bodyJson) : undefined,
+    });
+    if (antwort.status === 401) { herichteAnmeldung(); throw new Error("401"); }
+    if (!antwort.ok) throw new Error(`HTTP ${antwort.status}`);
+    return antwort.json();
+  }
+
+  /* ── Theme (localStorage + prefers-color-scheme als Default) ──────────── */
+
+  const THEME_SPEICHER = "ice.theme";
+  function starteTheme() {
+    const gespeichert = localStorage.getItem(THEME_SPEICHER);
+    const systemDunkel = matchMedia("(prefers-color-scheme: dark)").matches;
+    wendeThemeAn(gespeichert || (systemDunkel ? "dunkel" : "hell"));
+  }
+  function wendeThemeAn(thema) {
+    document.body.dataset.theme = thema;
+    ELEMENT["schalter-darkmode"].checked = thema === "dunkel";
+  }
+  ELEMENT["schalter-darkmode"].addEventListener("change", () => {
+    const thema = ELEMENT["schalter-darkmode"].checked ? "dunkel" : "hell";
+    localStorage.setItem(THEME_SPEICHER, thema);
+    wendeThemeAn(thema);
+  });
+
+  /* ── Flags → Bedienelemente ausgrauen (SPEC §2.4, ADR-0003) ───────────── */
+
+  function rechte_anwenden() {
+    const flags = (zustand.benutzer && zustand.benutzer.flags) || {};
+    // Schalter mit benötigtem Flag (Tooltip nennt das Fehlende, nicht Verstecken):
+    for (const [id, flag] of [["knopf-privat", "mark_private"], ["knopf-download", "download"]]) {
+      const knopf = ELEMENT[id];
+      if (!(flag in flags)) { knopf.disabled = true; knopf.title = "Nicht angemeldet"; continue; }
+      knopf.disabled = !flags[flag];
+      knopf.title = flags[flag] ? "" : TOOLTIP_FLAG(flag);
+    }
+    // Drehbuttons (Metadaten) ebenfalls flag-abhängig:
+    for (const knopf of ELEMENT["dreh-buttons"].querySelectorAll("button")) {
+      const hat = !!flags.rotate;
+      knopf.disabled = !hat;
+      knopf.title = hat ? "" : TOOLTIP_FLAG("rotate");
+    }
+    ELEMENT["md-beschreibung-speichern"].disabled = true; // Backend folgt TB-10
+    ELEMENT["md-beschreibung-speichern"].title = "Backend-Speichern folgt mit Ticket TB-10";
+  }
+
+  /* ── Daten laden (Alben, Paging, Nutzerzustand) ───────────────────────── */
+
+  async function ladeAlben() {
+    zustand.alben = await api("/api/albums");
+    ELEMENT["auswahl-album"].innerHTML = "";
+    if (!zustand.alben.length) { zeigeLeerzustand(TEXTE.leer_keine_alben); return false; }
+    for (const album of zustand.alben) {
+      const eintrag = document.createElement("option");
+      eintrag.value = album.album;
+      eintrag.textContent = `${album.album} (${album.image_count})`;
+      ELEMENT["auswahl-album"].appendChild(eintrag);
+    }
+    return true;
+  }
+
+  async function wähleAlbum(name) {
+    zustand.album = name;
+    zustand.items = [];
+    zustand.gesamt = 0;
+    zustand.naechsteSeite = 1;
+    zustand.komplett = false;
+    zustand.index = 0;
+    zustand.geschicktSeen.clear();
+    await ladeNaechsteSeite();
+    await ladeNutzerzustand();
+    darstelleStreifen(false);
+  }
+
+  async function ladeNaechsteSeite() {
+    if (zustand.komplett) return;
+    const seite = await api(
+      `/api/albums/${encodeURIComponent(zustand.album)}/images?page=${zustand.naechsteSeite}&page_size=${SEITENGROESSE}`
+    );
+    zustand.gesamt = seite.total;
+    zustand.items.push(...seite.items);
+    zustand.naechsteSeite += 1;
+    if (zustand.items.length >= zustand.gesamt || seite.items.length === 0) {
+      zustand.komplett = true;
+    }
+  }
+
+  async function sicherstelleVorblick(zielIndex) {
+    // Lazy Loading: nahe am Listenende → frühzeitig die nächste Seite ziehen.
+    while (!zustand.komplett && zielIndex + 3 >= zustand.items.length) {
+      await ladeNaechsteSeite();
+    }
+  }
+
+  async function ladeNutzerzustand() {
+    // Bulk-Deckel routes_views.BULK_LIMIT (500) ehren → Chunks à 400.
+    for (let start = 0; start < zustand.items.length; start += ZUSTANDS_HAUFEN) {
+      const haufen = zustand.items.slice(start, start + ZUSTANDS_HAUFEN).map(i => i.path_rel);
+      if (!haufen.length) continue;
+      const antwort = await api("/api/views/state?paths=" + encodeURIComponent(haufen.join(",")));
+      for (const [pfad, wert] of Object.entries(antwort)) {
+        zustand.zustandProPfad.set(pfad, wert);
+      }
+    }
+  }
+
+  /* ── Filter & Sortierung (clientseitig, ADR-0006-Subset) ──────────────── */
+
+  function sichtbareItems() {
+    let liste = zustand.items.filter((item) => {
+      const wz = zustand.zustandProPfad.get(item.path_rel) || {};
+      if (zustand.ansichtsFilter === "ungesehen") return !wz.seen;
+      if (zustand.ansichtsFilter === "gesehen") return !!wz.seen;
+      if (zustand.ansichtsFilter === "favoriten") return !!wz.favorited;
+      return true;
+    });
+    const schluessel = (item) => String(item.taken_at || "");
+    if (zustand.sortierung === "datum_ab") {
+      liste = [...liste].sort((a, b) => schluessel(b).localeCompare(schluessel(a)));
+    } else if (zustand.sortierung === "datum_auf") {
+      liste = [...liste].sort((a, b) => schluessel(a).localeCompare(schluessel(b)));
+    }
+    return liste;
+  }
+
+  /* ── Streifen darstellen (Dreierzelle) ────────────────────────────────── */
+
+  function wrapIndex(i, laenge) {
+    return ((i % laenge) + laenge) % laenge;
+  }
+
+  function darstelleStreifen(mitAnimation, richtung) {
+    const sichtbare = sichtbareItems();
+    if (!sichtbare.length) {
+      const ursache = zustand.items.length ? TEXTE.leer_ansicht_leer : TEXTE.leer_album_leer;
+      zeigeLeerzustand(ursache);
+      ELEMENT["bild-img"].hidden = true;
+      ELEMENT["bild-links"].hidden = true;
+      ELEMENT["bild-rechts"].hidden = true;
+      return;
+    }
+    zeigeLeerzustandAus();
+
+    const aktuell = sichtbare[wrapIndex(zustand.index, sichtbare.length)];
+    const voriger = sichtbare.length > 1 ? sichtbare[wrapIndex(zustand.index - 1, sichtbare.length)] : null;
+    const naechster = sichtbare.length > 1 ? sichtbare[wrapIndex(zustand.index + 1, sichtbare.length)] : null;
+
+    setzeZelle(ELEMENT["bild-links"], voriger, mitAnimation);
+    setzeZelle(ELEMENT["bild-rechts"], naechster, mitAnimation);
+
+    const beschriftung = ELEMENT["bild-aktuell"].querySelector("figcaption");
+    if (aktuell) {
+      beschriftung.textContent = aktuell.path_rel.split("/").pop();
+      const quelle = bildUrl(aktuell.path_rel, aktuell.cache_buster);
+      setzeBild(ELEMENT["bild-img"], quelle, mitAnimation, richtung);
+      ELEMENT["bild-img"].hidden = false;
+    } else {
+      ELEMENT["bild-img"].hidden = true;
+      beschriftung.textContent = "–";
+    }
+
+    darstelleMetadaten(aktuell);
+    if (aktuell) markiereGesehenStill(aktuell); // ADR-0006: beim Anzeigen gesehen
+  }
+
+  function setzeZelle(bildElement, item) {
+    if (!item) { bildElement.hidden = true; return; }
+    bildElement.hidden = false;
+    const quelle = bildUrl(item.path_rel, item.cache_buster);
+    if (bildElement.getAttribute("src") !== quelle) bildElement.src = quelle; // Preload-Nachbar
+  }
+
+  function setzeBild(img, quelle, mitAnimation, richtung) {
+    if (img.getAttribute("src") !== quelle) {
+      if (mitAnimation && richtung) {
+        img.classList.remove("rutsch-rein-links", "rutsch-rein-rechts");
+        void img.offsetWidth; // Reflow: Animation auch bei schnellem Blättern erneut
+        img.classList.add(richtung === "vorwaerts" ? "rutsch-rein-links" : "rutsch-rein-rechts");
+      }
+      img.src = quelle;
+    }
+  }
+
+  /* ── Metadaten-Zone ───────────────────────────────────────────────────── */
+
+  let dargestellterPfad = null;
+
+  function darstelleMetadaten(item) {
+    if (!item) { dargestellterPfad = null; return; }
+    if (dargestellterPfad === item.path_rel) return; // kein Flackern beim Blättern
+    dargestellterPfad = item.path_rel;
+
+    ELEMENT["md-pfad"].textContent = item.path_rel;
+    ELEMENT["md-album"].textContent = item.album;
+    ELEMENT["md-datum"].textContent = item.taken_at
+      ? String(item.taken_at).replace("T", " ").slice(0, 16)
+      : "– (Aufnahmedatum folgt mit der Lese-API, TB-7-Readout)";
+    const wz = zustand.zustandProPfad.get(item.path_rel) || {};
+    ELEMENT["md-favorit"].checked = !!wz.favorited;
+    ELEMENT["md-orientierung"].textContent = "wie gespeichert (Platzhalter)";
+    ELEMENT["md-datum-edit"].hidden = true;
+    ELEMENT["md-datum"].hidden = false;
+    zustand.geplantDatumsWert = null;
+  }
+
+  ELEMENT["md-favorit"].addEventListener("change", async () => {
+    const item = aktuellerTreffer();
+    if (!item) return;
+    const vormals = ELEMENT["md-favorit"].checked;
+    try {
+      const antwort = await api(
+        `/api/images/${pfadSegmenteCodiert(item.path_rel)}/favorite`, { methode: "POST" }
+      );
+      zustand.zustandProPfad.set(item.path_rel, {
+        ...(zustand.zustandProPfad.get(item.path_rel) || {}),
+        favorited: antwort.favorited,
+      });
+      ELEMENT["md-favorit"].checked = antwort.favorited;
+    } catch (fehler) {
+      if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
+      ELEMENT["md-favorit"].checked = !vormals; // auf alten Bestand zurücksetzen
+    }
+  });
+
+  ELEMENT["dreh-buttons"].addEventListener("click", async (ereignis) => {
+    const knopf = ereignis.target.closest("button[data-dreh]");
+    if (!knopf || knopf.disabled) return;
+    const item = aktuellerTreffer();
+    if (!item) return;
+    try {
+      const antwort = await api(
+        `/api/images/${pfadSegmenteCodiert(item.path_rel)}/rotate`,
+        { methode: "POST", bodyJson: { direction: knopf.dataset.dreh } }
+      );
+      item.cache_buster = antwort.cache_buster; // Glossar: Cache-Buster-Reload
+      ELEMENT["bild-img"].src = bildUrl(item.path_rel, antwort.cache_buster);
+      ELEMENT["md-orientierung"].textContent = `EXIF: ${antwort.new_orientation}`;
+    } catch (fehler) {
+      if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
+    }
+  });
+
+  // Aufnahmedatum bearbeiten (Flag edit_capture_date): Doppelklick aufs Datum
+  // macht das Feld frei; COMMIIT geschieht beim Zuklappen der Metadaten-Zone.
+  ELEMENT["md-datum"].addEventListener("dblclick", () => {
+    const flags = (zustand.benutzer && zustand.benutzer.flags) || {};
+    if (!flags.edit_capture_date) { zeigeToast(TOOLTIP_FLAG("edit_capture_date")); return; }
+    const item = aktuellerTreffer();
+    if (!item) return;
+    ELEMENT["md-datum"].hidden = true;
+    const eingabe = ELEMENT["md-datum-edit"];
+    eingabe.hidden = false;
+    eingabe.value = item.taken_at ? String(item.taken_at).slice(0, 16) : "";
+    eingabe.focus();
+    eingabe.addEventListener("change", () => {
+      zustand.geplantDatumsWert = eingabe.value;
+    }, { once: true });
+  });
+
+  async function committiereMetadaten() {
+    const eingabe = ELEMENT["md-datum-edit"];
+    const item = aktuellerTreffer();
+    if (!eingabe.hidden) {
+      eingabe.hidden = true;
+      ELEMENT["md-datum"].hidden = false;
+      const neuerWert = zustand.geplantDatumsWert;
+      zustand.geplantDatumsWert = null;
+      if (item && neuerWert && neuerWert !== String(item.taken_at || "").slice(0, 16)) {
+        const flags = (zustand.benutzer && zustand.benutzer.flags) || {};
+        if (!flags.edit_capture_date) {
+          zeigeToast(TOOLTIP_FLAG("edit_capture_date"));
+        } else {
+          try {
+            const antwort = await api(
+              `/api/images/${pfadSegmenteCodiert(item.path_rel)}/capture-date`,
+              { methode: "POST", bodyJson: { datetime: neuerWert + ":00" } }
+            );
+            item.taken_at = neuerWert;
+            item.cache_buster = antwort.cache_buster;
+            ELEMENT["bild-img"].src = bildUrl(item.path_rel, antwort.cache_buster);
+            ELEMENT["md-datum"].textContent = antwort.applied;
+          } catch (fehler) {
+            if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
+          }
+        }
+      }
+    }
+    ELEMENT["md-beschreibung"].blur(); // Blur = Änderungsende; Save folgt TB-10
+  }
+
+  /* ── Gesehen markieren (Fire-and-forget, ADR-0006) ────────────────────── */
+
+  async function markiereGesehenStill(item) {
+    if (zustand.geschicktSeen.has(item.path_rel)) return;
+    zustand.geschicktSeen.add(item.path_rel);
+    try {
+      await api(`/api/images/${pfadSegmenteCodiert(item.path_rel)}/seen`, { methode: "POST" });
+      const vorher = zustand.zustandProPfad.get(item.path_rel) || {};
+      zustand.zustandProPfad.set(item.path_rel, { ...vorher, seen: true });
+    } catch (_) { /* still */ }
+  }
+
+  /* ── Blättern mit Wrap-around (+ Hinweis, ADR-0005) ───────────────────── */
+
+  function aktuellerTreffer() {
+    const sichtbare = sichtbareItems();
+    if (!sichtbare.length) return null;
+    return sichtbare[wrapIndex(zustand.index, sichtbare.length)];
+  }
+
+  function blaettere(delta) {
+    const sichtbare = sichtbareItems();
+    if (!sichtbare.length) { darstelleStreifen(false); return; }
+    const laenge = sichtbare.length;
+    const jetzigPosition = wrapIndex(zustand.index, laenge);
+    const zielPosition = jetzigPosition + delta;
+
+    if (delta > 0 && jetzigPosition === laenge - 1 && zielPosition >= laenge) {
+      zustand.index = 0;
+      zeigeToast(TEXTE.wrap_am_ende);
+    } else if (delta < 0 && jetzigPosition === 0) {
+      zustand.index = laenge - 1;
+      zeigeToast(TEXTE.wrap_am_anfang);
+    } else {
+      zustand.index = wrapIndex(zielPosition, laenge);
+    }
+
+    sicherstelleVorblick(zustand.index)
+      .catch(() => {})
+      .finally(() => darstelleStreifen(true, delta > 0 ? "vorwaerts" : "rueckwaerts"));
+  }
+
+  /* ── Zonen öffnen/schließen + COMMIT beim Zuklappen (ADR-0005) ────────── */
+
+  function oeffneZone(welche) {
+    zeigeZoneAngemessen(welche);
+    document.body.classList.add(welche === "einstellungen" ? "offen-einstellungen" : "offen-metadaten");
+  }
+  function zeigeZoneAngemessen(_) { /* sichtbar macht das CSS via Klasse */ }
+
+  async function schliesseZone(welche) {
+    const klasse = welche === "einstellungen" ? "offen-einstellungen" : "offen-metadaten";
+    if (!document.body.classList.contains(klasse)) return;
+    document.body.classList.remove(klasse);
+    if (welche === "einstellungen") await committiereEinstellungen();
+    else await committiereMetadaten();
+  }
+
+  async function committiereEinstellungen() {
+    // Speichern-beim-Zurückkehren: Entwürfe wirksam machen (ADR-0005).
+    const filter = ELEMENT["auswahl-filter"].value;
+    const sortierung = ELEMENT["auswahl-sortierung"].value;
+    const album = ELEMENT["auswahl-album"].value;
+    const geaendert =
+      filter !== zustand.ansichtsFilter ||
+      sortierung !== zustand.sortierung ||
+      album !== zustand.album;
+    if (!geaendert) return;
+
+    zustand.ansichtsFilter = filter;
+    zustand.sortierung = sortierung;
+
+    if (album !== zustand.album) {
+      await wähleAlbum(album);
+      zustand.index = 0; // Filterwechsel/Albumwechsel → erster Treffer
+      zeigeToast(TEXTE.album_gewechselt);
+      return;
+    }
+    zustand.index = 0; // Sprung zum ersten Treffer des neuen Filters
+    darstelleStreifen(false);
+    zeigeToast(TEXTE.ansicht_angewandt);
+  }
+
+  ELEMENT["greif-einstellungen"].addEventListener("click", () => {
+    document.body.classList.contains("offen-einstellungen")
+      ? schliesseZone("einstellungen") : oeffneZone("einstellungen");
+  });
+  ELEMENT["greif-metadaten"].addEventListener("click", () => {
+    document.body.classList.contains("offen-metadaten")
+      ? schliesseZone("metadaten") : oeffneZone("metadaten");
+  });
+
+  // Browser-Konzept: Maus an Ober-/Unterkante beginnt das Aufziehen.
+  document.addEventListener("mousemove", (ereignis) => {
+    if (matchMedia("(max-width: 720px)").matches) return;
+    if (ereignis.clientY <= 6) oeffneZone("einstellungen");
+    if (ereignis.clientY >= innerHeight - 6) oeffneZone("metadaten");
+  });
+
+  for (const knopf of document.querySelectorAll(".zonenschliessen")) {
+    knopf.addEventListener("click", () => schliesseZone(knopf.dataset.schliesst));
+  }
+
+  // Offene Zone per GEGENGESTE zuklappen (ADR-0005: „nach oben wischen
+  // schließt sie“): Wischrichtung gegensätzlich zur Zone → schließen.
+  for (const zoneId of ["zone-einstellungen", "zone-metadaten"]) {
+    const zone = ELEMENT[zoneId];
+    const zoneName = zoneId === "zone-einstellungen" ? "einstellungen" : "metadaten";
+    let ab = null;
+    zone.addEventListener("pointerdown", (e) => { ab = { x: e.clientX, y: e.clientY }; });
+    zone.addEventListener("pointerup", (e) => {
+      if (!ab) return;
+      const dx = e.clientX - ab.x;
+      const dy = e.clientY - ab.y;
+      ab = null;
+      const schliesser = zoneName === "einstellungen" ? dy < -48 : dy > 48;
+      if (Math.abs(dy) > Math.abs(dx) && schliesser) schliesseZone(zoneName);
+    });
+  }
+
+  /* ── Gesten: gestures.js-Erkner an DOM-Pointerevents ──────────────────── */
+
+  const erkner = window.Gesten.erzeugeErkenner(window.Gesten.STANDARD_KONFIGURATION);
+
+  function reichePointerWeiter(e) {
+    for (const geste of erkner.feed({
+      type: e.type, x: e.clientX, y: e.clientY, pointerId: e.pointerId,
+    })) {
+      fuehreGesteAus(geste);
+    }
+  }
+
+  ELEMENT["filmstreifen"].addEventListener("pointerdown", reichePointerWeiter);
+  ELEMENT["filmstreifen"].addEventListener("pointermove", reichePointerWeiter);
+  ELEMENT["filmstreifen"].addEventListener("pointerup", reichePointerWeiter);
+  ELEMENT["filmstreifen"].addEventListener("pointercancel", reichePointerWeiter);
+
+  function fuehreGesteAus(geste) {
+    switch (geste.richtung) {
+      case "links": blaettere(1); break;   // nach links wischen → vorwärts
+      case "rechts": blaettere(-1); break; // nach rechts wischen → Chronik
+      case "unten":                         // nach unten → Einstellungen
+        document.body.classList.contains("offen-einstellungen")
+          ? schliesseZone("einstellungen") : oeffneZone("einstellungen");
+        break;
+      case "oben":                          // nach oben → Metadaten
+        document.body.classList.contains("offen-metadaten")
+          ? schliesseZone("metadaten") : oeffneZone("metadaten");
+        break;
+    }
+  }
+
+  // Nachbarn sind auch anklickbar (Maus-first-Anwender):
+  ELEMENT["bild-links"].addEventListener("click", () => blaettere(-1));
+  ELEMENT["bild-rechts"].addEventListener("click", () => blaettere(1));
+
+  document.addEventListener("keydown", (ereignis) => {
+    if (ereignis.key === "ArrowRight") blaettere(1);
+    else if (ereignis.key === "ArrowLeft") blaettere(-1);
+    else if (ereignis.key === "Escape") {
+      if (document.body.classList.contains("offen-einstellungen")) schliesseZone("einstellungen");
+      else if (document.body.classList.contains("offen-metadaten")) schliesseZone("metadaten");
+    }
+  });
+
+  /* ── Einstellungs-Extraaktionen (Profil, Privat, Abmelden) ────────────── */
+
+  ELEMENT["knopf-profil"].addEventListener("click", () => {
+    const info = ELEMENT["profil-info"];
+    info.hidden = false;
+    info.textContent = zustand.benutzer
+      ? `${zustand.benutzer.email} · Gerät: ${zustand.benutzer.device_label}`
+      : "Nicht angemeldet.";
+  });
+
+  ELEMENT["knopf-privat"].addEventListener("click", async () => {
+    const item = aktuellerTreffer();
+    if (!item) return;
+    const setzePrivat = !zustand.privatGemerkte.has(item.path_rel);
+    try {
+      await api(`/api/images/${pfadSegmenteCodiert(item.path_rel)}/private`, {
+        methode: setzePrivat ? "POST" : "DELETE",
+      });
+      if (setzePrivat) zustand.privatGemerkte.add(item.path_rel);
+      else zustand.privatGemerkte.delete(item.path_rel);
+      zeigeToast(setzePrivat ? TEXTE.privat_setzen_ok : TEXTE.privat_loesen_ok);
+    } catch (fehler) {
+      if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
+    }
+  });
+
+  ELEMENT["knopf-abmelden"].addEventListener("click", async () => {
+    await fetch("/auth/logout", { method: "POST" }).catch(() => {});
+    zeigeToast(TEXTE.abgemeldet);
+    setTimeout(() => location.reload(), 700);
+  });
+
+  /* ── Leerzustand & Dev-Anmeldung (ehrlicher Feature-Gate-Fallback) ────── */
+
+  function zeigeLeerzustand(text) {
+    ELEMENT["leerzustand-text"].textContent = text;
+    ELEMENT["leerzustand"].hidden = false;
+  }
+  function zeigeLeerzustandAus() { ELEMENT["leerzustand"].hidden = true; }
+
+  ELEMENT["dev-anmeldung"].addEventListener("submit", async (ereignis) => {
+    ereignis.preventDefault();
+    const email = ELEMENT["dev-email"].value.trim();
+    if (!email) return;
+    try {
+      const antwort = await fetch("/dev/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (antwort.ok) { location.reload(); return; }
+      zeigeLeerzustand(TEXTE.devlogin_aus);
+    } catch (_) {
+      zeigeLeerzustand(TEXTE.aktion_fehler);
+    }
+  });
+
+  function herichteAnmeldung() {
+    zustand.benutzer = null;
+    rechte_anwenden();
+    zeigeLeerzustand(TEXTE.leer_anmeldung);
+    ELEMENT["dev-anmeldung"].hidden = false;
+  }
+
+  /* ── Boot ─────────────────────────────────────────────────────────────── */
+
+  starteTheme();
+
+  (async function boot() {
+    try {
+      zustand.benutzer = await api("/auth/me");
+    } catch (_) {
+      return; // herichteAnmeldung() hat die Oberfläche bereits aufgebaut
+    }
+    rechte_anwenden();
+    if (!(await ladeAlben())) return;
+    const gewuenschteAlbum = new URLSearchParams(location.search).get("album");
+    const startAlbum = zustand.alben.some(a => a.album === gewuenschteAlbum)
+      ? gewuenschteAlbum
+      : zustand.alben[0].album;
+    ELEMENT["auswahl-album"].value = startAlbum;
+    ELEMENT["auswahl-filter"].value = zustand.ansichtsFilter;
+    ELEMENT["auswahl-sortierung"].value = zustand.sortierung;
+    await wähleAlbum(startAlbum);
+  })();
+})();
