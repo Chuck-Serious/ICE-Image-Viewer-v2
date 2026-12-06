@@ -28,6 +28,7 @@ def test_verbindung_ist_thread_uebergreifend_schliessbar(tmp_path):
     Prototyping). Gleichzeitiger Zugriff auf EINE Verbindung ist dagegen
     nicht das abgedeckte Muster (SQLite-Verschränkung wäre separate Frage).
     """
+    import sqlite3
     import threading
 
     db_pfad = str(tmp_path / "threads.sqlite3")
