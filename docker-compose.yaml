@@ -1,0 +1,26 @@
+# ICE Image Viewer v2 – Deployment (TB-1, ADR-0008)
+# Media-Ordner als Bind-Mount; der Host-Pfad ist als Parameter gesetzt:
+#   MEDIA_HOST_PATH=/mnt/Daten/Pictures docker compose up -d
+services:
+  viewer:
+    build: .
+    image: ice-image-viewer:v2
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # Bildstammverzeichnis im Container (Glossar) – Fix auf Mount-Punkt
+      MEDIA_PATH: /app/images
+      DB_PATH: /app/data/viewer.sqlite3
+    volumes:
+      - ${MEDIA_HOST_PATH:-./images}:/app/images
+      - viewer-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  viewer-data:
