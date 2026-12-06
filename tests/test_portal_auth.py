@@ -1,0 +1,225 @@
+"""Auth-Flow-Tests über das HTTP-Interface (TB-2, ADR-0003).
+
+Getestet werden ausschließlich die vorgegebenen Nahtstellen des Tickets –
+die HTTP-Endpunkte gegen eine echte temporäre SQLite-Datei. Die Settings
+werden per Konstruktor-Injektion (create_app(settings=...)) überschrieben,
+ohne globale Mutation.
+"""
+
+import hashlib
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
+from app.schema import init_database
+
+#: Flag-Spalten der users-Tabelle (Reihenfolge fix, siehe app/schema.py, ADR-0003).
+FLAG_SPALTEN = (
+    "download",
+    "upload",
+    "rotate",
+    "mark_private",
+    "edit_description",
+    "edit_capture_date",
+)
+
+
+def baue_app(verzeichnis):
+    """App mit injizierten Test-Settings: isolierte DB, Cookie unsicher (HTTP-Testclient)."""
+    settings = Settings(
+        media_path=str(verzeichnis / "images"),
+        db_path=str(verzeichnis / "viewer.sqlite3"),
+        admin_token="test-admin-token",
+        cookie_secure=False,
+    )
+    return TestClient(create_app(settings=settings))
+
+
+@pytest.fixture()
+def portal(tmp_path):
+    """Liefert Client + DB-Pfad für einen Test."""
+    client = baue_app(tmp_path)
+    with client:
+        yield SimpleNamespace(client=client, db_pfad=tmp_path / "viewer.sqlite3")
+
+
+def seed_einladung(db_pfad, code, *, email="lisa@example.org", flags=None,
+                   abgelaufen=False, benutzt=False):
+    """Legt direkt in der DB einen Benutzer samt Invite-Code an (Test-Seeding)."""
+    flags = flags or {}
+    jetzt = datetime.now(timezone.utc)
+    ablauf = jetzt - timedelta(hours=1) if abgelaufen else jetzt + timedelta(days=7)
+    platzhalter = ",".join("?" * len(FLAG_SPALTEN))
+    spalten = ",".join(FLAG_SPALTEN)
+    werte = [1 if flags.get(s) else 0 for s in FLAG_SPALTEN]
+    conn = sqlite3.connect(db_pfad)
+    try:
+        cur = conn.execute(
+            f"INSERT INTO users (email, {spalten}, created_at)"
+            f" VALUES (?, {platzhalter}, ?)",
+            (email, *werte, jetzt.isoformat()),
+        )
+        conn.execute(
+            "INSERT INTO invite_codes (code, user_id, created_at, expires_at, used_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (code, cur.lastrowid, jetzt.isoformat(), ablauf.isoformat(),
+             jetzt.isoformat() if benutzt else None),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_redeem_abgelaufener_code_wird_abgelehnt(portal):
+    """Abgelaufener Code → 410, kein Cookie und keine devices-Zeile (ADR-0003)."""
+    seed_einladung(portal.db_pfad, code="eing-alt999", abgelaufen=True)
+    resp = portal.client.post("/auth/redeem", json={"code": "eing-alt999", "label": "Alter Laptop"})
+    assert resp.status_code == 410
+    assert "device_token" not in portal.client.cookies
+    assert device_zeilen(portal.db_pfad) == []
+
+
+def test_me_mit_cookie_liefert_email_flags_und_geraetelabel(portal):
+    """GET /auth/me mit gesetztem Cookie → Flags und Gerätekennung aus der DB (ADR-0003)."""
+    seed_einladung(portal.db_pfad, code="eing-abc123",
+                   flags={"download": True, "rotate": True})
+    portal.client.post("/auth/redeem", json={"code": "eing-abc123", "label": "iPad Familie"})
+    resp = portal.client.get("/auth/me")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["email"] == "lisa@example.org"
+    assert body["device_label"] == "iPad Familie"
+    assert body["flags"] == {
+        "download": True,
+        "upload": False,
+        "rotate": True,
+        "mark_private": False,
+        "edit_description": False,
+        "edit_capture_date": False,
+    }
+
+
+def test_me_ohne_oder_mit_ungueltigem_cookie_liefert_401(portal):
+    """GET /auth/me ohne bzw. mit ungültigem Cookie → 401 (ADR-0003)."""
+    assert portal.client.get("/auth/me").status_code == 401
+
+    seed_einladung(portal.db_pfad, code="eing-abc123")
+    portal.client.post("/auth/redeem", json={"code": "eing-abc123", "label": "Gerät A"})
+    good = portal.client.cookies.get("device_token")
+    portal.client.cookies.set("device_token", "fasel-" + good)
+    assert portal.client.get("/auth/me").status_code == 401
+
+
+def test_logout_loescht_geraetezeile_und_cookie(portal):
+    """POST /auth/logout löscht die devices-Zeile und das Cookie (ADR-0003)."""
+    seed_einladung(portal.db_pfad, code="eing-abc123")
+    portal.client.post("/auth/redeem", json={"code": "eing-abc123", "label": "Tablett Wohnzimmer"})
+    assert len(device_zeilen(portal.db_pfad)) == 1
+
+    resp = portal.client.post("/auth/logout")
+    assert resp.status_code in (200, 204)
+    assert device_zeilen(portal.db_pfad) == []
+    assert portal.client.cookies.get("device_token") in (None, "")
+
+
+def test_approve_erzeugt_einloesbaren_code_end_to_end(portal):
+    """Anfrage → Freigabe (Code im Antwortbody) → Einlösung, integriert (ADR-0003)."""
+    assert portal.client.post(
+        "/auth/request-access", json={"email": "max@example.org"}
+    ).status_code in (200, 202)
+
+    pending = portal.client.get("/admin/pending", headers={"X-Admin-Token": "test-admin-token"})
+    assert pending.status_code == 200
+    assert any(e["email"] == "max@example.org" for e in pending.json()["items"])
+
+    resp = portal.client.post(
+        "/admin/approve",
+        json={"email": "max@example.org"},
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+    assert resp.status_code == 200
+    code = resp.json()["code"]
+    assert code
+
+    conn = sqlite3.connect(portal.db_pfad)
+    status = conn.execute(
+        "SELECT status FROM pending_requests WHERE email = ?", ("max@example.org",)
+    ).fetchone()[0]
+    conn.close()
+    assert status == "approved"
+
+    resp = portal.client.post("/auth/redeem", json={"code": code, "label": "Pixel Max"})
+    assert resp.status_code == 200
+    assert len(device_zeilen(portal.db_pfad)) == 1
+
+
+def test_admin_users_voreintrag_flags_wirken_in_me_und_db(portal):
+    """Voreintrag via /admin/users: Flags stehen in der DB und wirken in /auth/me (Naht 8, ADR-0006)."""
+    resp = portal.client.post(
+        "/admin/users",
+        json={
+            "email": "opa@example.org",
+            "download": True,
+            "edit_description": True,
+            "is_admin": False,
+        },
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+    assert resp.status_code in (200, 201)
+    code = resp.json()["code"]
+    assert code
+
+    # Schema-Integrität: Flags liegen als 0/1-Integer in users.
+    conn = sqlite3.connect(portal.db_pfad)
+    zeile = conn.execute(
+        "SELECT download, upload, rotate, mark_private, edit_description,"
+        " edit_capture_date, is_admin FROM users WHERE email = ?",
+        ("opa@example.org",),
+    ).fetchone()
+    conn.close()
+    assert zeile == (1, 0, 0, 0, 1, 0, 0)
+
+    assert portal.client.post(
+        "/auth/redeem", json={"code": code, "label": "PC Opa"}
+    ).status_code == 200
+    body = portal.client.get("/auth/me").json()
+    assert body["flags"]["download"] is True
+    assert body["flags"]["edit_description"] is True
+    assert body["flags"]["upload"] is False
+    assert body["is_admin"] is False
+
+
+def device_zeilen(db_pfad):
+    """Alle devices-Zeilen als Tupel (label, token_hash)."""
+    conn = sqlite3.connect(db_pfad)
+    try:
+        return conn.execute("SELECT label, token_hash FROM devices").fetchall()
+    finally:
+        conn.close()
+
+
+def test_redeem_gueltiger_code_setzt_cookie_und_geraetezeile(portal):
+    """Gültiger Code → 200, HttpOnly-Cookie, devices-Zeile mit SHA256-Hash statt Klartext (ADR-0003)."""
+    seed_einladung(portal.db_pfad, code="eing-abc123")
+    resp = portal.client.post("/auth/redeem", json={"code": "eing-abc123", "label": "iPhone Lisa"})
+    assert resp.status_code == 200
+
+    cookie_header = resp.headers["set-cookie"].lower()
+    assert "device_token=" in cookie_header
+    assert "httponly" in cookie_header
+    assert "samesite=lax" in cookie_header
+
+    token = portal.client.cookies.get("device_token")
+    assert token
+
+    zeilen = device_zeilen(portal.db_pfad)
+    assert len(zeilen) == 1
+    label, token_hash = zeilen[0]
+    assert label == "iPhone Lisa"
+    assert token_hash == hashlib.sha256(token.encode()).hexdigest()
+    assert token_hash != token  # niemals Klartext in der DB

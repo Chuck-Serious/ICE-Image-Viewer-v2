@@ -1,23 +1,45 @@
-"""FastAPI-Anwendungsskelett (TB-1, ADR-0008).
+"""FastAPI-Anwendungsskelett (TB-1/TB-2, ADR-0008/ADR-0003).
 
-Minimaler API-first Kern: /healthz als Liveness-Endpunkt; alle
-weiteren Routen folgen in eigenen Tracer-Bullet-Tickets.
+Minimaler API-first Kern: /healthz als Liveness-Endpunkt; weitere Routen
+kommen als eigene Router hinzu. Settings sind per Konstruktor injizierbar
+(Dependency-Injection für Tests, ohne globale Mutation).
 """
+
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.config import load_config
+from app.config import Settings, load_config
+from app.db import open_database
+from app.schema import init_database
 
 
-def create_app() -> FastAPI:
-    """Baut die FastAPI-Anwendung inklusive Router auf."""
-    cfg = load_config()
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Baut die FastAPI-Anwendung inklusive Router auf.
+
+    Ohne Argument gelten die Umgebungsvariablen (load_config); für Tests
+    können vollständige Settings injiziert werden (TB-2).
+    """
+    cfg = settings if settings is not None else load_config()
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        """Beim Start das Portalschema idempotent anlegen (TB-2, ADR-0006)."""
+        conn = open_database(application.state.settings.db_path)
+        try:
+            init_database(conn)
+        finally:
+            conn.close()
+        yield
 
     app = FastAPI(
         title="ICE Image Viewer v2",
         version="0.1.0",
         description="API-first Familien-Fotobetrachter (SPEC.md, ADR-0008)",
+        lifespan=lifespan,
     )
+    # Settings für DI in Routen-Modulen verfügbar machen (TB-4):
+    app.state.settings = cfg
 
     @app.get("/healthz", tags=["Betrieb"])
     def healthz() -> dict:
@@ -27,6 +49,18 @@ def create_app() -> FastAPI:
             "service": "ice-image-viewer",
             "media_path": cfg.media_path,
         }
+
+    # Bildindex-Routen (TB-4, additive Einbindung):
+    from app.routes_catalog import router as catalog_router
+    app.include_router(catalog_router)
+
+    # Benutzerportal-Routen (TB-2, ADR-0003):
+    from app.routes_auth import router as auth_router
+    app.include_router(auth_router)
+
+    # Admin-Routen des Portals (TB-2, ADR-0003, vereinfacht per X-Admin-Token):
+    from app.routes_admin import router as admin_router
+    app.include_router(admin_router)
 
     return app
 

@@ -15,3 +15,17 @@ def test_default_media_pfad_ist_container_bildstamm(monkeypatch):
     monkeypatch.delenv("MEDIA_PATH", raising=False)
     cfg = load_config()
     assert cfg.media_path == "/app/images"
+
+
+def test_lies_admin_token_und_cookie_secure_mit_defaults(monkeypatch):
+    """ADMIN_TOKEN/COOKIE_SECURE aus der Umgebung; ohne Env: Dev-Token, secure an (TB-2, ADR-0003)."""
+    monkeypatch.setenv("ADMIN_TOKEN", "testtoken")
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    cfg = load_config()
+    assert cfg.admin_token == "testtoken"
+    assert cfg.cookie_secure is False
+    monkeypatch.delenv("ADMIN_TOKEN", raising=False)
+    monkeypatch.delenv("COOKIE_SECURE", raising=False)
+    cfg = load_config()
+    assert cfg.admin_token == "dev-admin-token"
+    assert cfg.cookie_secure is True

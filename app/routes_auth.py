@@ -1,0 +1,170 @@
+"""Benutzerportal-Routen: Code-Einlösung und Sitzung (TB-2, ADR-0003).
+
+Keine Passwörter: Der Nutzer löst einen Einmalcode ein und erhält ein
+langlebiges Gerätetoken als HttpOnly-Cookie; in der DB liegt nur der
+SHA256-Hash.
+"""
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel
+
+from app.deps import get_connection, get_settings
+from app.schema import FLAG_COLUMNS
+from app.security import (
+    COOKIE_MAX_AGE_SECONDS,
+    COOKIE_NAME,
+    generate_device_token,
+    hash_token,
+)
+
+router = APIRouter(prefix="/auth", tags=["Benutzerportal"])
+
+
+def jetzt_iso() -> str:
+    """Aktueller UTC-Zeitpunkt als ISO-String (eindeutig sortier- und parsebar)."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+def sitzung_aus_cookie(request: Request, conn):
+    """Löst das Gerätetoken-Cookie zu (Benutzer, Gerät) auf – oder None.
+
+    Verglichen wird ausschließlich über den SHA256-Hash; Klartext-Tokens
+    tauchen nie in der Datenbank auf (ADR-0003).
+    """
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        return None
+    return conn.execute(
+        "SELECT u.*, d.id AS device_id, d.label AS device_label, d.last_seen_at"
+        " FROM devices d JOIN users u ON u.id = d.user_id"
+        " WHERE d.token_hash = ?",
+        (hash_token(token),),
+    ).fetchone()
+
+
+class RedeemIn(BaseModel):
+    """Body von POST /auth/redeem."""
+
+    code: str
+    label: str
+
+
+def normalisiere_email(email: str) -> str:
+    """Trimmt und kleinschreibt E-Mail-Adressen (eindeutige Benutzerkennung)."""
+    return email.strip().lower()
+
+
+class EmailIn(BaseModel):
+    """Body mit einer E-Mail-Adresse."""
+
+    email: str
+
+
+@router.post("/request-access", status_code=202)
+def request_access(payload: EmailIn, conn=Depends(get_connection)) -> dict:
+    """Nimmt eine Zugangsanfrage entgegen → pending_request (ADR-0003).
+
+    Der Admin sieht die Anfrage unter /admin/pending und kann sie freigeben;
+    automatisch passiert hier nichts.
+    """
+    email = normalisiere_email(payload.email)
+    if not email:
+        raise HTTPException(status_code=422, detail="E-Mail fehlt")
+    conn.execute(
+        "INSERT INTO pending_requests (email, requested_at, status) VALUES (?, ?, 'pending')",
+        (email, jetzt_iso()),
+    )
+    conn.commit()
+    return {"status": "pending"}
+
+
+@router.post("/redeem")
+def redeem(payload: RedeemIn, response: Response, request: Request,
+           conn=Depends(get_connection), settings=Depends(get_settings)) -> dict:
+    """Löst einen Invite-Code in ein dauerhaftes Gerätetoken ein (ADR-0003).
+
+    Der Code muss bekannt, ungenutzt und nicht abgelaufen sein. Das Token
+    geht nur als HttpOnly-Cookie an den Client; in devices.token_hash liegt
+    ausschließlich der SHA256-Hash.
+    """
+    code_zeile = conn.execute(
+        "SELECT id, user_id, expires_at, used_at FROM invite_codes WHERE code = ?",
+        (payload.code,),
+    ).fetchone()
+
+    if code_zeile is None or code_zeile["used_at"] is not None:
+        raise HTTPException(status_code=401, detail="Unbekannter oder bereits benutzter Code")
+    if datetime.fromisoformat(code_zeile["expires_at"]) <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=410, detail="Code abgelaufen")
+
+    token = generate_device_token()
+    moment = jetzt_iso()
+    conn.execute(
+        "UPDATE invite_codes SET used_at = ? WHERE id = ?",
+        (moment, code_zeile["id"]),
+    )
+    conn.execute(
+        "INSERT INTO devices (user_id, token_hash, label, created_at, last_seen_at)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (code_zeile["user_id"], hash_token(token), payload.label, moment, moment),
+    )
+    conn.commit()
+
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        max_age=COOKIE_MAX_AGE_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+        path="/",
+    )
+    return {"status": "ok"}
+
+
+@router.get("/me")
+def me(request: Request, conn=Depends(get_connection)) -> dict:
+    """Wer bin ich? Benutzerdaten, Flags und Gerätekennung aus dem Cookie (ADR-0003).
+
+    Ohne gültiges Gerätetoken: 401. Bei erfolgreichem Zugriff wird
+    devices.last_seen_at aktualisiert (Geräteverwaltung, ADR-0003).
+    """
+    sitzung = sitzung_aus_cookie(request, conn)
+    if sitzung is None:
+        raise HTTPException(status_code=401, detail="Kein gültiges Gerätetoken")
+
+    conn.execute(
+        "UPDATE devices SET last_seen_at = ? WHERE id = ?",
+        (jetzt_iso(), sitzung["device_id"]),
+    )
+    conn.commit()
+
+    return {
+        "email": sitzung["email"],
+        "is_admin": bool(sitzung["is_admin"]),
+        "device_label": sitzung["device_label"],
+        "flags": {flag: bool(sitzung[flag]) for flag in FLAG_COLUMNS},
+    }
+
+
+@router.post("/logout")
+def logout(request: Request, response: Response,
+           conn=Depends(get_connection), settings=Depends(get_settings)) -> None:
+    """Meldet dieses Gerät ab: devices-Zeile löschen und Cookie entfernen (ADR-0003).
+
+    Ohne gültiges Token wird einfach nichts gelöscht – Logout ist
+    folglich immer erfolgreich (idempotent).
+    """
+    token = request.cookies.get(COOKIE_NAME)
+    if token:
+        conn.execute("DELETE FROM devices WHERE token_hash = ?", (hash_token(token),))
+        conn.commit()
+    response.delete_cookie(
+        key=COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+    )

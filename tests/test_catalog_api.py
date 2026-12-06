@@ -1,0 +1,240 @@
+"""API-Tests Bildindex: Alben-, Paging- und Auslieferungs-Routen (TB-4).
+
+Abgedeckte Seams:
+(4) GET /api/albums Zaehlung korrekt
+(5) Paging: page/page_size-Grenzen (Default 50 / Max 200 / hinter dem Ende -> leere Liste)
+(6) GET /api/images/{path} serving + 404-Faelle
+(7) Path-Traversal: path_rel mit '..' -> 404, nie Dateien ausserhalb des Stamms
+
+Strategie: echter FastAPI-Server via TestClient, echte Temp-Dirs,
+echte Temp-SQLite via Settings-Env-Override; kein Mocking (ADR-0006).
+"""
+
+import tempfile
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from tests.catalog_testutil import JPG_BYTES, make_jpg
+
+
+@pytest.fixture()
+def api_env(monkeypatch):
+    """Bildstamm + DB in Temp-Dirs, App/Client darueber; gibt (client, root)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "images"
+        root.mkdir()
+        # Drei Alben mit bekannter Verteilung + Root-Datei:
+        for i in range(3):
+            make_jpg(root / "Urlaub", f"u{i:02d}.jpg")
+        for i in range(2):
+            make_jpg(root / "Familie", f"f{i:02d}.png")
+        (root / "top.gif").write_bytes(JPG_BYTES)
+
+        monkeypatch.setenv("MEDIA_PATH", str(root))
+        monkeypatch.setenv("DB_PATH", str(Path(tmp) / "viewer.sqlite3"))
+        app = create_app()
+        client = TestClient(app)
+        yield client, root
+
+
+def _initialisiere(client):
+    """Fuehrt einmal den synchronen Rescan aus (Index befuellen)."""
+    resp = client.post("/api/admin/rescan")
+    assert resp.status_code == 200
+    return resp.json()
+
+
+# ------------------------------------------------- Seam 4: /api/albums
+
+
+def test_albums_listet_alben_mit_bildzahl(api_env):
+    """GET /api/albums: Anzahl korrekt, Root-Dateien unter '#root'."""
+    client, _ = api_env
+    _initialisiere(client)
+    resp = client.get("/api/albums")
+    assert resp.status_code == 200
+    alben = {a["album"]: a["image_count"] for a in resp.json()}
+    assert alben == {"#root": 1, "Familie": 2, "Urlaub": 3}
+
+
+def test_albums_beruecksichtigt_soft_deletes(api_env):
+    """Weich geloeschte Bilder zaehlen nicht mehr mit."""
+    client, root = api_env
+    _initialisiere(client)
+    (root / "Urlaub" / "u00.jpg").unlink()
+    client.post("/api/admin/rescan")
+    alben = {a["album"]: a["image_count"] for a in client.get("/api/albums").json()}
+    assert alben["Urlaub"] == 2
+
+
+# --------------------------------------------- Seam 5: Paging-Endpunkt
+
+
+def test_album_images_default_seite_liefert_meta_und_items(api_env):
+    """Ohne Query-Parameter: Seite 1, Groesse 50, stabile Sortierung nach Pfad."""
+    client, _ = api_env
+    _initialisiere(client)
+    resp = client.get("/api/albums/Urlaub/images")
+    assert resp.status_code == 200
+    koerper = resp.json()
+    assert koerper["page"] == 1
+    assert koerper["page_size"] == 50
+    assert koerper["total"] == 3
+    assert [item["path_rel"] for item in koerper["items"]] == [
+        "Urlaub/u00.jpg",
+        "Urlaub/u01.jpg",
+        "Urlaub/u02.jpg",
+    ]
+    erste = koerper["items"][0]
+    assert erste["album"] == "Urlaub"
+    assert "taken_at" in erste and erste["taken_at"] is None  # Erweiterung TB-7
+
+
+def test_album_images_paging_durchblaettern(api_env):
+    """page=2 mit kleiner page_size liefert den naechsten Chunk."""
+    client, _ = api_env
+    _initialisiere(client)
+    seite1 = client.get("/api/albums/Urlaub/images", params={"page": 1, "page_size": 2}).json()
+    seite2 = client.get("/api/albums/Urlaub/images", params={"page": 2, "page_size": 2}).json()
+    assert [i["path_rel"] for i in seite1["items"]] == ["Urlaub/u00.jpg", "Urlaub/u01.jpg"]
+    assert [i["path_rel"] for i in seite2["items"]] == ["Urlaub/u02.jpg"]
+
+
+def test_album_images_hinter_dem_ende_leere_liste_nicht_404(api_env):
+    """Randfall: Seite komplett hinter dem Ende -> 200 mit leerer Liste."""
+    client, _ = api_env
+    _initialisiere(client)
+    resp = client.get("/api/albums/Urlaub/images", params={"page": 99})
+    assert resp.status_code == 200
+    koerper = resp.json()
+    assert koerper["items"] == []
+    assert koerper["total"] == 3
+
+
+def test_album_images_page_size_wird_auf_max_200_begrenzt(api_env):
+    """page_size groesser 200 wird still auf 200 gekappt (Meta zeigt effektiven Wert)."""
+    client, _ = api_env
+    _initialisiere(client)
+    resp = client.get("/api/albums/Urlaub/images", params={"page_size": 999})
+    assert resp.status_code == 200
+    assert resp.json()["page_size"] == 200
+
+
+def test_album_images_page_size_200_exakt_erlaubt(api_env):
+    """page_size=200 (Maximum) ist erlaubt."""
+    client, _ = api_env
+    _initialisiere(client)
+    resp = client.get("/api/albums/Urlaub/images", params={"page_size": 200})
+    assert resp.status_code == 200
+    assert resp.json()["page_size"] == 200
+
+
+def test_album_images_unbekanntes_album_liefert_leere_liste(api_env):
+    """Unbekanntes Album -> 200 mit leerer Liste (kein 404; Album moechte man evtl. spaeter)."""
+    client, _ = api_env
+    _initialisiere(client)
+    resp = client.get("/api/albums/Nirgendwo/images")
+    assert resp.status_code == 200
+    assert resp.json()["items"] == []
+    assert resp.json()["total"] == 0
+
+
+def test_album_images_page_0_abgelehnt(api_env):
+    """page < 1 ist ungueltig -> 422."""
+    client, _ = api_env
+    _initialisiere(client)
+    assert client.get("/api/albums/Urlaub/images", params={"page": 0}).status_code == 422
+    assert client.get(
+        "/api/albums/Urlaub/images", params={"page_size": 0}
+    ).status_code == 422
+
+
+def test_album_images_root_pseudoalbum_adressierbar(api_env):
+    """Pseudoalbum '#root' per URL (encodiert) erreichbar."""
+    client, _ = api_env
+    _initialisiere(client)
+    resp = client.get("/api/albums/%23root/images")
+    assert resp.status_code == 200
+    assert [i["path_rel"] for i in resp.json()["items"]] == ["top.gif"]
+
+
+# ------------------------------------- Seam 6: /api/images/{path} serving
+
+
+def test_images_endpunkt_liefert_datei_mit_mime(api_env):
+    """Auslieferung: Inhalt stimmt, Content-Type aus Extension (jpg -> image/jpeg)."""
+    client, root = api_env
+    _initialisiere(client)
+    resp = client.get("/api/images/Urlaub/u00.jpg")
+    assert resp.status_code == 200
+    assert resp.content == (root / "Urlaub" / "u00.jpg").read_bytes()
+    assert resp.headers["content-type"].startswith("image/jpeg")
+
+
+def test_images_endpunkt_404_bei_unbekanntem_pfad(api_env):
+    """Pfad nicht im Index -> 404."""
+    client, _ = api_env
+    _initialisiere(client)
+    assert client.get("/api/images/Urlaub/fehlt.jpg").status_code == 404
+
+
+def test_images_endpunkt_404_bei_soft_deleted(api_env):
+    """Pfad im Index aber deleted_at gesetzt -> 404 (Serve respektiert Soft-Delete)."""
+    client, root = api_env
+    _initialisiere(client)
+    (root / "Urlaub" / "u00.jpg").unlink()
+    client.post("/api/admin/rescan")
+    assert client.get("/api/images/Urlaub/u00.jpg").status_code == 404
+
+
+def test_images_endpunkt_404_wenn_datei_physysich_fehlt(api_env):
+    """Pfad im Index, Datei aber vom FS weg (ohne Rescan) -> 404."""
+    client, root = api_env
+    _initialisiere(client)
+    (root / "Urlaub" / "u01.jpg").unlink()
+    assert client.get("/api/images/Urlaub/u01.jpg").status_code == 404
+
+
+# ------------------------------------------ Seam 7: Path-Traversal-Schutz
+
+
+def test_images_traversal_punkte_ergibt_404(api_env):
+    """'..' im Pfad -> 404, niemals Datei ausserhalb des Bildstamms."""
+    client, root = api_env
+    _initialisiere(client)
+    geheim = root.parent / "geheim.jpg"
+    geheim.write_bytes(JPG_BYTES)  # ausserhalb des Bildstamms
+    try:
+        for schleicher in ("../geheim.jpg", "..%2Fgeheim.jpg", "Urlaub/../../geheim.jpg"):
+            resp = client.get(f"/api/images/{schleicher}")
+            assert resp.status_code == 404, schleicher
+    finally:
+        geheim.unlink(missing_ok=True)
+
+
+def test_images_absoluter_pfad_ergibt_404(api_env):
+    """Absoluter Pfad im path_rel -> 404 (nur Index-Werte sind adressierbar)."""
+    client, _ = api_env
+    _initialisiere(client)
+    assert client.get("/api/images//etc/passwd").status_code == 404
+
+
+# ------------------------------------------------------- Scan-Trigger
+
+
+def test_rescan_statistik_erster_und_zweiter_lauf(api_env):
+    """POST /api/admin/rescan: sync, Zaehlungen korrekt; zweiter Lauf alles 0."""
+    client, root = api_env
+    erste = client.post("/api/admin/rescan").json()
+    assert erste == {"added": 6, "updated": 0, "deleted_soft": 0}
+
+    zweite = client.post("/api/admin/rescan").json()
+    assert zweite == {"added": 0, "updated": 0, "deleted_soft": 0}
+
+    make_jpg(root / "Neu", "bonus.webp")
+    (root / "Familie" / "f00.png").unlink()
+    dritte = client.post("/api/admin/rescan").json()
+    assert dritte == {"added": 1, "updated": 0, "deleted_soft": 1}
