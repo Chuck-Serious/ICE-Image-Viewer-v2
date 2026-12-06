@@ -32,6 +32,24 @@ STATIC_VERZEICHNIS: Final[Path] = BASIS_VERZEICHNIS / "static"
 vorlagen = Jinja2Templates(directory=str(TEMPLATE_VERZEICHNIS))
 
 
+def statik_version() -> str:
+    """Cache-Breaker für /static-URLs im Template.
+
+    Kurzer Hash über Dateiinhalte aller statischen Assets: ändert sich
+    eine Datei, ändern sich die URLs (?v=…) und Browser verwerfen ihre
+    Caches. Ohne das hatten Nutzer nach Deploys wochenlang alte
+    viewer.js-Stände (Prototyp-Lektion vom 2026-12-06).
+    """
+    import hashlib
+
+    digest = hashlib.sha256()
+    for datei in sorted(STATIC_VERZEICHNIS.rglob("*")):
+        if datei.is_file():
+            digest.update(datei.name.encode())
+            digest.update(datei.read_bytes())
+    return digest.hexdigest()[:10]
+
+
 def stelle_statisch_bereit(app) -> None:
     """Mountet /static (CSS/JS) auf das paketinterne Verzeichnis.
 
@@ -48,8 +66,16 @@ def stelle_statisch_bereit(app) -> None:
 
 @router.get("/", response_class=HTMLResponse)
 def viewer(request: Request):
-    """Haupt-UI: Filmstreifen mit Drei-Zonen-Layout (ADR-0005)."""
-    return vorlagen.TemplateResponse(request=request, name="viewer.html")
+    """Haupt-UI: Filmstreifen mit Drei-Zonen-Layout (ADR-0005).
+
+    Statische URLs tragen den Inhalts-Hash (?v=…), damit Browser nach
+    jedem Deploy frisches JS/CSS laden (Cache-Breaking, ADR-0008-Betrieb).
+    """
+    return vorlagen.TemplateResponse(
+        request=request,
+        name="viewer.html",
+        context={"statik_v": statik_version()},
+    )
 
 
 @router.get("/impressum", response_class=HTMLResponse)
