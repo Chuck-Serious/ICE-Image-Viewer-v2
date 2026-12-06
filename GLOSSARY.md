@@ -12,6 +12,7 @@ Fachbegriffe des Projekts. Neue Begriffe sofort ergänzen (Consumer-Regeln: `doc
 | **Tracer Bullet** | Ticket-Typ: vertikal durch alle Schichten gehender Minimal-Schnitt (nach Matt Pocock `to-tickets`). |
 | **Legacy** | Der v0.1-Code, unverändert unter `legacy/` archiviert als Referenz für den Neubau. |
 | **Gerätetoken** | Langlebiges Authentifizierungs-Token pro Gerät, nach einmaliger Code-Einlösung im Benutzerportal hinterlegt (ADR-0003). |
+| **Einösecode (Invite-Code)** | Kurzlebiger Einmalcode, den der Admin nach Freigabe/Voreintrag weitergibt; dessen Einlösung (`/auth/redeem`) erzeugt das Gerätetoken (ADR-0003). |
 | **Flag** | Einzelne Benutzerberechtigung (`download`, `upload`, `rotate`, `mark_private`, `edit_description`, `edit_capture_date`) – kein Rollensystem (ADR-0003). |
 | **Filmstreifen** | Horizontale Bildfolge um das aktuelle Bild: links Chronik, rechts Warteschlange gemäß Filter/Sortierung (ADR-0005). |
 | **Einstellungen (Zone)** | Obere UI-Zone oberhalb des Bildes; mobil perSwipe nach unten bildüberdeckend (ADR-0005). |
