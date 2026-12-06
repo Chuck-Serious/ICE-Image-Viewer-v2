@@ -237,6 +237,7 @@
        Umfüllen auf 'alle' (das maskierte die bewusste Filterwahl und
        wirkte wie ein defektes gesehen-Flag). */
     if (!sichtbare.length && zustand.ansichtsFilter === "ungesehen" && zustand.items.length) {
+      document.body.classList.add("leer-gesehen");
       zeigeLeerzustand(TEXTE.filter_alles_gesehen);
       ELEMENT["bild-img"].hidden = true;
       ELEMENT["bild-links"].hidden = true;
@@ -422,6 +423,12 @@
   }
 
   function blaettere(delta) {
+    // Auto-Schliessen der Einstellungen bei Bildwechsel (Wisch/Pfeile/
+    // Nachbar-Klick) — Auswahl wird beim Schliessen committet. Metadaten
+    // bleiben bewusst offen (Schliessenkreuz ist dort der Weg).
+    if (document.body.classList.contains("offen-einstellungen")) {
+      void schliesseZone("einstellungen");
+    }
     const sichtbare = sichtbareItems();
     if (!sichtbare.length) { darstelleStreifen(false); return; }
     const laenge = sichtbare.length;
@@ -446,6 +453,9 @@
   /* ── Zonen öffnen/schließen + COMMIT beim Zuklappen (ADR-0005) ────────── */
 
   function oeffneZone(welche) {
+    // 'Alles gesehen': kein Bild → Metadaten ohne Gegenstand, nur die
+    // Einstellungen reagieren.
+    if (welche === "metadaten" && document.body.classList.contains("leer-gesehen")) return;
     const zone = ELEMENT[welche === "einstellungen" ? "zone-einstellungen" : "zone-metadaten"];
     if (zone) zone.hidden = false;
     document.body.classList.add(welche === "einstellungen" ? "offen-einstellungen" : "offen-metadaten");
@@ -562,6 +572,13 @@
   document.addEventListener("keydown", (ereignis) => {
     if (ereignis.key === "ArrowRight") blaettere(1);
     else if (ereignis.key === "ArrowLeft") blaettere(-1);
+    else if (ereignis.key === "Enter"
+             && document.body.classList.contains("offen-einstellungen")
+             && !document.getElementById("zone-einstellungen").hidden
+             && !["TEXTAREA"].includes(document.activeElement?.tagName)) {
+      // Enter = Auswahl bestätigen (wie das Schliessen-Kreuz).
+      schliesseZone("einstellungen");
+    }
     else if (ereignis.key === "Escape") {
       if (document.body.classList.contains("offen-einstellungen")) schliesseZone("einstellungen");
       else if (document.body.classList.contains("offen-metadaten")) schliesseZone("metadaten");
@@ -621,6 +638,7 @@
   }
   function zeigeLeerzustandAus() {
     ELEMENT["leerzustand"].hidden = true;
+    document.body.classList.remove("leer-gesehen");
     const spur = document.getElementById("leerzustand-spur");
     if (spur) spur.textContent = "";
   }

@@ -120,6 +120,14 @@ img { display: block; }
   z-index: 55;
 }
 body.vor-anmeldung .greifer { display: none; }
+/* 'Alles gesehen'-Zustand: Steuerung klar sichtbar (nicht nur beim
+   Überfahren), Metadaten-Greifer entfällt (kein Bild, keine Metadaten). */
+body.leer-gesehen .greifer-oben {
+  border-color: var(--farbe-text, #ccc);
+  background: var(--farbe-zonen);
+  color: var(--farbe-zonen-text);
+}
+body.leer-gesehen .greifer-unten { display: none; }
 .greifer-oben { top: 8px; }
 .greifer-unten { bottom: 8px; }
 
