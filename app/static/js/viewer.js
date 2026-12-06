@@ -601,8 +601,17 @@
   function zeigeLeerzustand(text) {
     ELEMENT["leerzustand-text"].textContent = text;
     ELEMENT["leerzustand"].hidden = false;
+    /* Diagnostik (Prototype): Wer ruft mich, mit welchem Stapel?
+       Wird als unsichtbares data-Attribut mitgeführt und ist über
+       DevTools/`dom-auditor` lesbar; reguläre Nutzer sehen nichts. */
+    ELEMENT["leerzustand"].dataset.spur =
+      new Date().toISOString() + " :: " + text + " :: " + new Error().stack;
   }
-  function zeigeLeerzustandAus() { ELEMENT["leerzustand"].hidden = true; }
+  function zeigeLeerzustandAus() {
+    ELEMENT["leerzustand"].hidden = true;
+    ELEMENT["leerzustand"].dataset.spur =
+      (ELEMENT["leerzustand"].dataset.spur || "") + " || VERSTECKT " + new Date().toISOString();
+  }
 
   ELEMENT["dev-anmeldung"].addEventListener("submit", async (ereignis) => {
     ereignis.preventDefault();
