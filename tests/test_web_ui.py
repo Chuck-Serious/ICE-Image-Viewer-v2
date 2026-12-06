@@ -383,6 +383,7 @@ def test_anmeldeseite_ruhig_und_badge_kopierbar():
     2) Anmeldeseite: Titel heißt nicht 'Kein Bild im Streifen'.
     3) Build-Badge ist markier-/kopierbar (pointer-events, user-select)."""
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    import re as _re
     css = (WEB_STATIC / "css" / "viewer.css").read_text(encoding="utf-8")
     tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(encoding="utf-8")
     oz = js.split("function oeffneZone")[1][:300]
@@ -390,6 +391,6 @@ def test_anmeldeseite_ruhig_und_badge_kopierbar():
     assert "anmeldung_titel" in js and "leerzustand-titel" in js, \
         "Anmeldungstitel fehlt"
     assert 'id="leerzustand-titel"' in tpl, "Template-Titel dynamisch machen"
-    badge = re.search(r"#build-badge\s*\{([^}]*)\}", css).group(1)
+    badge = _re.search(r"#build-badge\s*\{([^}]*)\}", css).group(1)
     assert "pointer-events: none" not in badge and "user-select: text" in badge, \
         "Badge nicht kopierbar"
