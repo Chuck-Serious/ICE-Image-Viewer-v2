@@ -84,6 +84,26 @@ def test_redeem_abgelaufener_code_wird_abgelehnt(portal):
     assert device_zeilen(portal.db_pfad) == []
 
 
+def test_me_mit_cookie_liefert_email_flags_und_geraetelabel(portal):
+    """GET /auth/me mit gesetztem Cookie → Flags und Gerätekennung aus der DB (ADR-0003)."""
+    seed_einladung(portal.db_pfad, code="eing-abc123",
+                   flags={"download": True, "rotate": True})
+    portal.client.post("/auth/redeem", json={"code": "eing-abc123", "label": "iPad Familie"})
+    resp = portal.client.get("/auth/me")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["email"] == "lisa@example.org"
+    assert body["device_label"] == "iPad Familie"
+    assert body["flags"] == {
+        "download": True,
+        "upload": False,
+        "rotate": True,
+        "mark_private": False,
+        "edit_description": False,
+        "edit_capture_date": False,
+    }
+
+
 def device_zeilen(db_pfad):
     """Alle devices-Zeilen als Tupel (label, token_hash)."""
     conn = sqlite3.connect(db_pfad)
