@@ -1,4 +1,4 @@
-"""Anwendungskonfiguration per Umgebungsvariablen (TB-1, ADR-0008).
+"""Anwendungskonfiguration per Umgebungsvariablen (TB-1/TB-2, ADR-0008/ADR-0003).
 
 Alle Deployments-Parameter kommen aus der Umgebung, damit der Container
 deploymentneutral bleibt (Media-Pfad als Parameter).
@@ -7,6 +7,10 @@ deploymentneutral bleibt (Media-Pfad als Parameter).
 from dataclasses import dataclass
 import os
 
+#: Dev-Rückfallwert für ADMIN_TOKEN, falls die Umgebung keinen setzt (ADR-0003,
+#: vereinfachte Admin-Absicherung bis TB-3 eine richtige Admin-Auth bringt).
+DEV_ADMIN_TOKEN = "dev-admin-token"
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -14,12 +18,24 @@ class Settings:
 
     media_path: str
     db_path: str
+    admin_token: str = DEV_ADMIN_TOKEN
+    cookie_secure: bool = True
 
 
 def _env(key: str, default: str) -> str:
     """Env-Variable lesen; leerer String gilt wie fehlend."""
     value = os.environ.get(key, "")
     return value if value.strip() else default
+
+
+def _env_bool(key: str, default: bool) -> bool:
+    """Env-Variable als Bool lesen (true/false/1/0, case-insensitiv)."""
+    value = _env(key, "").lower()
+    if value in ("true", "1", "yes"):
+        return True
+    if value in ("false", "0", "no"):
+        return False
+    return default
 
 
 def load_config() -> Settings:
@@ -31,4 +47,6 @@ def load_config() -> Settings:
     return Settings(
         media_path=_env("MEDIA_PATH", "/app/images"),
         db_path=_env("DB_PATH", "/app/data/viewer.sqlite3"),
+        admin_token=_env("ADMIN_TOKEN", DEV_ADMIN_TOKEN),
+        cookie_secure=_env_bool("COOKIE_SECURE", True),
     )
