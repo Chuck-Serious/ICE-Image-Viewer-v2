@@ -118,3 +118,24 @@ def me(request: Request, conn=Depends(get_connection)) -> dict:
         "device_label": sitzung["device_label"],
         "flags": {flag: bool(sitzung[flag]) for flag in FLAG_COLUMNS},
     }
+
+
+@router.post("/logout")
+def logout(request: Request, response: Response,
+           conn=Depends(get_connection), settings=Depends(get_settings)) -> None:
+    """Meldet dieses Gerät ab: devices-Zeile löschen und Cookie entfernen (ADR-0003).
+
+    Ohne gültiges Token wird einfach nichts gelöscht – Logout ist
+    folglich immer erfolgreich (idempotent).
+    """
+    token = request.cookies.get(COOKIE_NAME)
+    if token:
+        conn.execute("DELETE FROM devices WHERE token_hash = ?", (hash_token(token),))
+        conn.commit()
+    response.delete_cookie(
+        key=COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+    )
