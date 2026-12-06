@@ -158,6 +158,42 @@ def test_approve_erzeugt_einloesbaren_code_end_to_end(portal):
     assert len(device_zeilen(portal.db_pfad)) == 1
 
 
+def test_admin_users_voreintrag_flags_wirken_in_me_und_db(portal):
+    """Voreintrag via /admin/users: Flags stehen in der DB und wirken in /auth/me (Naht 8, ADR-0006)."""
+    resp = portal.client.post(
+        "/admin/users",
+        json={
+            "email": "opa@example.org",
+            "download": True,
+            "edit_description": True,
+            "is_admin": False,
+        },
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+    assert resp.status_code in (200, 201)
+    code = resp.json()["code"]
+    assert code
+
+    # Schema-Integrität: Flags liegen als 0/1-Integer in users.
+    conn = sqlite3.connect(portal.db_pfad)
+    zeile = conn.execute(
+        "SELECT download, upload, rotate, mark_private, edit_description,"
+        " edit_capture_date, is_admin FROM users WHERE email = ?",
+        ("opa@example.org",),
+    ).fetchone()
+    conn.close()
+    assert zeile == (1, 0, 0, 0, 1, 0, 0)
+
+    assert portal.client.post(
+        "/auth/redeem", json={"code": code, "label": "PC Opa"}
+    ).status_code == 200
+    body = portal.client.get("/auth/me").json()
+    assert body["flags"]["download"] is True
+    assert body["flags"]["edit_description"] is True
+    assert body["flags"]["upload"] is False
+    assert body["is_admin"] is False
+
+
 def device_zeilen(db_pfad):
     """Alle devices-Zeilen als Tupel (label, token_hash)."""
     conn = sqlite3.connect(db_pfad)
