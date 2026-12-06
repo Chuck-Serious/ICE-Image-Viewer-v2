@@ -259,15 +259,16 @@
     setzeZelle(ELEMENT["bild-links"], voriger, mitAnimation);
     setzeZelle(ELEMENT["bild-rechts"], naechster, mitAnimation);
 
-    const beschriftung = ELEMENT["bild-aktuell"].querySelector("figcaption");
     if (aktuell) {
-      beschriftung.textContent = aktuell.path_rel.split("/").pop();
+      // Dateiname bewusst NICHT in der Mittenzelle (User-Beschluss
+      // 2026-12-06): die Figcaption nahm im Flex-Row der Zelle echte
+      // Breite und stauchte/schnitt das Bild links ab; der Name lebt
+      // ausschließlich in der Metadatenzone (md-pfad).
       const quelle = bildUrl(aktuell.path_rel, aktuell.cache_buster);
       setzeBild(ELEMENT["bild-img"], quelle, mitAnimation, richtung);
       ELEMENT["bild-img"].hidden = false;
     } else {
       ELEMENT["bild-img"].hidden = true;
-      beschriftung.textContent = "–";
     }
 
     darstelleMetadaten(aktuell);
