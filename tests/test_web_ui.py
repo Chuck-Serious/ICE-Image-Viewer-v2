@@ -349,3 +349,29 @@ def test_leerzustand_laesst_steuerung_erreichen_und_zonen_zentriert():
     for name, reg in (("oben", zone_ober), ("unten", zone_unter)):
         assert reg, f"Zone {name} nicht zentriert"
     assert "left: auto" not in css, "Zone haengt noch rechtsbuendig (left:auto)"
+
+
+def test_enter_bestätigt_einstellungen_und_leerzustand_bedienbar():
+    """User-Reports 2026-12-06 (PC-Ergonomie):
+    1) Enter in der Einstellungszone = Bestätigen (wie Schliessen-Kreuz).
+    2) 'Alles gesehen'-Zustand: Greifer deutlich sichtbar (Hinweis-Styling),
+       Metadaten-Greifer ausgeblendet (kein Bild → keine Metadaten).
+    3) Einstellungen schliessen sich automatisch beim Bildwechsel
+       (Wisch/Pfeile/Nachbar-Klick); Metadaten bleiben offen."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    css = (WEB_STATIC / "css" / "viewer.css").read_text(encoding="utf-8")
+    # 1) Enter-Handler:
+    assert '"Enter"' in js, "Enter-Taste wird nicht behandelt"
+    enter_teil = js.split('"Enter"')[1][:400]
+    assert 'schliesseZone("einstellungen")' in enter_teil, \
+        "Enter bestätigt die Einstellungen nicht"
+    # 2) Leerzustand-Markierung + Styling:
+    assert 'leer-gesehen' in js, "Zustandsmarkierung 'leer-gesehen' fehlt in JS"
+    assert "body.leer-gesehen .greifer-unten" in css, \
+        "Metadaten-Greifer wird im 'Alles gesehen'-Zustand nicht ausgeblendet"
+    assert "body.leer-gesehen .greifer-oben" in css, \
+        "Einstellungs-Greifer im Leerzustand nicht hervorgehoben"
+    # 3) Auto-Schliessen beim Blaettern:
+    bl_att = js.split("function blaettere")[1][:600]
+    assert "offen-einstellungen" in bl_att, \
+        "blaettere() schliesst offene Einstellungen nicht"
