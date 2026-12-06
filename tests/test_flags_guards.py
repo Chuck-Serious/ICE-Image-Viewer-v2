@@ -22,6 +22,7 @@ import pytest
 from fastapi import APIRouter, Depends
 from fastapi.testclient import TestClient
 
+from app.catalog import ensure_schema
 from app.config import Settings
 from app.guards import require_admin, require_flag
 from app.main import create_app
@@ -92,7 +93,44 @@ def rechte(tmp_path):
     with client:
         seed_benutzer(tmp_path / "viewer.sqlite3",
                       normale_flags={"download": True, "edit_description": True})
-        yield SimpleNamespace(client=client, db_pfad=tmp_path / "viewer.sqlite3")
+        yield SimpleNamespace(client=client, db_pfad=tmp_path / "viewer.sqlite3",
+                              bilder=tmp_path / "images")
+
+
+@pytest.fixture()
+def demo_bild(rechte, monkeypatch):
+    """Seedet ein aktives Bild im Index (plus Dummy-Datei) und stubbt die
+    EXIF-Schreiboperationen (Subjekt dieser Tests sind die Guards, nicht
+    exiftool – dessen echter Roundtrip lebt in tests/test_exif_ops.py).
+    Liefert die Liste der aufgezeichneten Stub-Aufrufe."""
+    album_ordner = rechte.bilder / "Jahr2025"
+    album_ordner.mkdir(parents=True, exist_ok=True)
+    (album_ordner / "urlaub.jpg").write_bytes(b"\xff\xd8 gefaktes-jpeg")
+    conn = sqlite3.connect(rechte.db_pfad)
+    try:
+        ensure_schema(conn)  # Index-DDL idempotent anlegen (Tabelle images)
+        conn.execute(
+            "INSERT OR REPLACE INTO images (path_rel, album, mtime, scanned_at) "
+            "VALUES (?, ?, ?, ?)",
+            ("Jahr2025/urlaub.jpg", "Jahr2025", 0.0, "2026-12-06T12:00:00"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    aufgerufen: list[tuple] = []
+    monkeypatch.setattr(
+        "app.exif_ops.set_orientation",
+        lambda pfad, orientierung: aufgerufen.append(("orientierung", orientierung)),
+    )
+    monkeypatch.setattr(
+        "app.exif_ops.set_datetime_original",
+        lambda pfad, zeitpunkt: aufgerufen.append(("datum", zeitpunkt)),
+    )
+    monkeypatch.setattr(
+        "app.exif_ops.get_orientation", lambda pfad: "Rotate 90 CW"
+    )
+    return aufgerufen
 
 
 def haenge_probe_router_an(client):
@@ -186,7 +224,7 @@ def test_ohne_oder_ungueltigem_token_liefert_401(rechte):
 
 
 # Nahtstelle 4: Bypass auch an den Demonstrationsrouten …
-def test_admin_bypass_bei_flag_null_an_demonstration(rechte):
+def test_admin_bypass_bei_flag_null_an_demonstration(rechte, demo_bild):
     """Admin (rotate-Spalte = 0) kommt dennoch durch den rotate-Guard (ADR-0003)."""
     resp = rechte.client.post("/api/images/Jahr2025/urlaub.jpg/rotate")
     assert resp.status_code == 401  # ganz ohne Gerätetoken bleibt es 401
@@ -195,27 +233,32 @@ def test_admin_bypass_bei_flag_null_an_demonstration(rechte):
     assert rechte.client.post("/api/images/Jahr2025/urlaub.jpg/rotate").status_code == 403
 
     rechte.client.cookies.set("device_token", TOKEN_ADMIN)
-    resp = rechte.client.post("/api/images/Jahr2025/urlaub.jpg/rotate")
+    resp = rechte.client.post("/api/images/Jahr2025/urlaub.jpg/rotate",
+                              json={"direction": "cw90"})
     assert resp.status_code == 200
-    assert resp.json() == {"ok": True}
+    assert resp.json()["ok"] is True
+    assert ("orientierung", "Rotate 90 CW") in demo_bild
 
 
 # Nahtstelle 5: Demonstration rotate …
-def test_demonstrationsroute_rotate_prueft_flag(rechte):
-    """rotate erlaubt → 200 {ok: true}; ohne rotate → 403 („Keine Berechtigung“)."""
+def test_demonstrationsroute_rotate_prueft_flag(rechte, demo_bild):
+    """rotate erlaubt → 200 {ok, cache_buster, …}; ohne rotate → 403 („Keine Berechtigung“).
+    Seit TB-7 führt die Route echte EXIF-Mutation aus – die guards-Naht prüft
+    die Autorisierung, die Schreibwirkung ist hier gestubbte Aufzeichnung."""
     pfad = "/api/images/Jahr2025/urlaub.jpg/rotate"
     rechte.client.cookies.set("device_token", TOKEN_NORMAL)
     assert rechte.client.post(pfad).status_code == 403
 
     dbs_update(rechte.db_pfad, "UPDATE users SET rotate = 1 WHERE email = ?",
                ("lieschen@example.org",))
-    resp = rechte.client.post(pfad)
+    resp = rechte.client.post(pfad, json={"direction": "cw270"})
     assert resp.status_code == 200
-    assert resp.json() == {"ok": True}
+    assert resp.json()["ok"] is True
+    assert ("orientierung", "Rotate 270 CW") in demo_bild
 
 
 # Nahtstelle 6: Demonstration capture-date …
-def test_demonstrationsroute_capture_date_prueft_flag(rechte):
+def test_demonstrationsroute_capture_date_prueft_flag(rechte, demo_bild):
     """capture-date analog: erst 403, nach DB-Update edit_capture_date → 200."""
     pfad = "/api/images/Jahr2025/urlaub.jpg/capture-date"
     rechte.client.cookies.set("device_token", TOKEN_NORMAL)
@@ -224,9 +267,10 @@ def test_demonstrationsroute_capture_date_prueft_flag(rechte):
     dbs_update(rechte.db_pfad,
                "UPDATE users SET edit_capture_date = 1 WHERE email = ?",
                ("lieschen@example.org",))
-    resp = rechte.client.post(pfad)
+    resp = rechte.client.post(pfad, json={"datetime": "2024-03-05T12:34:56"})
     assert resp.status_code == 200
-    assert resp.json() == {"ok": True}
+    assert resp.json()["ok"] is True
+    assert any(art == "datum" for art, _ in demo_bild)
 
 
 # Nahtstelle 7: kein Caching-Leak …

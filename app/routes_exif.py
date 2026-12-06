@@ -13,10 +13,9 @@ Regeln laut ADR-0004:
   (Epochensekunden) – Clients laden das Bild neu (Cloudflare-Praxis
   aus v0.1).
 
-Rechte: eigene schlanke Pruefung am Endpunkt (TB-7); der Cookie-Nutzer
-wird über die bestehende TB-2-Aufloesung (sitzung_aus_cookie) bestimmt,
-die Flags kommen direkt aus der users-Zeile. Vereinheitlichung mit
-TB-3 ist dokumentiert nachzuholen.
+Rechte: Require-Guards aus app.guards (TB-3) als Dependencies – damit
+greifen 401/403 VOR der Body-Validierung (Kontrakt der
+Demonstrationsrouten); der Admin-Bypass von ADR-0003 gilt automatisch.
 
 Pfadsicherheit: Adressierbar ist ausschließlich, was als aktiver
 path_rel-Eintrag im images-Index steht (Schlüssel laut ADR-0006) –
@@ -36,7 +35,7 @@ from sqlite3 import Connection, Row
 from app import exif_ops
 from app.catalog import get_active_image
 from app.db import open_database
-from app.routes_auth import sitzung_aus_cookie
+from app.guards import require_flag
 
 router = APIRouter(prefix="/api", tags=["EXIF-Mutation"])
 
@@ -105,22 +104,6 @@ def _aktive_bilddatei(conn: Connection, request: Request, path_rel: str) -> str:
     return datei
 
 
-def _cookie_nutzer_mit_flag(request: Request, conn: Connection, flag: str):
-    """Löst das Cookie auf und verlangt ein Flag (eigene thin-Prüfung, TB-7).
-
-    Ohne gültiges Gerätetoken → 401, ohne Flag → 403 (SPEC 2.2: Flags
-    pro Benutzer).
-    """
-    sitzung = sitzung_aus_cookie(request, conn)
-    if sitzung is None:
-        raise HTTPException(status_code=401, detail="Kein gültiges Gerätetoken")
-    if not sitzung[flag]:
-        raise HTTPException(
-            status_code=403, detail=f"Flag '{flag}' fehlt für diesen Benutzer"
-        )
-    return sitzung
-
-
 def _frische_mtime(conn: Connection, path_rel: str, datei: str) -> None:
     """Hält images.mtime nach erfolgreicher Mutation aktuell.
 
@@ -140,6 +123,7 @@ def rotate(
     path_rel: str,
     nutzlast: RotateIn,
     request: Request,
+    sitzung=Depends(require_flag("rotate")),  # 401/403 VOR Body-Validierung
     conn: Connection = Depends(_connection),
 ) -> dict:
     """Schreibt die gewünschte EXIF-Orientation in die Originaldatei (ADR-0004).
@@ -148,7 +132,6 @@ def rotate(
     den Bild-Reload beim Client. exiftool-Fehler werden als 500 mit
     stderr-Auszug sichtbar (ADR-0004: Fehlerfälle UI-sichtbar).
     """
-    _cookie_nutzer_mit_flag(request, conn, "rotate")
     ziel = _aktive_bilddatei(conn, request, path_rel)
 
     orientation = RICHTUNG_ZU_ORIENTATION[nutzlast.direction]
@@ -170,6 +153,7 @@ def capture_date(
     path_rel: str,
     nutzlast: CaptureDateIn,
     request: Request,
+    sitzung=Depends(require_flag("edit_capture_date")),  # 401/403 VOR Validierung
     conn: Connection = Depends(_connection),
 ) -> dict:
     """Setzt Aufnahmedatum (DateTimeOriginal + CreateDate, ADR-0004).
@@ -177,7 +161,6 @@ def capture_date(
     200 → {ok, cache_buster, applied:'YYYY:MM:dd HH:MM:SS'}; invalide
     ISO-Eingaben → 422, bevor irgendetwas geschrieben wird.
     """
-    _cookie_nutzer_mit_flag(request, conn, "edit_capture_date")
     ziel = _aktive_bilddatei(conn, request, path_rel)
 
     try:
