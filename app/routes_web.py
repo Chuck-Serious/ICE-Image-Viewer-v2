@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Final
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -39,6 +39,11 @@ def stelle_statisch_bereit(app) -> None:
     Verzeichnislogik in diesem Modul bleibt.
     """
     app.mount("/static", StaticFiles(directory=str(STATIC_VERZEICHNIS)), name="static")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> FileResponse:
+        """Browser-Standardanfrage; verhindert 404-Rauschen in den DevTools."""
+        return FileResponse(STATIC_VERZEICHNIS / "favicon.ico")
 
 
 @router.get("/", response_class=HTMLResponse)
