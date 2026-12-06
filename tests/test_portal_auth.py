@@ -1,0 +1,105 @@
+"""Auth-Flow-Tests über das HTTP-Interface (TB-2, ADR-0003).
+
+Getestet werden ausschließlich die vorgegebenen Nahtstellen des Tickets –
+die HTTP-Endpunkte gegen eine echte temporäre SQLite-Datei. Die Settings
+werden per Konstruktor-Injektion (create_app(settings=...)) überschrieben,
+ohne globale Mutation.
+"""
+
+import hashlib
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
+from app.schema import init_database
+
+#: Flag-Spalten der users-Tabelle (Reihenfolge fix, siehe app/schema.py, ADR-0003).
+FLAG_SPALTEN = (
+    "download",
+    "upload",
+    "rotate",
+    "mark_private",
+    "edit_description",
+    "edit_capture_date",
+)
+
+
+def baue_app(verzeichnis):
+    """App mit injizierten Test-Settings: isolierte DB, Cookie unsicher (HTTP-Testclient)."""
+    settings = Settings(
+        media_path=str(verzeichnis / "images"),
+        db_path=str(verzeichnis / "viewer.sqlite3"),
+        admin_token="test-admin-token",
+        cookie_secure=False,
+    )
+    return TestClient(create_app(settings=settings))
+
+
+@pytest.fixture()
+def portal(tmp_path):
+    """Liefert Client + DB-Pfad für einen Test."""
+    client = baue_app(tmp_path)
+    with client:
+        yield SimpleNamespace(client=client, db_pfad=tmp_path / "viewer.sqlite3")
+
+
+def seed_einladung(db_pfad, code, *, email="lisa@example.org", flags=None,
+                   abgelaufen=False, benutzt=False):
+    """Legt direkt in der DB einen Benutzer samt Invite-Code an (Test-Seeding)."""
+    flags = flags or {}
+    jetzt = datetime.now(timezone.utc)
+    ablauf = jetzt - timedelta(hours=1) if abgelaufen else jetzt + timedelta(days=7)
+    platzhalter = ",".join("?" * len(FLAG_SPALTEN))
+    spalten = ",".join(FLAG_SPALTEN)
+    werte = [1 if flags.get(s) else 0 for s in FLAG_SPALTEN]
+    conn = sqlite3.connect(db_pfad)
+    try:
+        cur = conn.execute(
+            f"INSERT INTO users (email, {spalten}) VALUES (?, {platzhalter})",
+            (email, *werte),
+        )
+        conn.execute(
+            "INSERT INTO invite_codes (code, user_id, created_at, expires_at, used_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (code, cur.lastrowid, jetzt.isoformat(), ablauf.isoformat(),
+             jetzt.isoformat() if benutzt else None),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def device_zeilen(db_pfad):
+    """Alle devices-Zeilen als Tupel (label, token_hash)."""
+    conn = sqlite3.connect(db_pfad)
+    try:
+        return conn.execute("SELECT label, token_hash FROM devices").fetchall()
+    finally:
+        conn.close()
+
+
+def test_redeem_gueltiger_code_setzt_cookie_und_geraetezeile(portal):
+    """Gültiger Code → 200, HttpOnly-Cookie, devices-Zeile mit SHA256-Hash statt Klartext (ADR-0003)."""
+    seed_einladung(portal.db_pfad, code="eing-abc123")
+    resp = portal.client.post("/auth/redeem", json={"code": "eing-abc123", "label": "iPhone Lisa"})
+    assert resp.status_code == 200
+
+    cookie_header = resp.headers["set-cookie"].lower()
+    assert "device_token=" in cookie_header
+    assert "httponly" in cookie_header
+    assert "samesite=lax" in cookie_header
+
+    token = portal.client.cookies.get("device_token")
+    assert token
+
+    zeilen = device_zeilen(portal.db_pfad)
+    assert len(zeilen) == 1
+    label, token_hash = zeilen[0]
+    assert label == "iPhone Lisa"
+    assert token_hash == hashlib.sha256(token.encode()).hexdigest()
+    assert token_hash != token  # niemals Klartext in der DB
