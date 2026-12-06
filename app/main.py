@@ -18,6 +18,8 @@ def create_app() -> FastAPI:
         version="0.1.0",
         description="API-first Familien-Fotobetrachter (SPEC.md, ADR-0008)",
     )
+    # Settings für DI in Routen-Modulen verfügbar machen (TB-4):
+    app.state.settings = cfg
 
     @app.get("/healthz", tags=["Betrieb"])
     def healthz() -> dict:
@@ -27,6 +29,10 @@ def create_app() -> FastAPI:
             "service": "ice-image-viewer",
             "media_path": cfg.media_path,
         }
+
+    # Bildindex-Routen (TB-4, additive Einbindung):
+    from app.routes_catalog import router as catalog_router
+    app.include_router(catalog_router)
 
     return app
 
