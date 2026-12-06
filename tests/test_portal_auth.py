@@ -115,6 +115,18 @@ def test_me_ohne_oder_mit_ungueltigem_cookie_liefert_401(portal):
     assert portal.client.get("/auth/me").status_code == 401
 
 
+def test_logout_loescht_geraetezeile_und_cookie(portal):
+    """POST /auth/logout löscht die devices-Zeile und das Cookie (ADR-0003)."""
+    seed_einladung(portal.db_pfad, code="eing-abc123")
+    portal.client.post("/auth/redeem", json={"code": "eing-abc123", "label": "Tablett Wohnzimmer"})
+    assert len(device_zeilen(portal.db_pfad)) == 1
+
+    resp = portal.client.post("/auth/logout")
+    assert resp.status_code in (200, 204)
+    assert device_zeilen(portal.db_pfad) == []
+    assert portal.client.cookies.get("device_token") in (None, "")
+
+
 def device_zeilen(db_pfad):
     """Alle devices-Zeilen als Tupel (label, token_hash)."""
     conn = sqlite3.connect(db_pfad)
