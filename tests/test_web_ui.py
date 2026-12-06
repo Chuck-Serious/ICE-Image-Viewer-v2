@@ -313,3 +313,15 @@ def test_zonensteuerung_hebt_hidden_attr_auf():
         "schliesseZone setzt das hidden-Attribut der Zone nicht zurück")
     # Toter Stub verschwunden (Duplikat-Logikquelle):
     assert "function zeigeZoneAngemessen" not in js
+
+
+def test_filter_ungesehen_bleibt_streng():
+    """Review-Nachtrag 2026-12-06 (User-Report): Explizit gewählter Filter
+    'ungesehen' bei leerer Treffermenge schaltet still auf 'alle' um
+    (Fallback aus ca4332e) — das maskierte die bewusste Filterwahl und
+    wirkte wie ein Defekt ('gesehen-Flag arbeitet nicht'). Jetzt: ehrlicher
+    Leerzustand mit eigenem Text, kein stilles Umschreiben der Auswahl."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    assert 'filter_alles_gesehen' in js, "Eigenene Leerzustands-Botschaft fehlt"
+    assert 'ansichtsFilter = "alle"' not in js, (
+        "Still automatisches Umfuellen von 'ungesehen' auf 'alle' noch aktiv")
