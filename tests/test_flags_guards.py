@@ -189,7 +189,10 @@ def test_ohne_oder_ungueltigem_token_liefert_401(rechte):
 def test_admin_bypass_bei_flag_null_an_demonstration(rechte):
     """Admin (rotate-Spalte = 0) kommt dennoch durch den rotate-Guard (ADR-0003)."""
     resp = rechte.client.post("/api/images/Jahr2025/urlaub.jpg/rotate")
-    assert resp.status_code == 403  # ohne Cookie zunächst außen vor
+    assert resp.status_code == 401  # ganz ohne Gerätetoken bleibt es 401
+
+    rechte.client.cookies.set("device_token", TOKEN_NORMAL)
+    assert rechte.client.post("/api/images/Jahr2025/urlaub.jpg/rotate").status_code == 403
 
     rechte.client.cookies.set("device_token", TOKEN_ADMIN)
     resp = rechte.client.post("/api/images/Jahr2025/urlaub.jpg/rotate")
@@ -229,6 +232,7 @@ def test_demonstrationsroute_capture_date_prueft_flag(rechte):
 # Nahtstelle 7: kein Caching-Leak …
 def test_flagaenderung_in_db_ist_automatisch_sichtbar(rechte):
     """Flags ändern sich in der DB → der nächste Request sieht sofort die neuen Werte."""
+    haenge_probe_router_an(rechte.client)
     rechte.client.cookies.set("device_token", TOKEN_NORMAL)
     assert rechte.client.post("/probe/mark_private").status_code == 403
 
