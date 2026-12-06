@@ -54,9 +54,26 @@ def stelle_statisch_bereit(app) -> None:
     """Mountet /static (CSS/JS) auf das paketinterne Verzeichnis.
 
     Extra-Helfer, damit main.py nur diese Zeile braucht und die
-    Verzeichnislogik in diesem Modul bleibt.
+    Verzeichnislogik in diesem Modul bleibt. Zusätzlich setzt eine
+    Middleware Cache-Policies: HTML immer frisch anfragen (sonst
+    verpassen Browser neue ?v=-Asset-Verweise – Prototyp-Lektion
+    vom 2026-12-06), versionierte /static-Assets lange cachen.
     """
     app.mount("/static", StaticFiles(directory=str(STATIC_VERZEICHNIS)), name="static")
+
+    @app.middleware("http")
+    async def cache_policys(request: Request, call_next):
+        antwort = await call_next(request)
+        pfad = request.url.path
+        if pfad.startswith("/static"):
+            # Versionierte Assets (?v=Inhaltshash): ruhig aggressiv cachen.
+            antwort.headers.setdefault(
+                "Cache-Control", "public, max-age=31536000, immutable"
+            )
+        elif pfad == "/" or pfad.endswith(".html") or pfad == "/impressum":
+            # HTML niemals heuristisch cachen – trägt die ?v=-Verweise.
+            antwort.headers.setdefault("Cache-Control", "no-cache")
+        return antwort
 
     @app.get("/favicon.ico", include_in_schema=False)
     def favicon() -> FileResponse:
