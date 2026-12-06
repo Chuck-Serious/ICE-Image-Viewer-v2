@@ -200,6 +200,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   box-shadow: var(--schatten);
 }
 
+/* ─── Reset: [hidden]-Attribut schlägt beliebige Display-Regeln ─────────
+   Muss VOR den Komponenten-Stilen stehen; der Prototyp-Bug: #leerzustand
+   hatte display:flex im ID-Selektor, stärker als den UA-[hidden]-Default —
+   das Overlay stand dauerhaft deckend über dem funktionierenden Streifen
+   (Prototyp-Lektion vom 2026-12-06). */
+[hidden] { display: none !important; }
+
 /* ─── Leerzustand ─── */
 #leerzustand {
   position: fixed;

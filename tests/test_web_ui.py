@@ -21,6 +21,8 @@ automatisiert prüfbar – sie laufen als manueller Prototyp-Check
 
 import sqlite3
 
+import pathlib
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -276,3 +278,19 @@ def test_cache_policy_erhaelt_strengere_routen_header(client):
 
     antwort2 = client.get("/")
     assert antwort2.headers["cache-control"] == "no-cache"  # exakt gesetzt, nicht duplizert
+
+
+WEB_STATIC = pathlib.Path(__file__).resolve().parents[1] / "app" / "static"
+
+
+def test_css_respektiert_hidden_attribut():
+    """Regression zum Prototyp-Bug (2026-12-06): #leerzustand hatte
+    display:flex im ID-Selektor, der den UA-Default [hidden]{display:none}
+    überstimmte — das Overlay stand deckend über dem funktionierenden
+    Streifen, ohne dass die App es angeschaltet hatte. Die Utility-Regel
+    MUSS existieren und vor/vorrausgesetzt stark genug sein (important)."""
+    css = (WEB_STATIC / "css" / "viewer.css").read_text(encoding="utf-8")
+    assert "[hidden]" in css and "!important" in css
+    import re
+    regel = re.search(r"\[hidden\]\s*\{[^}]*display:\s*none\s*!important", css)
+    assert regel, "Utility-Regel [hidden]{display:none !important} fehlt"
