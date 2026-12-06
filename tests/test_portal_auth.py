@@ -104,6 +104,17 @@ def test_me_mit_cookie_liefert_email_flags_und_geraetelabel(portal):
     }
 
 
+def test_me_ohne_oder_mit_ungueltigem_cookie_liefert_401(portal):
+    """GET /auth/me ohne bzw. mit ungültigem Cookie → 401 (ADR-0003)."""
+    assert portal.client.get("/auth/me").status_code == 401
+
+    seed_einladung(portal.db_pfad, code="eing-abc123")
+    portal.client.post("/auth/redeem", json={"code": "eing-abc123", "label": "Gerät A"})
+    good = portal.client.cookies.get("device_token")
+    portal.client.cookies.set("device_token", "fasel-" + good)
+    assert portal.client.get("/auth/me").status_code == 401
+
+
 def device_zeilen(db_pfad):
     """Alle devices-Zeilen als Tupel (label, token_hash)."""
     conn = sqlite3.connect(db_pfad)
