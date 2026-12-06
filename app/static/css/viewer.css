@@ -229,6 +229,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 #leerzustand h1 { font-size: 20px; margin: 0; }
 #leerzustand .still, .still { color: var(--farbe-still); font-size: 13px; }
+
+/* Build-Badge: DAUERHAFT sichtbar (User-Beschluss) — fixed über allem,
+   auch über dem opaken Leerzustand-Overlay (z-Index 50), das es zuvor
+   auf der Anmeldeseite schluckte. Bottom-right, unaufdringlich. */
+#build-badge {
+  position: fixed;
+  bottom: 4px;
+  right: 10px;
+  margin: 0;
+  z-index: 60;
+  pointer-events: none;
+  font-size: 11px;
+}
 #dev-anmeldung { display: flex; flex-direction: column; gap: 8px; }
 
 .seite-impressum { overflow: auto; padding: 24px; }
