@@ -253,7 +253,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   right: 10px;
   margin: 0;
   z-index: 60;
-  pointer-events: none;
+  pointer-events: auto;
+  user-select: text;
   font-size: 11px;
 }
 #dev-anmeldung { display: flex; flex-direction: column; gap: 8px; }

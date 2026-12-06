@@ -27,6 +27,7 @@
     leer_album_leer: "Dieses Album enthält keine sichtbaren Bilder.",
     leer_ansicht_leer: "Für diese Ansicht gibt es keine Treffer.",
     filter_alles_gesehen: "Alles gesehen – keine ungesehenen Bilder in diesem Album.",
+    anmeldung_titel: "Anmeldung",
     leer_anmeldung: "Bitte am Portal anmelden, um Bilder zu sehen.",
     wrap_am_ende: "Das war das letzte Bild – zurück zum Anfang.",
     wrap_am_anfang: "Wieder am Anfang der Übersicht – hier geht es zum letzten Bild.",
@@ -70,7 +71,7 @@
     "knopf-profil", "knopf-abmelden", "knopf-privat", "knopf-download", "knopf-slideshow",
     "profil-info", "md-pfad", "md-album", "md-datum", "md-datum-edit", "md-orientierung",
     "md-favorit", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
-    "toast", "leerzustand", "leerzustand-text", "dev-anmeldung", "dev-email",
+    "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
   ]) {
     ELEMENT[id] = document.getElementById(id);
   }
@@ -453,6 +454,8 @@
   /* ── Zonen öffnen/schließen + COMMIT beim Zuklappen (ADR-0005) ────────── */
 
   function oeffneZone(welche) {
+    // Anmeldeseite: Garnichts klappt auf (weder Greifer noch Rand-Hotspot).
+    if (document.body.classList.contains("vor-anmeldung")) return;
     // 'Alles gesehen': kein Bild → Metadaten ohne Gegenstand, nur die
     // Einstellungen reagieren.
     if (welche === "metadaten" && document.body.classList.contains("leer-gesehen")) return;
@@ -619,8 +622,10 @@
 
   /* ── Leerzustand & Dev-Anmeldung (ehrlicher Feature-Gate-Fallback) ────── */
 
-  function zeigeLeerzustand(text) {
+  function zeigeLeerzustand(text, titel) {
     ELEMENT["leerzustand-text"].textContent = text;
+    // Titel zustandsabhängig: 'Kein Bild im Streifen' passt nicht zur Anmeldung.
+    ELEMENT["leerzustand-titel"].textContent = titel || "Kein Bild im Streifen";
     ELEMENT["leerzustand"].hidden = false;
     // Diagnostik (Prototyp): NUR mit ?debug=1 in der URL sichtbar —
     // regular Nutzer sehen hier keinen Stack (User-Beschluss 2026-12-06:
@@ -666,7 +671,7 @@
     // Anmeldeseite: Greifer ausblenden (Zonen/Navigation ohne Session sinnlos),
     // doch im Leerzustand 'Alles gesehen' bleiben sie bewusst erreichbar.
     document.body.classList.add("vor-anmeldung");
-    zeigeLeerzustand(TEXTE.leer_anmeldung);
+    zeigeLeerzustand(TEXTE.leer_anmeldung, TEXTE.anmeldung_titel);
     ELEMENT["dev-anmeldung"].hidden = false;
   }
 
