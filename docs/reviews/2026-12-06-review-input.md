@@ -45,3 +45,23 @@ Runde 1: Benutzer existierte nicht (stummer 404) → Runde 2: SQLite-Thread-Race
 - [ ] Nächste Ticket-Welle: TB-9 (Filter/Sortierung Backend-Verankerung)? Priorisierung mit User sprechen
 - [ ] Demo-Mediums-Besonderheiten: Mini-JPEG/PNG-Platzhalter → Realfoto-Vorschau vor User-Rollout nötig
 - [ ] SLA der Skipped-Tests klären
+
+---
+## Review-Ergebnis (2026-12-06 Abend, zwei unabhängige Prüfer)
+
+Verdikt: beidseitig `passed:false` (fail-closed) — 2 Security-Fundstücke, 3 Logikfehler, 12 Schulden.
+P0-Sofort-Remediation gleicher Abend erledigt (@ `4995ece` ROT/GRÜN + `82a92f6`):
+
+| Befund (Quelle) | Remediation | Status |
+|---|---|---|
+| Zonen permanent display:none (Frontend, empirisch) — URSPRUNCH: meine `[hidden]!important`-Regel + Stub `zeigeZoneAngemessen` | oeffneZone/schliesseZone setzen `zone.hidden`; Stub entfernt; ROT/GRÜN-Commit; browserverifiziert (alle 4 Übergänge) | ✅ erledigt |
+| boot() lässt Initialisierungsfehler still versinken | try/catch um Ladekaskade → Leerzustand+console.error | ✅ erledigt |
+| Gesten-Spurhygiene: pointercancel/doppelter down → Phantomgesten + Map-Leak | Spurverwurf bei cancel + bei erneutem down; frischer Start | ✅ erledigt |
+| /diagnose innerHTML-XSS + Cache-Header-Lücken (/diagnose, /favicon.ico) | textContent/replaceChildren; no-cache erweitert; Header-Smoke grün | ✅ erledigt (Produkt-Flag-Beschluss offen) |
+| dev_login unauthentifiziert ohne Rate-Limit (Backend, fail-Grund) | Env-Gate schützt; für PROD: Rate-Limit oder Shared-Secret | ⏳ beschließen |
+| /diagnose ungeschütztes Info-Leak-Endpoint | Proto ok; Prod: ENV-Flag/Auth | ⏳ beschließen |
+
+Offene Schuldenliste (bewusst NICHT im Sofortlauf, für Ticket-/Refactoring-Welle):
+Connection-Factory ×3 konsolidieren; Cookie-Helper extrahieren; require_admin umbenennen
+(Konto vs. Header); statik_version() cachen (mtime); Zonen-Toggle-Zentralisierung;
+STATUS-Entkopplung (SEITENGROESSE-Hardcodes); Warn-Log bei gesetztem DEV_AUTOLOGIN.
