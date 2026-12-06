@@ -114,7 +114,12 @@ img { display: block; }
   font-size: 12px;
   padding: 4px 14px;
   cursor: pointer;
+  /* Über dem Leerzustand-Overlay (Sackgassen-Fix): Auch bei leerem
+     strengem Filter bleibt die Steuerung erreichbar. Auf der
+     ANMELDE-Seite sind sie bewusst ausgeblendet (vor-anmeldung). */
+  z-index: 55;
 }
+body.vor-anmeldung .greifer { display: none; }
 .greifer-oben { top: 8px; }
 .greifer-unten { bottom: 8px; }
 
@@ -126,7 +131,7 @@ img { display: block; }
   color: var(--farbe-zonen-text);
   box-shadow: var(--schatten);
   transition: transform .28s ease;
-  z-index: 20;
+  z-index: 56; /* über dem Leerzustand-Overlay (Sackgassen-Fix) */
 }
 .zone-oben   { top: 0;    transform: translateY(-110%); }
 .zone-unten  { bottom: 0; transform: translateY(110%); }
@@ -134,10 +139,11 @@ body.offen-einstellungen .zone-oben { transform: none; }
 body.offen-metadaten     .zone-unten { transform: none; }
 
 /* Einstellungs- und Metadaten-Zone (User-Beschluss 2026-12-06): nicht
-   volle Bildbreite — ~60% genügen am Notebook; auf schmalen Fenstern
-   (Handy Hochformat) wachsen beide über 60% hinaus bis max. 100%. */
-.zone-oben  { left: auto; width: min(100%, max(60%, 420px)); }
-.zone-unten { left: auto; width: min(100%, max(60%, 420px)); }
+   volle Bildbreite (~60%, Mindestausdehnung 420px) und MITTIG — bei
+   fester Breite zentriert margin-inline:auto zwischen left/right:0.
+   Z-Index über dem Leerzustand-Overlay, sonst Sackgasse. */
+.zone-oben  { width: min(100%, max(60%, 420px)); margin-inline: auto; }
+.zone-unten { width: min(100%, max(60%, 420px)); margin-inline: auto; }
 
 .zonenkopf {
   display: flex;

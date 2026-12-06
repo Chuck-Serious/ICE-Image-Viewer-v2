@@ -645,6 +645,9 @@
   function herichteAnmeldung() {
     zustand.benutzer = null;
     rechte_anwenden();
+    // Anmeldeseite: Greifer ausblenden (Zonen/Navigation ohne Session sinnlos),
+    // doch im Leerzustand 'Alles gesehen' bleiben sie bewusst erreichbar.
+    document.body.classList.add("vor-anmeldung");
     zeigeLeerzustand(TEXTE.leer_anmeldung);
     ELEMENT["dev-anmeldung"].hidden = false;
   }
