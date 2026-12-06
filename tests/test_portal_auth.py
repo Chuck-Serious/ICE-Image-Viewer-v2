@@ -75,6 +75,15 @@ def seed_einladung(db_pfad, code, *, email="lisa@example.org", flags=None,
         conn.close()
 
 
+def test_redeem_abgelaufener_code_wird_abgelehnt(portal):
+    """Abgelaufener Code → 410, kein Cookie und keine devices-Zeile (ADR-0003)."""
+    seed_einladung(portal.db_pfad, code="eing-alt999", abgelaufen=True)
+    resp = portal.client.post("/auth/redeem", json={"code": "eing-alt999", "label": "Alter Laptop"})
+    assert resp.status_code == 410
+    assert "device_token" not in portal.client.cookies
+    assert device_zeilen(portal.db_pfad) == []
+
+
 def device_zeilen(db_pfad):
     """Alle devices-Zeilen als Tupel (label, token_hash)."""
     conn = sqlite3.connect(db_pfad)
