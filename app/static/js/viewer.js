@@ -604,7 +604,10 @@
   function zeigeLeerzustand(text) {
     ELEMENT["leerzustand-text"].textContent = text;
     ELEMENT["leerzustand"].hidden = false;
-    /* Diagnostik (Prototype): sichtbare Spur — Wer ruft, mit welchem Stapel? */
+    // Diagnostik (Prototyp): NUR mit ?debug=1 in der URL sichtbar —
+    // regular Nutzer sehen hier keinen Stack (User-Beschluss 2026-12-06:
+    // "Ich habe die Versions-Nummer erwartet" → die steht im Badge unten).
+    if (!new URLSearchParams(location.search).has("debug")) return;
     let spur = document.getElementById("leerzustand-spur");
     if (!spur) {
       spur = document.createElement("pre");
@@ -618,7 +621,7 @@
   function zeigeLeerzustandAus() {
     ELEMENT["leerzustand"].hidden = true;
     const spur = document.getElementById("leerzustand-spur");
-    if (spur) spur.textContent = (spur.textContent || "") + "\nVERSTECKT " + new Date().toISOString().slice(11, 23);
+    if (spur) spur.textContent = "";
   }
 
   ELEMENT["dev-anmeldung"].addEventListener("submit", async (ereignis) => {
