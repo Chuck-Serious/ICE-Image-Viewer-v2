@@ -60,8 +60,9 @@ def seed_einladung(db_pfad, code, *, email="lisa@example.org", flags=None,
     conn = sqlite3.connect(db_pfad)
     try:
         cur = conn.execute(
-            f"INSERT INTO users (email, {spalten}) VALUES (?, {platzhalter})",
-            (email, *werte),
+            f"INSERT INTO users (email, {spalten}, created_at)"
+            f" VALUES (?, {platzhalter}, ?)",
+            (email, *werte, jetzt.isoformat()),
         )
         conn.execute(
             "INSERT INTO invite_codes (code, user_id, created_at, expires_at, used_at)"
