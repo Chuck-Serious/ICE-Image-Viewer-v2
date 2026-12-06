@@ -127,6 +127,37 @@ def test_logout_loescht_geraetezeile_und_cookie(portal):
     assert portal.client.cookies.get("device_token") in (None, "")
 
 
+def test_approve_erzeugt_einloesbaren_code_end_to_end(portal):
+    """Anfrage → Freigabe (Code im Antwortbody) → Einlösung, integriert (ADR-0003)."""
+    assert portal.client.post(
+        "/auth/request-access", json={"email": "max@example.org"}
+    ).status_code in (200, 202)
+
+    pending = portal.client.get("/admin/pending", headers={"X-Admin-Token": "test-admin-token"})
+    assert pending.status_code == 200
+    assert any(e["email"] == "max@example.org" for e in pending.json()["items"])
+
+    resp = portal.client.post(
+        "/admin/approve",
+        json={"email": "max@example.org"},
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+    assert resp.status_code == 200
+    code = resp.json()["code"]
+    assert code
+
+    conn = sqlite3.connect(portal.db_pfad)
+    status = conn.execute(
+        "SELECT status FROM pending_requests WHERE email = ?", ("max@example.org",)
+    ).fetchone()[0]
+    conn.close()
+    assert status == "approved"
+
+    resp = portal.client.post("/auth/redeem", json={"code": code, "label": "Pixel Max"})
+    assert resp.status_code == 200
+    assert len(device_zeilen(portal.db_pfad)) == 1
+
+
 def device_zeilen(db_pfad):
     """Alle devices-Zeilen als Tupel (label, token_hash)."""
     conn = sqlite3.connect(db_pfad)
