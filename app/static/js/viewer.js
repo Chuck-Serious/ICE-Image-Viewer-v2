@@ -654,15 +654,22 @@
     } catch (_) {
       return; // herichteAnmeldung() hat die Oberfläche bereits aufgebaut
     }
-    rechte_anwenden();
-    if (!(await ladeAlben())) return;
-    const gewuenschteAlbum = new URLSearchParams(location.search).get("album");
-    const startAlbum = zustand.alben.some(a => a.album === gewuenschteAlbum)
-      ? gewuenschteAlbum
-      : zustand.alben[0].album;
-    ELEMENT["auswahl-album"].value = startAlbum;
-    ELEMENT["auswahl-filter"].value = zustand.ansichtsFilter;
-    ELEMENT["auswahl-sortierung"].value = zustand.sortierung;
-    await wähleAlbum(startAlbum);
+    try {
+      rechte_anwenden();
+      if (!(await ladeAlben())) return;
+      const gewuenschteAlbum = new URLSearchParams(location.search).get("album");
+      const startAlbum = zustand.alben.some(a => a.album === gewuenschteAlbum)
+        ? gewuenschteAlbum
+        : zustand.alben[0].album;
+      ELEMENT["auswahl-album"].value = startAlbum;
+      ELEMENT["auswahl-filter"].value = zustand.ansichtsFilter;
+      ELEMENT["auswahl-sortierung"].value = zustand.sortierung;
+      await wähleAlbum(startAlbum);
+    } catch (fehler) {
+      // Review-Befund: bisher endete jede Störung nach /auth/me (Netzwerk,
+      // 500, 401-Durchwurf) als unbehandelte Rejection — UI blieb stumm leer.
+      console.error("Boot-Fehler:", fehler);
+      zeigeLeerzustand(TEXTE.aktion_fehler);
+    }
   })();
 })();

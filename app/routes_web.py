@@ -70,7 +70,7 @@ def stelle_statisch_bereit(app) -> None:
             antwort.headers.setdefault(
                 "Cache-Control", "public, max-age=31536000, immutable"
             )
-        elif pfad == "/" or pfad.endswith(".html") or pfad == "/impressum":
+        elif pfad == "/" or pfad.endswith(".html") or pfad in ("/impressum", "/diagnose", "/favicon.ico"):
             # HTML niemals heuristisch cachen – trägt die ?v=-Verweise.
             antwort.headers.setdefault("Cache-Control", "no-cache")
         elif pfad.startswith("/api/") or pfad in ("/auth/me",):
@@ -119,8 +119,17 @@ td{padding:.3rem .6rem;border-bottom:1px solid #333}#tabelle td:first-child{colo
 <script>
 const zeilen = [];
 const melde = (k, v) => { zeilen.push([k, String(v)]);
-  document.getElementById('tabelle').innerHTML =
-    zeilen.map(([a,b])=>'<tr><td>'+a+'</td><td>'+b+'</td></tr>').join(''); };
+  // Review-Befund: Roh-API-Texte (E-Mail, Gerätelabel, Albumnamen, UA) gehören
+  // NICHT per innerHTML ins DOM (XSS-Vektor) — DOM-Knoten + textContent sind
+  // kostenlos sicher.
+  const tabelle = document.getElementById('tabelle');
+  tabelle.replaceChildren(...zeilen.map(([a, b]) => {
+    const tr = document.createElement('tr');
+    const tdA = document.createElement('td'), tdB = document.createElement('td');
+    tdA.textContent = a; tdB.textContent = b;
+    tr.append(tdA, tdB);
+    return tr;
+  })); };
 
 melde('JavaScript', 'aktiv');
 melde('UA', navigator.userAgent);

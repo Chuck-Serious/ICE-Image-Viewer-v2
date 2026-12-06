@@ -115,6 +115,15 @@
     return {
       konfiguration,
       feed(e) {
+        if (e.type === "pointercancel" ||
+            (e.type === "pointerdown" && spuren.has(e.pointerId))) {
+          // Review-Befund: bei pointercancel blieb die alte Spur liegen und
+          // ein spaeterer pointerdown hing an ihr an (Phantomgesten,
+          // unbeschraenktes Map-Wachstum). Auch ein neuer down desselben
+          // Zeigers startet daher KONSEQUENT eine frische Spur.
+          spuren.delete(e.pointerId);
+        }
+        if (e.type === "pointercancel") return [];
         let spur = spuren.get(e.pointerId);
         if (!spur) {
           spur = [];
