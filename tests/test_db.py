@@ -31,7 +31,7 @@ def test_verbindung_ist_thread_uebergreifend_schliessbar(tmp_path):
     import threading
 
     db_pfad = str(tmp_path / "threads.sqlite3")
-    ergebnisse: dict[str, object] = {}
+    ergebnisse: dict[str, sqlite3.Connection] = {}
     barrier = threading.Barrier(2, timeout=5)
 
     def erstellen():
