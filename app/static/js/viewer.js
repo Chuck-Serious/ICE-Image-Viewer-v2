@@ -601,16 +601,21 @@
   function zeigeLeerzustand(text) {
     ELEMENT["leerzustand-text"].textContent = text;
     ELEMENT["leerzustand"].hidden = false;
-    /* Diagnostik (Prototype): Wer ruft mich, mit welchem Stapel?
-       Wird als unsichtbares data-Attribut mitgeführt und ist über
-       DevTools/`dom-auditor` lesbar; reguläre Nutzer sehen nichts. */
-    ELEMENT["leerzustand"].dataset.spur =
-      new Date().toISOString() + " :: " + text + " :: " + new Error().stack;
+    /* Diagnostik (Prototype): sichtbare Spur — Wer ruft, mit welchem Stapel? */
+    let spur = document.getElementById("leerzustand-spur");
+    if (!spur) {
+      spur = document.createElement("pre");
+      spur.id = "leerzustand-spur";
+      spur.style.cssText = "font-size:10px;color:#888;text-align:left;max-height:8em;overflow:auto;white-space:pre-wrap";
+      ELEMENT["leerzustand"].appendChild(spur);
+    }
+    spur.textContent = "AUFRUF " + new Date().toISOString().slice(11, 23) +
+      "\n" + (new Error().stack || "?").split("\n").slice(1, 5).join("\n");
   }
   function zeigeLeerzustandAus() {
     ELEMENT["leerzustand"].hidden = true;
-    ELEMENT["leerzustand"].dataset.spur =
-      (ELEMENT["leerzustand"].dataset.spur || "") + " || VERSTECKT " + new Date().toISOString();
+    const spur = document.getElementById("leerzustand-spur");
+    if (spur) spur.textContent = (spur.textContent || "") + "\nVERSTECKT " + new Date().toISOString().slice(11, 23);
   }
 
   ELEMENT["dev-anmeldung"].addEventListener("submit", async (ereignis) => {
