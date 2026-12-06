@@ -375,3 +375,21 @@ def test_enter_bestätigt_einstellungen_und_leerzustand_bedienbar():
     bl_att = js.split("function blaettere")[1][:600]
     assert "offen-einstellungen" in bl_att, \
         "blaettere() schliesst offene Einstellungen nicht"
+
+
+def test_anmeldeseite_ruhig_und_badge_kopierbar():
+    """User-Reports 2026-12-06 (Build 285314b24c ist ein Schritt zurück):
+    1) Anmeldeseite: KEIN Rand-Hotspot öffnet Zonen (oeffneZone-Guard).
+    2) Anmeldeseite: Titel heißt nicht 'Kein Bild im Streifen'.
+    3) Build-Badge ist markier-/kopierbar (pointer-events, user-select)."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    css = (WEB_STATIC / "css" / "viewer.css").read_text(encoding="utf-8")
+    tpl = (WEB_APP.parent / "templates" / "viewer.html").read_text(encoding="utf-8")
+    oz = js.split("function oeffneZone")[1][:300]
+    assert 'contains("vor-anmeldung")' in oz, "oeffneZone beachtet Anmeldezustand nicht"
+    assert "anmeldung_titel" in js and "leerzustand-titel" in js, \
+        "Anmeldungstitel fehlt"
+    assert 'id="leerzustand-titel"' in tpl, "Template-Titel dynamisch machen"
+    badge = re.search(r"#build-badge\s*\{([^}]*)\}", css).group(1)
+    assert "pointer-events: none" not in badge and "user-select: text" in badge, \
+        "Badge nicht kopierbar"
