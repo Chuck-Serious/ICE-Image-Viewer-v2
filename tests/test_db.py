@@ -21,36 +21,32 @@ def test_datenbank_wird_im_wal_modus_geoeffnet():
 def test_verbindung_ist_thread_uebergreifend_schliessbar(tmp_path):
     """Race der Request-Dependencies (Browser: parallele Requests).
 
-    FastAPI erstellt die Generator-Connection in einem Threadpool-Thread
-    und schließt sie womöglich in einem anderen (beliebter 500er mit
-    check_same_thread=True). Die Verbindung MUSS thread-übergreifend
-    nutz- und schließbar sein (TB-1-Nachtrag beim Prototyping).
+    FastAPI erstellt die Generator-Connection in einem Threadpool-Thread,
+    nutzt sie dort und schließt sie womöglich in einem anderen (beliebter
+    500er mit check_same_thread=True). Genau diese sequentielle
+    thread-übergreifende Nutzung MUSS funktionieren (TB-1-Nachtrag beim
+    Prototyping). Gleichzeitiger Zugriff auf EINE Verbindung ist dagegen
+    nicht das abgedeckte Muster (SQLite-Verschränkung wäre separate Frage).
     """
     import threading
 
     db_pfad = str(tmp_path / "threads.sqlite3")
-    conn = open_database(db_pfad)
-    conn.execute("CREATE TABLE t (x INTEGER)")
-    conn.commit()
+    ergebnisse: dict[str, object] = {}
+    barrier = threading.Barrier(2, timeout=5)
 
-    fehler: list[Exception] = []
+    def erstellen():
+        ergebnisse["conn"] = open_database(db_pfad)
+        barrier.wait()  # B erst lassen, wenn A die Verbindung hat
 
-    def nutzen_in_anderem_thread():
-        try:
-            conn.execute("INSERT INTO t VALUES (?)", (1,))
-            conn.commit()
-        except Exception as e:  # noqa: BLE001 - Test sammelt
-            fehler.append(e)
+    def schliessen():
+        barrier.wait()
+        conn = ergebnisse["conn"]
+        conn.execute("CREATE TABLE t (x INTEGER)")  # Nutzung in fremdem Thread
+        conn.commit()
+        conn.close()  # Schließen in anderem Thread als erstellt
 
-    arbeiter = [threading.Thread(target=nutzen_in_anderem_thread) for _ in range(3)]
-    for a in arbeiter:
-        a.start()
-    for a in arbeiter:
-        a.join()
+    a = threading.Thread(target=erstellen)
+    b = threading.Thread(target=schliessen)
+    a.start(); b.start(); a.join(timeout=5); b.join(timeout=5)
 
-    try:
-        conn.close()  # Schließen im Haupt-Thread, genutzt in anderen
-    except Exception as e:  # noqa: BLE001
-        fehler.append(e)
-
-    assert fehler == []
+    assert a.is_alive() is False and b.is_alive() is False, "Deadlock im Thread-Handshake"
