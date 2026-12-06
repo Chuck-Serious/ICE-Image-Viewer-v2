@@ -325,3 +325,29 @@ def test_filter_ungesehen_bleibt_streng():
     assert 'filter_alles_gesehen' in js, "Eigenene Leerzustands-Botschaft fehlt"
     assert 'ansichtsFilter = "alle"' not in js, (
         "Still automatisches Umfuellen von 'ungesehen' auf 'alle' noch aktiv")
+
+
+def test_leerzustand_laesst_steuerung_erreichen_und_zonen_zentriert():
+    """User-Report 2026-12-06: Strenge 'ungesehen'-Leermenge = Sackgasse
+    (Overlay z-50 ueberdeckte Greifer+Zonen). Zusaetzlich: Zonen muessen
+    mittig, nicht rechtsbuendig sitzen."""
+    css = (WEB_STATIC / "css" / "viewer.css").read_text(encoding="utf-8")
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    # 1) Greifer ueberragen das Overlay und verschwinden vor der Anmeldung:
+    import re
+    greifer = re.search(r"\.greifer\s*\{[^}]*z-index:\s*(\d+)", css)
+    overlay = re.search(r"#leerzustand\s*\{[^}]*z-index:\s*(\d+)", css)
+    assert greifer and overlay and int(greifer.group(1)) > int(overlay.group(1)), \
+        "Greifer liegen unter dem Leerzustand-Overlay (Sackgasse)"
+    assert "vor-anmeldung" in css and ".vor-anmeldung" in css, \
+        "Anmeldeseite blendet Greifer nicht aus"
+    assert 'classList.add("vor-anmeldung")' in js, \
+        "herichteAnmeldung setzt den Ausblend-Zustand nicht"
+    # 2) Zonen zentriert (margin-inline:auto) statt rechtsbuendig (left:auto):
+    zone_ober = re.search(r"\.zone-oben\s*\{([^}]*)\}", css)
+    zone_unter = re.search(r"\.zone-unten\s*\{([^}]*)\}(?!.*body)", css)
+    for name, reg in (("oben", zone_ober), ("unten", zone_unter)):
+        assert reg and "margin-inline: auto" in reg.group(1), \
+            f"Zone {name} nicht zentriert"
+        assert "left: auto" not in reg.group(1), \
+            f"Zone {name} haengt noch rechtsbuendig"
