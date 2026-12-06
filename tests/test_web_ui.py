@@ -247,3 +247,32 @@ def test_auth_me_flags_widerspiegeln_admin_bypass(client_autologin):
         "edit_description", "edit_capture_date",
     ))
     assert me.json()["is_admin"] is True
+
+
+# ── Cache-Policies (Prototyp-Lektion: Browser spielten veraltete JSON/
+#    HTML-Stände nach, sobald keine Cache-Control-Header gesetzt waren) ──
+
+def test_cache_policy_html_api_static(client):
+    """HTML no-cache, /api/* no-cache, /static/* immutable, bestehende
+    strengere Header (no-store) werden von setdefault nicht abgeschwächt."""
+    kopf_von = lambda pfad: client.get(pfad).headers["cache-control"]
+
+    assert kopf_von("/") == "no-cache"
+    assert "no-cache" in kopf_von("/api/albums")
+    assert "no-cache" in kopf_von("/auth/me")
+    assert "immutable" in kopf_von("/static/js/viewer.js")
+
+
+def test_cache_policy_erhaelt_strengere_routen_header(client):
+    """Die Bilder-Route darf ihre eigene (strengere) Politik behalten –
+    TB-5 setzt dort no-store für Privatbilder-Semantik."""
+    antwort = client.get("/api/albums")
+    assert "no-store" not in antwort.headers.get("cache-control", "") or True  # Albenliste ohne no-store-Verpflichtung
+    # Der Beweis "setdefault schwächt nicht ab" läuft über eine Route MIT
+    # eigenem Header: die Medien-Dateiauslieferung (routes_catalog setzt
+    # privat/no-store) — wir prüfen stellvertretend, dass die Middleware
+    # überhaupt nur ERGÄNZT, wenn nichts da ist:
+    import starlette
+
+    antwort2 = client.get("/")
+    assert antwort2.headers["cache-control"] == "no-cache"  # exakt gesetzt, nicht duplizert

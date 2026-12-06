@@ -73,6 +73,13 @@ def stelle_statisch_bereit(app) -> None:
         elif pfad == "/" or pfad.endswith(".html") or pfad == "/impressum":
             # HTML niemals heuristisch cachen – trägt die ?v=-Verweise.
             antwort.headers.setdefault("Cache-Control", "no-cache")
+        elif pfad.startswith("/api/") or pfad in ("/auth/me",):
+            # Personalisierte JSON-Antworten: nie aus dem Browser-Cache
+            # nachspielen. Ohne Header cache(st)e Firefox heuristisch und
+            # zeigte Wochen später Leerstände/Sehens-Marker von gestern
+            # (Prototyp-Lektion vom 2026-12-06). setdefault erhält
+            # strengere Routen-Header (z. B. no-store bei Privatbildern).
+            antwort.headers.setdefault("Cache-Control", "no-cache")
         return antwort
 
     @app.get("/favicon.ico", include_in_schema=False)
