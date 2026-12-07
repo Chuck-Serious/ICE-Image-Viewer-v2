@@ -271,6 +271,20 @@ def setze_flags(benutzer_id: int, satz: FlagsSatzIn,
     if zeile is None:
         raise HTTPException(status_code=404, detail="Not Found")
 
+    if zeile["is_admin"] and not satz.is_admin:
+        resterende = conn.execute(
+            "SELECT COUNT(*) AS anzahl FROM users"
+            " WHERE is_admin = 1 AND id != ?",
+            (benutzer_id,),
+        ).fetchone()["anzahl"]
+        if resterende == 0:
+            raise HTTPException(
+                status_code=409,
+                detail=fehlertext(
+                    KEY_LETZTER_ADMIN, {"email": zeile["email"]}
+                ),
+            )
+
     zuweisungen = ", ".join(f"{flag} = ?" for flag in FLAG_COLUMNS)
     conn.execute(
         f"UPDATE users SET {zuweisungen}, is_admin = ? WHERE id = ?",
