@@ -316,6 +316,30 @@ def test_status_inaktiv(client_factory, monkeypatch):
     assert koerper["naechster_lauf"] == "2026-12-08 03:30:00"
 
 
+def test_status_disabled_hat_eigene_auspraegung(client_factory, monkeypatch):
+    """REALWELT-DETAIL (Runtime-Proof): systemctl --user is-enabled
+    antwortet für eine bekannte, aber nicht aktivierte Unit mit stdout
+    'disabled' UND rc=1 — der Ausgabetok schlägt den Returncode; das ist
+    'inaktiv', NICHT 'nicht-installiert'."""
+    from app import routes_admin
+
+    def fake_run(argv, **kwarg):
+        if "is-enabled" in argv:
+            return completed(1, "disabled\n")
+        if "is-active" in argv:
+            return completed(3, "inactive\n")
+        return completed(0, "")
+
+    monkeypatch.setattr(routes_admin.subprocess, "run", fake_run)
+
+    with client_factory() as client:
+        als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+        koerper = client.get("/api/admin/betrieb/timer").json()
+
+    assert koerper["is_enabled"] == "disabled"
+    assert koerper["zustand"] == "inaktiv"
+
+
 def test_status_nicht_installiert(client_factory, monkeypatch):
     """is-enabled rc!=0 mit leerer Ausgabe (Unit systemd unbekannt) →
     zustand 'nicht-installiert', nächster Lauf ehrlich None."""
