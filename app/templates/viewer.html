@@ -130,7 +130,7 @@
   <img id="anmeldung-logo" src="/media/login-logo" alt="Logo"
        style="max-width:min(320px,70vw);max-height:160px;display:block;margin:0 auto 12px;"
        onerror="this.hidden = true"
-       onload="(function(){var b=document.getElementById('anmeldung-logo-blur'); if(b){ b.style.backgroundImage='url(&quot;'+this.src+'&quot;)'; }})()">
+       onload="(function(bild){var b=document.getElementById('anmeldung-logo-blur'); if(b){ b.style.backgroundImage='url(&quot;'+bild.src+'&quot;)'; }})(this)">
   <form id="dev-anmeldung" method="post" action="#" hidden>
     {% if panel_verfuegbar %}
     <!-- TB-19a: Panel-Button NUR bei gültiger Admin-Session — serverseitig
