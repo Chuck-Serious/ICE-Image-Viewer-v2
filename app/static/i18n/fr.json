@@ -37,5 +37,12 @@
   "album": {
     "gewechselt": "Album changé – le bandeau repart du début.",
     "alle_alben": "Tous les albums"
+  },
+  "geloeschte": {
+    "option": "Supprimés uniquement",
+    "knopf": "Restaurer",
+    "hinweis_datei_fehlt": "Fichier manquant – disparaîtra définitivement au prochain rescan.",
+    "tooltip": "Supprimée le {zeit}",
+    "wiederherstellen_ok": "Image restaurée."
   }
 }

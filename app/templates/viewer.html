@@ -33,6 +33,14 @@
         <option value="ungesehen">Ungesehen</option>
         <option value="gesehen">Gesehene</option>
         <option value="favoriten">Favoriten</option>
+        {% if ist_admin %}
+        <!-- #31 (TB-26b): 'Nur Geloeschte' NUR für Admins — serverseitiges
+             Conditional-Render (wie panel_verfuegbar), damit die Option im
+             Nicht-Admin-HTML gar nicht erst auftaucht (kein FE-Leak).
+             Label bewusst LEER im Template: Beschriftung via i18n
+             (TEXTE.filter_geloeschte → geloeschte.option) im JS-Bootstrap. -->
+        <option value="geloeschte"></option>
+        {% endif %}
       </select>
     </label>
     <label class="feld">Sortierung

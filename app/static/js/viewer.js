@@ -47,6 +47,12 @@
     ansicht_angewandt: "ansicht.angewandt",
     album_gewechselt: "album.gewechselt",
     alle_alben: "album.alle_alben",
+    // TB-26b (#31): Ansichtsoption 'Nur Geloeschte' + Restore-Aktion.
+    filter_geloeschte: "geloeschte.option",
+    geloeschte_knopf: "geloeschte.knopf",
+    geloeschte_hinweis_datei_fehlt: "geloeschte.hinweis_datei_fehlt",
+    geloeschte_tooltip: "geloeschte.tooltip",
+    geloeschte_wiederherstellen_ok: "geloeschte.wiederherstellen_ok",
   };
 
   const TEXTE = new Proxy(Object.seal({}), {
@@ -1048,6 +1054,17 @@
     ELEMENT["dev-anmeldung"].hidden = false;
   }
 
+  /* ── TB-26b (#31): Ansichtsoption 'Nur Geloeschte' ──────────────────────
+     Serverseitig nur für Admins gerendert (routes_web ist_admin); das
+     LEERE Template-Label wird hier nach dem i18n-Bootstrap beschriftet
+     (TB-23a-Mechanik — kein hardcoded-DE-Literal im Template). */
+
+  function beschrifteGeloeschteOption() {
+    const option =
+      ELEMENT["auswahl-filter"]?.querySelector('option[value="geloeschte"]');
+    if (option) option.textContent = TEXTE.filter_geloeschte;
+  }
+
   /* ── Boot ─────────────────────────────────────────────────────────────── */
 
   starteTheme();
@@ -1068,6 +1085,7 @@
     }
     try {
       rechte_anwenden();
+      beschrifteGeloeschteOption();
       if (!(await ladeAlben())) return;
       const gewuenschteAlbum = new URLSearchParams(location.search).get("album");
       // User-Befund 'hakelige Anmeldung': Auswahl aus alter Sitzung konnte

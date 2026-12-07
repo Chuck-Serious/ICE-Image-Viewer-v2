@@ -37,5 +37,12 @@
   "album": {
     "gewechselt": "Album gwächslet – Streife startet vorne.",
     "alle_alben": "Ali Alben"
+  },
+  "geloeschte": {
+    "option": "Nur Gelöschti",
+    "knopf": "Wider härstelle",
+    "hinweis_datei_fehlt": "Datei fählt – foilts bim nächste Rescan ändgütig weg.",
+    "tooltip": "Glöscht am {zeit}",
+    "wiederherstellen_ok": "Bild wider härgestellt."
   }
 }
