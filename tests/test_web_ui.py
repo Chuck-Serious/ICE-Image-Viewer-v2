@@ -394,3 +394,38 @@ def test_anmeldeseite_ruhig_und_badge_kopierbar():
     badge = _re.search(r"#build-badge\s*\{([^}]*)\}", css).group(1)
     assert "pointer-events: none" not in badge and "user-select: text" in badge, \
         "Badge nicht kopierbar"
+
+
+def test_nachbar_captions_frei_von_badge_und_ueberhang():
+    """Regression zu User-Report 2026-12-07 (Build 23c735e926): Das
+    Build-Badge (fixed, unten rechts, z-index 60) deckte die Figcaption
+    'Nächstes' der rechten Nachbarzelle ab — beide Elemente ankern an
+    derselben Bildschirmecke. Zusätzlich mass die Rechnung 76% +
+    2x(12% - 3px) + 2x 6px Gap rund 6px ÜBERHANG: die rechte Zelle
+    lief hinter den Viewport-Rand und wurde angeschnitten.
+
+    Gefordert:
+    1) Nachbar-Captions liegen oberhalb der Badge-Zone (bottom > 20px,
+       Badge sitzt bei bottom:4px mit ~15px Höhe).
+    2) Desktop- und Mobil-Breiten summieren exakt auf 100% Viewport
+       (Nachbarn tragen ihr Gap in der Basis: calc(N% - 6px))."""
+    import re as _re
+    css = (WEB_STATIC / "css" / "viewer.css").read_text(encoding="utf-8")
+
+    caption = _re.search(
+        r"\.zelle\.nachbar\.links\s+figcaption\s*,\s*\.zelle\.nachbar\.rechts"
+        r"\s+figcaption\s*\{([^}]*)\}", css)
+    assert caption, "Geminsame Caption-Regel für Nachbarzellen fehlt"
+    bottom = _re.search(r"bottom:\s*(\d+(?:\.\d+)?)px", caption.group(1))
+    assert bottom and float(bottom.group(1)) > 20, (
+        "Nachbar-Captions liegen in der Badge-Zone (bottom <= 20px) — "
+        "Build-Badge überdeckt 'Nächstes'/'Chronik' (User-Report)")
+
+    desktop = _re.search(r"\.zelle\.nachbar\s*\{\s*flex:\s*0 0 ([^;}]+)", css)
+    assert desktop and "calc(12% - 6px)" in desktop.group(1), (
+        "Desktop-Nachbarzelle: Basis+Gap müssen exakt 100% ergeben "
+        "(rechtes Panel sonst angeschnitten)")
+
+    mobil_block = _re.search(r"@media \(max-width:\s*720px\)(.*)", css, _re.S)
+    assert mobil_block and "calc(8% - 6px)" in mobil_block.group(1), (
+        "Mobil-Nachbarzelle: Basis+Gap müssen exakt 100% ergeben")
