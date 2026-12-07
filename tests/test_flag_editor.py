@@ -80,8 +80,10 @@ def client(tmp_path):
 
 
 def flags_dict(**abwichungen) -> dict:
-    """Voller Flags-Satz (Contract des PUT) mit optionalen Abwichungen."""
+    """Voller Flags-Satz (Contract des PUT) mit optionalen Abwichungen —
+    die sechs Flag-Spalten PLUS is_admin (auch das ist Pflichtfeld)."""
     satz = {flag: False for flag in FLAG_COLUMNS}
+    satz["is_admin"] = False
     satz.update(abwichungen)
     return satz
 

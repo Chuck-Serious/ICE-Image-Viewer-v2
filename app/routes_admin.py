@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from app.deps import get_connection
 from app.guards import require_admin as _guards_require_admin
+from app.i18n import fehlertext
 from app.medienstamm import letzte_rescan_statistik
 from app.routes_auth import normalisiere_email, sitzung_aus_cookie
 from app.routes_web import statik_version, vorlagen
@@ -217,6 +218,76 @@ def sperre_um(benutzer_id: int, conn=Depends(get_connection)) -> dict:
     )
     conn.commit()
     return {"id": benutzer_id, "gesperrt": bool(neuer_wert)}
+
+
+#: Key des Letzter-Admin-Schutzes (TB-23-Policy: Backend liefert Key +
+#: Platzhalter, das FE löst gegen die aktive Sprachdatei auf).
+KEY_LETZTER_ADMIN = "admin.users.letzter_admin"
+
+
+class FlagsSatzIn(BaseModel):
+    """Body von PUT /admin/users/{id}/flags (TB-19c, Issue #21).
+
+    VOLLSTÄNDIGER Flags-Satz, kein Delta: ALLE sechs Flag-Spalten und
+    is_admin sind PFLICHTFELDER (keine Defaults) — ein halber Satz wird
+    mit 422 abgewiesen, bevor etwas mutiert (race-safe, ADR-0003).
+    """
+
+    download: bool
+    upload: bool
+    rotate: bool
+    mark_private: bool
+    edit_description: bool
+    edit_capture_date: bool
+    is_admin: bool
+
+
+@panel_api_router.put("/admin/users/{benutzer_id}/flags")
+def setze_flags(benutzer_id: int, satz: FlagsSatzIn,
+                conn=Depends(get_connection)) -> dict:
+    """Setzt den VOLLSTÄNDIGEN Flags-Satz EINES Benutzers (TB-19c, Issue #21).
+
+    Voller Satz statt Delta (bindend, Issue #21): der Body enthält ALLE
+    sechs Flags UND is_admin — fehlt ein Schlüssel, antwortet Pydantic 422
+    und nichts wird mutiert (race-safe: ein veralteter Stand im Browser
+    kann keine halben Sätze schreiben). Die Antwort spiegelt wie die
+    Benutzerliste id, email, is_admin und die WIRKSAMEN Flags (inkl.
+    Admin-Bypass, ADR-0003).
+
+    Letzter-Admin-Schutz: der EINZIGE Administrator kann ``is_admin``
+    nicht im selben Satz ablegen (409, Key + Platzhalter nach TB-23-
+    Policy) — ohne Admin bleibt das Panel unbedienbar. Mit zwei Admins
+    klappt die Degradierung des ANDEREN; Flags eines Admins sind ohnehin
+    wirksam-Bypass (sei es nun Spalte 0 oder 1).
+
+    404 'Not Found' für unbekannte IDs sowie ohne Admin-Session
+    (Router-Dependency erfordere_panel_admin; Ratbarkeit ADR-0006).
+    """
+    from app.guards import user_flags
+
+    zeile = conn.execute(
+        "SELECT * FROM users WHERE id = ?", (benutzer_id,)
+    ).fetchone()
+    if zeile is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    zuweisungen = ", ".join(f"{flag} = ?" for flag in FLAG_COLUMNS)
+    conn.execute(
+        f"UPDATE users SET {zuweisungen}, is_admin = ? WHERE id = ?",
+        (*[int(getattr(satz, flag)) for flag in FLAG_COLUMNS],
+         int(satz.is_admin), benutzer_id),
+    )
+    conn.commit()
+
+    frisch = conn.execute(
+        "SELECT * FROM users WHERE id = ?", (benutzer_id,)
+    ).fetchone()
+    return {
+        "id": benutzer_id,
+        "email": frisch["email"],
+        "is_admin": bool(frisch["is_admin"]),
+        "flags": user_flags(frisch),
+    }
 
 
 @panel_router.get("/admin", response_class=HTMLResponse)
