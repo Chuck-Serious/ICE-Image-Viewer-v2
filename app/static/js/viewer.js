@@ -73,6 +73,7 @@
     "profil-info", "md-pfad", "md-album", "md-datum", "md-datum-edit", "md-orientierung",
     "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
     "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
+    "leerzustand-ok", "leerzustand-medien-hinweis",
   ]) {
     ELEMENT[id] = document.getElementById(id);
   }
@@ -104,9 +105,32 @@
       body: optionen.bodyJson ? JSON.stringify(optionen.bodyJson) : undefined,
     });
     if (antwort.status === 401) { herichteAnmeldung(); throw new Error("401"); }
+    if (antwort.status === 503) { zeigeMedienWegDialog(); throw new Error("503"); }
     if (!antwort.ok) throw new Error(`HTTP ${antwort.status}`);
     return antwort.json();
   }
+
+  /* ── Medienpfad weg (User-Entscheid 2026-12-07) ─────────────────────────
+     Freundlicher Hinweis + OK; OK meldet ab (Post Logout) und lädt neu.
+     Kein stiller Loop, keine Fehlerbombarden — der Server hat (zu jedem
+     der 503-Anlässe) geloggt: Nutzer, Album, Zeit. */
+  let medienWegGezeigt = false;
+
+  function zeigeMedienWegDialog() {
+    if (medienWegGezeigt) return;
+    medienWegGezeigt = true;
+    ELEMENT["leerzustand-titel"].textContent = "Medienordner nicht erreichbar";
+    ELEMENT["leerzustand-text"].textContent = TEXTE.medien_weg;
+    ELEMENT["leerzustand-medien-hinweis"].hidden = false;
+    ELEMENT["leerzustand-ok"].hidden = false;
+    ELEMENT["dev-anmeldung"].hidden = true;
+    ELEMENT["leerzustand"].hidden = false;
+  }
+
+  ELEMENT["leerzustand-ok"].addEventListener("click", async () => {
+    await fetch("/auth/logout", { method: "POST" }).catch(() => {});
+    location.reload();
+  });
 
   /* ── Theme (localStorage + prefers-color-scheme als Default) ──────────── */
 
@@ -323,16 +347,10 @@
     if (!pfad) return;
     fehlBilderInFolge += 1;
     // Probe (HEAD) einmalig je Fehlerfall: Antwortet der Server 503, fehlt
-    // der GANZE Medienstamm (User-Entscheid 2026-12-07) → sofort ehrlicher
-    // Leerzustand statt 20 Einzelfallschritte weiterzublättern.
+    // der GANZE Medienstamm (User-Entscheid 2026-12-07) → zentraler
+    // OK-Dialog statt 20 Einzelfallschritte weiterzublättern.
     fetch(bildUrl(pfad), { method: "HEAD" }).then((probe) => {
-      if (probe.status === 503) {
-        ELEMENT["bild-img"].hidden = true;
-        ELEMENT["bild-links"].hidden = true;
-        ELEMENT["bild-rechts"].hidden = true;
-        zeigeLeerzustand(TEXTE.medien_weg);
-        return;
-      }
+      if (probe.status === 503) { zeigeMedienWegDialog(); return; }
       if (fehlBilderInFolge > SCHUTZ_GRENZE) {
         ELEMENT["bild-img"].hidden = true;
         ELEMENT["bild-links"].hidden = true;
@@ -711,6 +729,7 @@
   /* ── Leerzustand & Dev-Anmeldung (ehrlicher Feature-Gate-Fallback) ────── */
 
   function zeigeLeerzustand(text, titel) {
+    if (medienWegGezeigt) return; // Medien-OK-Dialog hat Vorrang (kein Überschreiben)
     ELEMENT["leerzustand-text"].textContent = text;
     // Titel zustandsabhängig: 'Kein Bild im Streifen' passt nicht zur Anmeldung.
     ELEMENT["leerzustand-titel"].textContent = titel || "Kein Bild im Streifen";

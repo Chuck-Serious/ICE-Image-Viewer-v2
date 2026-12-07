@@ -10,6 +10,7 @@ Strategie: echter FastAPI-Server via TestClient, echte Temp-Dirs,
 echte Temp-SQLite via Settings-Env-Override; kein Mocking (ADR-0006).
 """
 
+import logging
 import tempfile
 from pathlib import Path
 
@@ -233,6 +234,29 @@ def test_images_hit_auf_fehlende_datei_loescht_weich_und_steigt_um(api_env):
     assert total == nach, (
         "Ohne Medienstamm durfte der Hit NICHT weich loeschen "
         "(Massen-Loeschung bei ausgemountetem LUKS wäre verheerend)")
+
+
+def test_medienstamm_weg_503_vor_dropdown_und_log(api_env, caplog):
+    """User-Entscheid 2026-12-07 (2./3. Punkt): Bereits DER Albumabruf
+    (das Dropdown frisst hiervon) antwortet 503, wenn der Medienstamm
+    fehlt — mit Logeintrag 'MEDINSTAMM_FEHLT Nutzer=<mail> Album=…',
+    den der Admin in journalctl mit Datum/Zeit findet."""
+    client, root = api_env
+    _initialisiere(client)
+    root.rename(root.parent / "_wartung_root")
+    try:
+        with caplog.at_level(logging.WARNING, logger="ice.resilienz"):
+            assert client.get("/api/albums").status_code == 503
+            assert client.get("/api/albums/Urlaub/images").status_code == 503
+    finally:
+        if (root.parent / "_wartung_root").is_dir():
+            (root.parent / "_wartung_root").rename(root)
+    text = caplog.text
+    assert "MEDINSTAMM_FEHLT" in text and "Album=" in text, (
+        "503-Anlass ohne gefundenen Logeintrag (Admin waere blind)")
+    assert "Nutzer=" in text, "Log traegt kein Nutzerfeld"
+    # Ohne Cookie lautet der Nutzer 'anonym' (wahrheitsgetreu); mit
+    # Geraetecookie steht dort die E-Mail (Portal-Login-Testpfad).
 
 
 # ------------------------------------------ Seam 7: Path-Traversal-Schutz

@@ -111,6 +111,13 @@
 <section id="leerzustand" hidden>
   <h1 id="leerzustand-titel">Kein Bild im Streifen</h1>
   <p id="leerzustand-text">Es sind keine Alben für diesen Betrachter sichtbar.</p>
+  <!-- User-Entscheid 2026-12-07: Medienpfad weg -> freundlicher Hinweis,
+       der der Benutzer mit OK bestätigt; OK meldet ab und lädt neu. -->
+  <p id="leerzustand-medien-hinweis" class="still" hidden>
+    Der Medienordner ist gerade nicht erreichbar. Der Betrachter meldet dich ab;
+    melde dich erneut an, sobald die Medien wieder eingebunden sind.
+  </p>
+  <button type="button" id="leerzustand-ok" hidden>OK</button>
   <form id="dev-anmeldung" method="post" action="#" hidden>
     <p class="still">Entwicklungsanmeldung (Dev-Autologin):</p>
     <label>E-Mail <input type="email" id="dev-email" autocomplete="username" required></label>

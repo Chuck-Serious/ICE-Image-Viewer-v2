@@ -16,6 +16,7 @@ zusätzlich ist eine Defense-in-Depth-Prüfung gegen Path-Traversal
 implementiert.
 """
 
+import logging
 import os
 import sqlite3
 from typing import Iterator
@@ -23,6 +24,10 @@ from typing import Iterator
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlite3 import Connection
+
+from app.routes_auth import sitzung_aus_cookie
+
+logger = logging.getLogger("ice.resilienz")
 
 from app.catalog import (
     ensure_schema,
@@ -81,12 +86,39 @@ def _connection(settings: Settings = Depends(get_settings)) -> Iterator[Connecti
         conn.close()
 
 
+def _benutzer_name(request: Request, conn: Connection) -> str:
+    """E-Mail des Cookienutzers für Logzwecke; 'anonym' ohne Session."""
+    sitzung = sitzung_aus_cookie(request, conn)
+    return sitzung["email"] if sitzung else "anonym"
+
+
+def _medienstamm_oder_503(
+    settings: Settings, nutzer: str, album: str
+) -> None:
+    """User-Entscheid 2026-12-07: Vor jedem Medienzugriff (auch vor dem
+    Album-DropDown) prüfen, ob der Medienstamm existiert. Fehlt er,
+    loggt das WARNING-Format 'MEDINSTAMM_FEHLT Nutzer=… Album=…' (Admin
+    findet in journalctl Datum/Zeit direkt davor) und der Endpoint
+    antwortet 503 — der Client bringt den Benutzer freundlich mit
+    OK-Bestätigung 'ab'."""
+    if os.path.isdir(settings.media_path):
+        return
+    logger.warning(
+        "MEDINSTAMM_FEHLT Nutzer=%s Album=%r Medienpfad=%s",
+        nutzer, album, settings.media_path,
+    )
+    raise HTTPException(
+        status_code=503, detail="Medienstamm nicht erreichbar")
+
+
 @router.get("/albums")
 def alle_alben(
     request: Request,
     conn: Connection = Depends(_connection),
+    settings: Settings = Depends(get_settings),
 ) -> list[dict]:
     """Alle Alben mit Bildzahl (TB-5: private Bilder differenziert gezählt)."""
+    _medienstamm_oder_503(settings, _benutzer_name(request, conn), "-")
     betrachter_id, ist_admin = sichtkontext(request, conn)
     return list_albums(conn, betrachter_id=betrachter_id, ist_admin=ist_admin)
 
@@ -100,11 +132,13 @@ def album_bilder(
         default=PAGE_SIZE_DEFAULT, ge=1, description="Seitengroesse (max 200)"
     ),
     conn: Connection = Depends(_connection),
+    settings: Settings = Depends(get_settings),
 ) -> dict:
     """Gepagete Bilderliste eines Albums; Seite hinter dem Ende -> leere Liste.
 
     TB-5: private Bilder erscheinen nur für Admin und Markierer.
     """
+    _medienstamm_oder_503(settings, _benutzer_name(request, conn), name)
     if page_size > PAGE_SIZE_MAX:
         page_size = PAGE_SIZE_MAX  # still kapppen, Meta zeigt den effektiven Wert
     betrachter_id, ist_admin = sichtkontext(request, conn)
@@ -118,7 +152,7 @@ def album_bilder(
     )
 
 
-@router.get("/images/{path_rel:path}")
+@router.api_route("/images/{path_rel:path}", methods=["GET", "HEAD"])
 def bilddatei(
     path_rel: str,
     request: Request,
@@ -154,9 +188,17 @@ def bilddatei(
         # ausgemountet), wird NICHT massenweise geloescht, sondern 503
         # geliefert — der Client springt damit sofort in den Leerzustand.
         if os.path.isdir(settings.media_path):
+            logger.warning(
+                "DATEI_FEHLT_SOFTDELETE Nutzer=%s Album=%r Pfad=%r",
+                _benutzer_name(request, conn), eintrag["album"], path_rel,
+            )
             soft_delete_pfad(conn, path_rel)
             raise HTTPException(
                 status_code=404, detail="Datei fehlt auf dem Datentraeger")
+        logger.warning(
+            "MEDINSTAMM_FEHLT Nutzer=%s Album=%r Medienpfad=%s (via Serve)",
+            _benutzer_name(request, conn), eintrag["album"], settings.media_path,
+        )
         raise HTTPException(
             status_code=503, detail="Medienstamm nicht erreichbar")
 

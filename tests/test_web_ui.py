@@ -430,8 +430,10 @@ def test_fehlende_bilddatei_wird_beim_blaettern_uebersprungen():
     fehl = js.split("function beiBildFehler")[1].split("function beiBildLaden")[0]
     assert "SCHUTZ_GRENZE" in fehl and "zeigeLeerzustand" in fehl, (
         "Schutzventil gegen Massen-404 fehlt (Loop-Gefahr bei Volume-Wegfall)")
-    assert "503" in fehl and "medien_weg" in fehl, (
-        "503-Probe (ganzer Medienstamm weg) fuehrt nicht sofort in den Leerzustand")
+    assert "503" in fehl and "zeigeMedienWegDialog()" in fehl, (
+        "503-Probe (ganzer Medienstamm weg) fuehrt nicht in den OK-Dialog")
+    dialog = js.split("function zeigeMedienWegDialog")[1].split("ELEMENT[\"leerzustand-ok\"].addEventListener")[0]
+    assert "medien_weg" in dialog, "Dialog nutzt nicht den freundlichen Hinweistext"
     entf = js.split("function entferneFehlendesUndBaueNeu")[1].split("function beiBildFehler")[0]
     assert "splice" in entf and "darstelleStreifen" in entf, (
         "Fehlbild wird nicht aus dem Streifen entfernt/neu aufgebaut")
@@ -453,6 +455,25 @@ def test_privat_toggle_als_checkbox_in_metadaten():
         "Privat-Checkbox hoert nicht auf change (Toggle-Handler fehlt)")
     assert "wz.privat" in js, "Initialzustand kommt nicht aus dem Bulk-Zustand"
     assert "knopf-privat" not in js, "Tot-Referenz auf entfernten Knopf vorhanden"
+
+
+def test_medien_weg_dialog_mit_ok_bestätigung():
+    """User-Entscheid 2026-12-07 (2. Punkt): Fehlt der Medienstamm (Server
+    503 — auch schon beim Album-DropDown-Abruf), bekommt der Benutzer
+    einen freundlichen Hinweis mit OK-Button; OK meldet ab und lädt neu.
+    Kein stiller Loop, kein rohes Rohtext-Hängen."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(encoding="utf-8")
+    assert 'id="leerzustand-ok"' in tpl, "OK-Button fehlt im Leerzustand-Markup"
+    assert "zeigeMedienWegDialog" in js, "Dialogfunktion fehlt"
+    api_block = js.split("async function api(")[1].split("let medienWegGezeigt")[0]
+    assert "503" in api_block and "zeigeMedienWegDialog()" in api_block, (
+        "api()-Wrapper schaltet bei 503 nicht auf den OK-Dialog")
+    ok_handler = js.split('ELEMENT["leerzustand-ok"].addEventListener')[1][:300]
+    assert "/auth/logout" in ok_handler and "location.reload()" in ok_handler, (
+        "OK bestätigt nicht mit Abmeldung+Neuladen")
+    assert "if (medienWegGezeigt) return;" in js.split("function zeigeLeerzustand")[1][:200], (
+        "Nachfolgende Leerzustande können den Medien-Dialog überschreiben")
 
 
 def test_anmeldeseite_ruhig_und_badge_kopierbar():
