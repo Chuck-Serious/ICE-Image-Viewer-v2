@@ -362,3 +362,84 @@ def test_route_rendert_gewaehlte_option_selected(portal):
     choice_fragment = html[html.index('id="auswahl-sprache"'):]
     assert 'value="fr" selected' in choice_fragment
     assert 'value="de" selected' not in choice_fragment
+
+
+# ═══════════ PAIR 4: Commit-Naht — committiereEinstellungen + I18N.wechsle ═
+
+VIEWER_JS_PFAAD = pathlib.Path(__file__).resolve().parents[1] / \
+    "app" / "static" / "js" / "viewer.js"
+I18N_JS_PFAAD = pathlib.Path(__file__).resolve().parents[1] / \
+    "app" / "static" / "js" / "i18n.js"
+
+
+def _viewer_js():
+    return VIEWER_JS_PFAAD.read_text(encoding="utf-8")
+
+
+def _i18n_js():
+    return I18N_JS_PFAAD.read_text(encoding="utf-8")
+
+
+def test_commit_naht_liest_sprach_select_beim_zuklappen():
+    """Wie alle Einstellungen: Auswahl wird erst beim Zuklappen der Zone
+    wirksam (kein Mid-Edit-Flackern) — committiereEinstellungen liest das
+    Feld; das Element ist in der ELEMENT-Registry registriert."""
+    js = _viewer_js()
+    anfang = js.index("async function committiereEinstellungen")
+    Fenster = js[anfang:anfang + 2500]
+    assert '"auswahl-sprache"' in js[:js.index("function zeigeToast")], (
+        "#auswahl-sprache fehlt in der ELEMENT-Registry"
+    )
+    assert 'ELEMENT["auswahl-sprache"]' in Fenster, (
+        "Commit-Naht liest das Sprach-Feld nicht"
+    )
+
+
+def test_commit_naht_persistiert_per_put_auth_me_sprache():
+    """Sprachwechsel persistiert SOFORT bei der Commit-Naht über den
+    Setting-Endpoint (PUT /auth/me/sprache, JSON-Body {sprache})."""
+    js = _viewer_js()
+    anfang = js.index("async function committiereEinstellungen")
+    Fenster = js[anfang:anfang + 3500]
+    assert '"/auth/me/sprache"' in Fenster, (
+        "Sprach-Commit schlägt nicht auf PUT /auth/me/sprache zu"
+    )
+    assert 'methode: "PUT"' in Fenster or "methode: 'PUT'" in Fenster
+    assert "bodyJson: { sprache:" in Fenster or "{ sprache:" in Fenster
+
+
+def test_commit_naht_kein_reload_bei_geanderter_sprache_reihenfolge():
+    """Sofort-Wirkung ohne Bilder-Rohrlast: Vor dem location.reload() (der
+    die serverseitig gerenderten statischen Labels nachzieht) wird die
+    neue Sprachdatei per I18N.wechsle bezogen — Dokumentations-Abwägung
+    steht als Kommentar unmittelbar an der Naht."""
+    js = _viewer_js()
+    anfang = js.index("async function committiereEinstellungen")
+    naht = js[anfang:]
+    assert "I18N.wechsle" in naht, "Neue Sprachdatei wird nicht bezogen"
+    assert "location.reload()" in naht, (
+        "Statische serverseitige Labels ziehen nicht nach (reload fehlt)"
+    )
+    assert naht.index("I18N.wechsle") < naht.index("location.reload()")
+    assert "ABW" in naht.upper(), "Die Reload-Abwägung muss dokumentiert sein"
+
+
+def test_commit_naht_leeres_filter_album_bleibt_erstrebenswert_unveraendert():
+    """Regressionssicherung des bestehenden Vertrags: Filter/Album-Sortier-
+    Bearbeitung committet WIE BISHER — die Sprachnaht ist ADDITIV, sie darf
+    den frühen Return für 'nichts geändert (ohne Sprache)' nicht aufheben."""
+    js = _viewer_js()
+    anfang = js.index("async function committiereEinstellungen")
+    Fenster = js[anfang:anfang + 2500]
+    assert "if (!geaendert)" in Fenster, "Früh-Return-Vertrag beschädigt"
+
+
+def test_i18n_js_bietet_wechsle_an_ohne_zweiten_fetch():
+    """I18N.wechsle = Laufzeitsprachwechsel: neuer Dateipfad durch DENSELBEN
+    lade()-Pfad (weiterhin GENAU EIN fetch-Statement je Datei; in-memory
+    Cache je Sprache bleibt sinnvoll erhalten — deployübergreifende Frische
+    liefert der ?v=-Inhalts-Hash)."""
+    js = _i18n_js()
+    assert "function wechsle" in js, "I18N.wechsle fehlt"
+    assert js.count("fetch(") == 1, "langsames Zweit-fetch erschienen"
+    assert "wechsle," in js, "wechsle ist nicht am window.I18N-Export"
