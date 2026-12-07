@@ -229,16 +229,23 @@ def list_images_page(
     *,
     betrachter_id: int | None = None,
     ist_admin: bool = False,
+    nur_privat: bool = False,
 ) -> dict:
     """Eine Seite von Bildern eines Albums, sortiert nach path_rel.
 
     Seite hinter dem Ende liefert eine leere items-Liste (kein 404).
-    TB-5 (ADR-0006): Private Bilder sind fuer Nicht-Berechtigte
+    TB-5 (ADR-0006): Private Bilder sind fuer Nicht-Berechtigten
     (weder Admin noch aktueller Markierer) ausgeblendet; total zaehlt
     ebenfalls nur die sichtbaren Bilder (differenzierte Sicht).
+
+    #34 (TB-28): ``nur_privat`` verengt die Sichtmenge BACKEND-seitig
+    auf privat markierte Bilder (PRIVAT_MARKIERT_FRAGMENT) — die
+    Sichtbarkeits-Filterung bleibt VORGELAGERT unangetastet.
     """
     ensure_schema(conn)
     filter_sql, filter_params = _sichtbarkeits_filter(betrachter_id, ist_admin)
+    if nur_privat:
+        filter_sql += PRIVAT_MARKIERT_FRAGMENT
     gesamt = conn.execute(
         "SELECT COUNT(*) FROM images i"
         " WHERE i.album = ? AND i.deleted_at IS NULL" + filter_sql,
@@ -329,6 +336,22 @@ def list_deleted_images(
 #: ALBUM des Stammverzeichnisses (kein echtes Benutzer-Album).
 ROOT_PSEUDOALBUM = "#root"
 
+#: #34 (TB-28): Filterfragment 'Nur private' — korrelierter EXISTS über
+#: die Privat-Markierung. Bewusst OHNE marked_by-Einschränkung im
+#: Fragment: Die Sichtbarkeitsregeln der TB-5-Welt (ADR-0006, Admin +
+#: aktueller Markierer; _sichtbarkeits_filter) bleiben VORGELAGERT und
+#: unangetastet — der FILTER verengt nur die Sichtmenge. Da
+#: private_marks PRIMARY KEY(image_id) hat (höchstens EINE Zeile je
+#: Bild), ergibt die Schnittmenge strukturell: Admin → alle markierten
+#: Bilder, Markierer → ausschließlich die EIGENEN Marks (Fremd-Marks
+#: sind ihm ohnehin unsichtbar); niemals Bilder, die er nicht sähe.
+#: Hausregel TB-26a (EXPLAIN-Verifikation in tests/test_privat_filter.
+#: py): der EXISTS nimmt den bestehenden Primary-Key — KEIN neuer Index.
+PRIVAT_MARKIERT_FRAGMENT = (
+    " AND EXISTS (SELECT 1 FROM private_marks pf"
+    "     WHERE pf.image_id = i.id)"
+)
+
 #: Bausteine der Quersicht-Queries (TB-17): EIN gemeinsames WHERE-Fragment
 #: (aktiv, nicht '#root', Sichtbarkeit) + optionales image_views-JOIN —
 #: alle vier Statements (Count, Page, Kandidaten anon/JOIN) leiten sich
@@ -377,6 +400,7 @@ def list_all_images_page(
     *,
     betrachter_id: int | None = None,
     ist_admin: bool = False,
+    nur_privat: bool = False,
 ) -> dict:
     """Eine Seite Bilder QUER ueber alle Alben (TB-17, eigener Endpoint).
 
@@ -394,10 +418,16 @@ def list_all_images_page(
     (gleiche Sichtbarkeits-/Sortierregeln) samt Gesamtzahl und Kuerzungs-
     vermerk. Für anonyme Betrachtung ist jedes sichtbare Bild ungegesehen
     (kein Nutzerzustand existiert).
+
+    #34 (TB-28): ``nur_privat`` verengt die Sichtmenge BACKEND-seitig
+    auf privat markierte Bilder (PRIVAT_MARKIERT_FRAGMENT) — dieselbe
+    Semantik wie im Einzelalbum-Endpoint, Sichtbarkeit vorgelagert.
     """
     ensure_schema(conn)
     ensure_views_schema(conn)
     filter_sql, filter_params = _sichtbarkeits_filter(betrachter_id, ist_admin)
+    if nur_privat:
+        filter_sql += PRIVAT_MARKIERT_FRAGMENT
 
     gesamt = conn.execute(
         _quersicht_anfrage("COUNT(*)", filter_sql),

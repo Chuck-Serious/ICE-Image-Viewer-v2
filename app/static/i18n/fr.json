@@ -22,7 +22,8 @@
   },
   "privat": {
     "setzen_ok": "Image marquée comme privée.",
-    "loesen_ok": "Marque privée retirée."
+    "loesen_ok": "Marque privée retirée.",
+    "option": "Privées uniquement"
   },
   "favorit": {
     "an": "Ajouté aux favoris.",

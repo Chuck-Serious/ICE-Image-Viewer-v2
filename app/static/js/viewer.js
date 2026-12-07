@@ -49,6 +49,8 @@
     alle_alben: "album.alle_alben",
     // TB-26b (#31): Ansichtsoption 'Nur Geloeschte' + Restore-Aktion.
     filter_geloeschte: "geloeschte.option",
+    // TB-28 (#34): Ansichtsoption 'Nur private' (BACKEND-gefiltert).
+    filter_privat: "privat.option",
     geloeschte_knopf: "geloeschte.knopf",
     geloeschte_hinweis_datei_fehlt: "geloeschte.hinweis_datei_fehlt",
     geloeschte_tooltip: "geloeschte.tooltip",
@@ -78,7 +80,32 @@
      die ITEM-QUELLE die albumgebunde geloeschte=1-Liste (#30), geladen an
      der bestehenden ladeNaechsteSeite-Naht. */
   function istGeloeschteModus() {
-    return zustand.ansichtsFilter === "geloeschte";
+    return filterQuelle(zustand.ansichtsFilter) === "geloeschte";
+  }
+
+  /* ── TB-28 (#34): Ansichtsfilter 'Nur private' — BACKEND-gefiltert ──
+     Die ITEM-QUELLE verseht BEIDE Listen-Endpoints (Einzelalbum +
+     Quersicht /api/images/all) mit filter=privat; die Sichtbarkeits-
+     regeln der TB-5-Welt bleiben vorgelagert im Backend, das FE
+     filtert NICHTS nach. Kein zweiter Ladepfad: nur Quelle/URL-Zusatz. */
+
+  // Quellen-Klasse eines Filters: WELCHE API-Menge der Streifen schiebt.
+  // Wechselt die Klasse, muss neu geladen werden (Moduswechsel ≙
+  // Albumwechsel, TB-26b-Naht — um den 'privat'-Modus erweitert).
+  function filterQuelle(filter) {
+    if (filter === "geloeschte") return "geloeschte";
+    if (filter === "privat") return "privat";
+    return "aktiv";
+  }
+
+  function istPrivatModus() {
+    return filterQuelle(zustand.ansichtsFilter) === "privat";
+  }
+
+  // URL-Zusatz im Privat-Modus ('' sonst) — an EINER Stelle, damit
+  // Einzelalbum und Quersicht denselben Backend-Vertrag fahren.
+  function filterZusatz() {
+    return istPrivatModus() ? "&filter=privat" : "";
   }
 
   function geloeschteTooltipText(item) {
@@ -287,11 +314,13 @@
       return;
     }
     // TB-17: Quersicht 'Alle Alben' betreibt ihren EIGENEN paginierten
-    // Endpoint (kein '%'-Album); Server-Meta bleibt Server-Meta — das FE
-    // sammelt kein totes Feld (Remediation Finding C).
+    // Endpoint (kein '%'-Album); TB-28 (#34): im Privat-Modus versehen
+    // BEIDE Quellen den Aufruf mit &filter=privat (filterZusatz) —
+    // Server-Meta bleibt Server-Meta — das FE sammelt kein totes Feld
+    // (Remediation Finding C).
     const url = zustand.album === ALLE_ALBEN
-      ? `/api/images/all?page=${zustand.naechsteSeite}&page_size=${SEITENGROESSE}`
-      : `/api/albums/${encodeURIComponent(zustand.album)}/images?page=${zustand.naechsteSeite}&page_size=${SEITENGROESSE}`;
+      ? `/api/images/all?page=${zustand.naechsteSeite}&page_size=${SEITENGROESSE}${filterZusatz()}`
+      : `/api/albums/${encodeURIComponent(zustand.album)}/images?page=${zustand.naechsteSeite}&page_size=${SEITENGROESSE}${filterZusatz()}`;
     const seite = await api(url);
     zustand.gesamt = seite.total;
     zustand.items.push(...seite.items);
@@ -327,7 +356,10 @@
       // TB-26b (#31): Geloeschte-Modus — die Quelle ist bereits die
       // Geloeschte-Liste (#30); Seen/Favoriten-Filter sind aktiven
       // Einträgen vorbehalten (Geloeschte haben keinen Nutzerzustand).
-      if (istGeloeschteModus()) return true;
+      // TB-28 (#34): ebenso der Privat-Modus — die Menge kommt
+      // BACKEND-gefiltert (filter=privat) an, kein clientseitiges
+      // Nachfiltern des Backend-Vertrags.
+      if (istGeloeschteModus() || istPrivatModus()) return true;
       const wz = zustand.zustandProPfad.get(item.path_rel) || {};
       if (zustand.ansichtsFilter === "ungesehen") return !wz.seen;
       if (zustand.ansichtsFilter === "gesehen") return !!wz.seen;
@@ -792,7 +824,10 @@
 
   async function committiereEinstellungen() {
     // Speichern-beim-Zurückkehren: Entwürfe wirksam machen (ADR-0005).
-    const vorherrschteGeloescchtModus = istGeloeschteModus();
+    // TB-26b (#31) / TB-28 (#34): Wechsel der QUELLEN-KLASSE (geloeschte /
+    // privat-backend / aktive Liste) tauscht die ITEM-QUELLE — genau dann
+    // (wie bei einem Albumwechsel) muss über die wähleAlbum-Naht neu
+    // geladen werden, auch bei gleichem Album.
     const filter = ELEMENT["auswahl-filter"].value;
     const sortierung = ELEMENT["auswahl-sortierung"].value;
     const album = ELEMENT["auswahl-album"].value;
@@ -815,10 +850,12 @@
         ELEMENT["auswahl-sprache"].value = langAlt;
       }
     }
-    // TB-26b (#31): Wechsel in den/aus dem Geloeschte-Modus tauscht die
-    // ITEM-QUELLE — genau dann (wie bei einem Albumwechsel) muss über die
-    // wähleAlbum-Naht neu geladen werden, auch bei gleichem Album.
-    const moduswechsel = (filter === "geloeschte") !== vorherrschteGeloescchtModus;
+    // TB-26b (#31) / TB-28 (#34): Wechsel der QUELLEN-KLASSE (geloeschte /
+    // privat-backend / aktive Liste) tauscht die ITEM-QUELLE — genau dann
+    // (wie bei einem Albumwechsel) muss über die wähleAlbum-Naht neu
+    // geladen werden, auch bei gleichem Album.
+    const moduswechsel =
+      filterQuelle(filter) !== filterQuelle(zustand.ansichtsFilter);
     const geaendert =
       filter !== zustand.ansichtsFilter ||
       sortierung !== zustand.sortierung ||
@@ -1235,6 +1272,18 @@
     if (option) option.textContent = TEXTE.filter_geloeschte;
   }
 
+  /* ── TB-28 (#34): Ansichtsoption 'Nur private' ──────────────────────────
+     Serverseitig nur für Admin ODER Flag mark_private gerendert
+     (routes_web.filter_privat_verfuegbar, TB-26b-Muster); das LEERE
+     Template-Label wird hier nach dem i18n-Bootstrap beschriftet
+     (TB-23a-Mechanik — kein hardcoded-DE-Literal im Template). */
+
+  function beschriftePrivatOption() {
+    const option =
+      ELEMENT["auswahl-filter"]?.querySelector('option[value="privat"]');
+    if (option) option.textContent = TEXTE.filter_privat;
+  }
+
   /* ── Boot ─────────────────────────────────────────────────────────────── */
 
   starteTheme();
@@ -1256,6 +1305,7 @@
     try {
       rechte_anwenden();
       beschrifteGeloeschteOption();
+      beschriftePrivatOption();
       if (!(await ladeAlben())) return;
       const gewuenschteAlbum = new URLSearchParams(location.search).get("album");
       // User-Befund 'hakelige Anmeldung': Auswahl aus alter Sitzung konnte
