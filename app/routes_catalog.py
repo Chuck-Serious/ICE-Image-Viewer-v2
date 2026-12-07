@@ -30,6 +30,7 @@ from app.catalog import (
     ingest,
     list_albums,
     list_images_page,
+    soft_delete_pfad,
 )
 from app.config import Settings, load_config
 from app.current_user import sichtkontext
@@ -145,7 +146,15 @@ def bilddatei(
 
     datei = os.path.join(settings.media_path, *path_rel.split("/"))
     if not os.path.isfile(datei):
-        raise HTTPException(status_code=404, detail="Datei fehlt auf dem Datentraeger")
+        # User-Entscheid 2026-12-07: Hit einer fehlenden Datei beim Blättern
+        # markiert den Eintrag SOFORT weich geloescht (self-healing statt
+        # Holen der Leiche bei jedem Klick), solange der Medienstamm selbst
+        # da ist — ist ER verschwunden (LUKS ausgemountet), wird nicht
+        # massenweise geloescht, sondern ehrlich 404 geliefert.
+        if os.path.isdir(settings.media_path):
+            soft_delete_pfad(conn, path_rel)
+        raise HTTPException(
+            status_code=404, detail="Datei fehlt auf dem Datentraeger")
 
     extension = os.path.splitext(path_rel)[1].lower()
     media_type = _MIME_BY_EXTENSION.get(extension, "application/octet-stream")

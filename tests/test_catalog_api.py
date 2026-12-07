@@ -198,6 +198,41 @@ def test_images_endpunkt_404_wenn_datei_physysich_fehlt(api_env):
     assert client.get("/api/images/Urlaub/u01.jpg").status_code == 404
 
 
+def test_images_hit_auf_fehlende_datei_loescht_weich_und_steigt_um(api_env):
+    """User-Entscheid 2026-12-07: Ein Hit auf 'Datei fehlt' beim Blättern
+    markiert den Eintrag SOFORT weich geloescht — ohne Rescan. Danach ist
+    das Bild aus Alben-/Seitenlisten verschwunden (fast unsichtbar für
+    den Nutzer), und ein erneuter Serve-Hit bleibt sauber 404. FS-Root
+    selbst weg (LUKS ausgemountet) -> KEINE Massen-Softdelete, nur 404."""
+    client, root = api_env
+    _initialisiere(client)
+    vor = client.get("/api/albums/Urlaub/images").json()["total"]
+
+    # Fall 1: einzelne Datei weg -> Hit markiert weich, total sinkt sofort
+    (root / "Urlaub" / "u01.jpg").unlink()
+    assert client.get("/api/images/Urlaub/u01.jpg").status_code == 404
+    nach = client.get("/api/albums/Urlaub/images").json()["total"]
+    assert nach == vor - 1, "Hit auf fehlende Datei hat den Index nicht befreit"
+    # Idempotenz: nochmaliges Hit bleibt 404, letzte Meldung gleich
+    assert client.get("/api/images/Urlaub/u01.jpg").status_code == 404
+
+    # Fall 2: ganzer Medienstamm weg (Volume fehlt) -> 404 ohne Mutation
+    (root / "Urlaub" / "u00.jpg").rename(root.parent / "_wartung_u00.jpg")
+    root.rename(root.parent / "_wartung_root")
+    try:
+        assert client.get("/api/images/Urlaub/u00.jpg").status_code == 404
+    finally:
+        # Medienstamm zurueck, BEVOR die Datei zurueckwandert
+        if (root.parent / "_wartung_root").is_dir():
+            (root.parent / "_wartung_root").rename(root)
+        if (root.parent / "_wartung_u00.jpg").is_file():
+            (root.parent / "_wartung_u00.jpg").rename(root / "Urlaub" / "u00.jpg")
+    total = client.get("/api/albums/Urlaub/images").json()["total"]
+    assert total == nach, (
+        "Ohne Medienstamm durfte der Hit NICHT weich loeschen "
+        "(Massen-Loeschung bei ausgemountetem LUKS wäre verheerend)")
+
+
 # ------------------------------------------ Seam 7: Path-Traversal-Schutz
 
 

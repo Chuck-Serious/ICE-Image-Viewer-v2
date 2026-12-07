@@ -417,6 +417,25 @@ def test_paneele_schliessen_sich_gegenseitig():
             "Leerzustand-Overlay stehen (Review-Offenpunkt, User-Entscheid)")
 
 
+def test_fehlende_bilddatei_wird_beim_blaettern_uebersprungen():
+    """User-Entscheid 2026-12-07: Hit 'Datei fehlt' beim Blättern → das
+    Bild wird im Client sofort aus dem Streifen entfernt und der Streifen
+    neu aufgebaut (nächstes Bild erscheint nahtlos). Sicherheitsventil:
+    Massen-404 (LUKS ausgemountet) endet nach SCHUTZ_GRENZE Fehlern im
+    ehrlichen Leerzustand statt im stillen Loop. Serverseitig markiert
+    der Serve-Hit bereits weich (siehe test_catalog_api)."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    assert '"error", beiBildFehler' in js, "Fehler-Listener fehlt (Resilienz)"
+    assert '"load", beiBildLaden' in js, "Erfolgs-Reset fehlt (Serienzaehler)"
+    assert 'dataset.pfad' in js, "Bild-Elemente tragen ihren Pfad nicht (Fehlerpfad)"
+    fehl = js.split("function beiBildFehler")[1].split("function beiBildLaden")[0]
+    assert "SCHUTZ_GRENZE" in fehl and "zeigeLeerzustand" in fehl, (
+        "Schutzventil gegen Massen-404 fehlt (Loop-Gefahr bei Volume-Wegfall)")
+    entf = js.split("function entferneFehlendesUndBaueNeu")[1].split("function beiBildFehler")[0]
+    assert "splice" in entf and "darstelleStreifen" in entf, (
+        "Fehlbild wird nicht aus dem Streifen entfernt/neu aufgebaut")
+
+
 def test_anmeldeseite_ruhig_und_badge_kopierbar():
     """User-Reports 2026-12-06 (Build 285314b24c ist ein Schritt zurück):
     1) Anmeldeseite: KEIN Rand-Hotspot öffnet Zonen (oeffneZone-Guard).

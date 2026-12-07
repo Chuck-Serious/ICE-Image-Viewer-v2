@@ -116,6 +116,20 @@ def ingest(
     return {"added": added, "updated": updated, "deleted_soft": deleted_soft}
 
 
+def soft_delete_pfad(conn: sqlite3.Connection, path_rel: str) -> bool:
+    """Markiert den Eintrag eines Pfades weich geloescht (User-Entscheid
+    2026-12-07: Self-Healing beim Bildhit 'Datei fehlt'). Idempotent:
+    fehlt der Eintrag oder ist schon geloescht, passiert nichts.
+    Return True, wenn eine Zeile FRISCH geloescht wurde."""
+    zeit = datetime.now(timezone.utc).isoformat()
+    cursor = conn.execute(
+        "UPDATE images SET deleted_at = ? WHERE path_rel = ? AND deleted_at IS NULL",
+        (zeit, path_rel),
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
 def list_albums(
     conn: sqlite3.Connection,
     *,

@@ -274,6 +274,7 @@
       // Breite und stauchte/schnitt das Bild links ab; der Name lebt
       // ausschließlich in der Metadatenzone (md-pfad).
       const quelle = bildUrl(aktuell.path_rel, aktuell.cache_buster);
+      ELEMENT["bild-img"].dataset.pfad = aktuell.path_rel; // fuer den Fehlerpfad (Resilienz)
       setzeBild(ELEMENT["bild-img"], quelle, mitAnimation, richtung);
       ELEMENT["bild-img"].hidden = false;
     } else {
@@ -289,7 +290,42 @@
     bildElement.hidden = false;
     const quelle = bildUrl(item.path_rel, item.cache_buster);
     if (bildElement.getAttribute("src") !== quelle) bildElement.src = quelle; // Preload-Nachbar
+    bildElement.dataset.pfad = item.path_rel;
   }
+
+  /* ── Resilienz: 'Datei fehlt' beim Blättern (User-Entscheid 2026-12-07) ──
+     Serviert /api/images einen Hit 'Datei fehlt', hat der SERVER den
+     Eintrag bereits weich geloescht. Hier: Das Bild aus dem Streifen
+     entfernen und neu aufbauen, sodass das nächste Bild erscheint, ohne
+     dass der Nutzer gross etwas merkt. Schutz gegen Massen-404 (z.B.
+     LUKS-Speicher ausgemountet): Nach SCHUTZ_GRENZE fehlgeschlagenen
+     Ladevorgängen in Folge ehrlicher Leerzustand statt Silently-Loopen. */
+  const SCHUTZ_GRENZE = 20;
+  let fehlBilderInFolge = 0;
+
+  function entferneFehlendesUndBaueNeu(pfadRel) {
+    const index = zustand.items.findIndex((item) => item.path_rel === pfadRel);
+    if (index === -1) return;
+    zustand.items.splice(index, 1);
+    if (zustand.index >= index && zustand.index > 0) zustand.index -= 1;
+    void darstelleStreifen(false);
+  }
+
+  function beiBildFehler(ereignis) {
+    const pfad = ereignis.target?.dataset?.pfad;
+    if (!pfad) return;
+    fehlBilderInFolge += 1;
+    if (fehlBilderInFolge > SCHUTZ_GRENZE) {
+      ELEMENT["bild-img"].hidden = true;
+      ELEMENT["bild-links"].hidden = true;
+      ELEMENT["bild-rechts"].hidden = true;
+      zeigeLeerzustand(TEXTE.leer_ansicht_leer);
+      return;
+    }
+    entferneFehlendesUndBaueNeu(pfad);
+  }
+
+  function beiBildLaden() { fehlBilderInFolge = 0; }
 
   function setzeBild(img, quelle, mitAnimation, richtung) {
     if (img.getAttribute("src") !== quelle) {
@@ -581,6 +617,14 @@
   // Nachbarn sind auch anklickbar (Maus-first-Anwender):
   ELEMENT["bild-links"].addEventListener("click", () => blaettere(-1));
   ELEMENT["bild-rechts"].addEventListener("click", () => blaettere(1));
+
+  // Resilienz (User-Entscheid 2026-12-07): Server markiert bei 'Datei
+  // fehlt' weich; hier werfen wir das Bild aus dem Streifen und steigen
+  // zum nächsten um. Ladungserfolg resettet den Serienzähler.
+  for (const id of ["bild-img", "bild-links", "bild-rechts"]) {
+    ELEMENT[id].addEventListener("error", beiBildFehler);
+    ELEMENT[id].addEventListener("load", beiBildLaden);
+  }
 
   document.addEventListener("keydown", (ereignis) => {
     if (ereignis.key === "ArrowRight") blaettere(1);
