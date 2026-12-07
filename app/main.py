@@ -22,6 +22,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """
     cfg = settings if settings is not None else load_config()
 
+    # Medien-Watcher (Ticket #13, ADR-0010): Instanz entsteht bei der
+    # App-Erzeugung (Status fuer /healthz jederzeit ablesbar), der
+    # Start/Stop passiert im Lifespan-Hook. start() crasht niemals
+    # (Graceful Degrade, siehe app/medien_watcher.py).
+    from app.medien_watcher import MedienWatcher
+
+    medien_watcher = MedienWatcher(cfg.media_path, cfg.db_path)
+
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         """Beim Start das Portalschema idempotent anlegen (TB-2, ADR-0006)."""
@@ -30,7 +38,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             init_database(conn)
         finally:
             conn.close()
-        yield
+        # Live-Erkennung neuer/geaenderter Medien (Ticket #13, ADR-0010);
+        # Misserfolgsfaelle degradieren mit Warnlog, kein App-Start-Crash.
+        medien_watcher.start()
+        try:
+            yield
+        finally:
+            medien_watcher.stop()  # sauberer Shutdown, kein Thread-Leak
 
     app = FastAPI(
         title="ICE Image Viewer v2",
@@ -40,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     # Settings für DI in Routen-Modulen verfügbar machen (TB-4):
     app.state.settings = cfg
+    app.state.medien_watcher = medien_watcher
 
     @app.get("/healthz", tags=["Betrieb"])
     def healthz() -> dict:
@@ -48,6 +63,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "status": "ok",
             "service": "ice-image-viewer",
             "media_path": cfg.media_path,
+            # Ticket #13 (AC): Watcher-Status sichtbar machen (ADR-0010).
+            "medien_watcher": medien_watcher.status,
         }
 
     # Bildindex-Routen (TB-4, additive Einbindung):
