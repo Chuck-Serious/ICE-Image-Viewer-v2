@@ -37,7 +37,7 @@ Muster (Ankerfenster großzügig), Integrationstests über TestClient
 (Hausmuster test_portal_auth.py — echte temp-SQLite, kein Mocking).
 """
 
-import json
+import pathlib
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -296,3 +296,69 @@ def test_redeem_fillt_nur_null_rueckstaende(portal):
     assert users_sprache(portal.db_pfad, "berta@example.org") == "fr", (
         "INIT darf keine bestehende Wahl überschreiben"
     )
+
+
+# ══════════ PAIR 3: Einstellungszone — Select mit vier endonymen Labels ════
+
+VIEWER_HTML_PFAAD = pathlib.Path(__file__).resolve().parents[1] / \
+    "app" / "templates" / "viewer.html"
+
+
+def _zone_einstellungen_html():
+    html = VIEWER_HTML_PFAAD.read_text(encoding="utf-8")
+    anfang = html.index('id="zone-einstellungen"')
+    ende = html.index("Filmstreifen", anfang)
+    return html[anfang:ende]
+
+
+def test_einstellungszone_hat_sprach_select_mit_vier_endonymen_labels():
+    """Vier Optionen, Werte de/fr/en/de-ch, Labels ENDONYM und bewusst
+    hardcodet (KEINE neuen i18n-Keys — der JSON-Schema-Test bleibt unberührt)."""
+    zone = _zone_einstellungen_html()
+    assert 'id="auswahl-sprache"' in zone, (
+        "Einstellungszone führt kein Sprach-Select #auswahl-sprache"
+    )
+    for wert, endonym in [
+        ("de", ">Deutsch<"),
+        ("fr", ">Français<"),
+        ("en", ">English<"),
+        ("de-ch", ">Schwyzerdütsch<"),
+    ]:
+        mustersuche = f'value="{wert}"'
+        assert mustersuche in zone, f"Wert {wert} fehlt im Sprach-Select"
+        assert endonym in zone, f"Endonymes Label {endonym} fehlt"
+    assert 'aria-label="Sprache"' in zone or "Sprache" in zone
+
+
+def test_sprach_select_disjunkt_vom_filter_dropdown():
+    """Merge-Kollisionssicherheit: #auswahl-filter (TB-28-Lane) bleibt
+    unangetastet — zwei GETRENNT Felder, keine Verschränkung, das neue
+    Feld sitzt NICHT im Filter-label."""
+    zone = _zone_einstellungen_html()
+    filter_feld_anfang = zone.index('id="auswahl-filter"')
+    filter_feld_ende = zone.index("</label>", filter_feld_anfang)
+    filter_feld = zone[filter_feld_anfang:filter_feld_ende]
+    assert "auswahl-sprache" not in filter_feld
+    sprache_position = zone.index('id="auswahl-sprache"')
+    assert sprache_position > zone.index("</label>", filter_feld_ende)
+
+
+def test_sprach_select_initialwaerter_kommt_vom_resolver():
+    """Initiale Auswahl wird SERVERSEITIG aus der resolvieren Sprache
+    ({{ sprache }}-Kontextvariable) als selected gerendert — kein JS-
+    Nachziehen der Startstellung nötig."""
+    zone = _zone_einstellungen_html()
+    assert "{% if sprache == 'fr' %}selected{% endif %}" in zone
+    assert "{% if sprache == 'de' %}selected{% endif %}" in zone
+
+
+def test_route_rendert_gewaehlte_option_selected(portal):
+    """Integration: persistierte users.sprache='fr' → Server rendert die
+    fr-Option mit selected-Markierung im Zonen-HTML."""
+    seed_benutzer_mit_code(portal.db_pfad, "code-sel1")
+    melde_an(portal.client, portal.db_pfad, "code-sel1")
+    portal.client.put("/auth/me/sprache", json={"sprache": "fr"})
+    html = portal.client.get("/", headers={"Accept-Language": "de"}).text
+    choice_fragment = html[html.index('id="auswahl-sprache"'):]
+    assert 'value="fr" selected' in choice_fragment
+    assert 'value="de" selected' not in choice_fragment
