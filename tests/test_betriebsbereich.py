@@ -300,10 +300,14 @@ def test_kern_kein_cache_bei_fehlendem_stamm(monkeypatch, tmp_path):
 MARKER_BETRIEB = (
     'id="betrieb-watcher-status"',
     'id="betrieb-rescan-button"',
+    'id="betrieb-rescan-laeuft"',
+    'id="betrieb-rescan-fehler"',
     'id="betrieb-rescan-statistik"',
     'id="betrieb-stat-added"',
     'id="betrieb-stat-updated"',
     'id="betrieb-stat-deleted-soft"',
+    'id="betrieb-stat-herkunft"',
+    'id="betrieb-stat-zeitpunkt"',
 )
 
 
@@ -323,4 +327,17 @@ def test_panel_rendert_betriebsbereich_marker(client_factory):
         assert "disabled" not in nav.split(">")[0]
         # Render-on-load: Script fragt den Status-Endpoint beim Laden:
         assert '/api/admin/betrieb/status' in html
-        assert '"/api/admin/rescan"' in html  # Button feuertexistierenden Endpoint
+        assert '"/api/admin/rescan"' in html  # Button feuert existierenden Endpoint
+        # Alle vier Watcher-Zustände des Objektmodells sind im FE gemappt
+        # (aktiv/medienstamm-fehlt/degradiert-watchdog-fehlt/gestoppt):
+        for zustand in ("aktiv", "medienstamm-fehlt",
+                        "degradiert-watchdog-fehlt", "gestoppt"):
+            assert zustand in html, f"Watcher-Zustand unmapped: {zustand}"
+        # Platzhalter-Policy TB-23: FE-Texte vormerken als i18n-Keys mit
+        # Namensraum admin.betrieb.* (Key + Params, Umsetzung TB-23a/d):
+        assert "TODO(i18n): admin.betrieb." in html
+        # Statistik-Startzustand: verborgen, bis Daten vorliegen
+        # (render-on-load vom Status-Endpoint, kein Phantom-0er-Block):
+        statistik_block = html[html.index('id="betrieb-rescan-statistik"') - 60:]
+        statistik_block = statistik_block[:statistik_block.index("</dl>")]
+        assert "hidden" in statistik_block.split(">")[0]
