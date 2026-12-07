@@ -19,6 +19,7 @@ implementiert.
 import logging
 import os
 import sqlite3
+from enum import Enum
 from typing import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -49,6 +50,18 @@ router = APIRouter(prefix="/api", tags=["Bildindex"])
 #: page_size-Deckel laut Ticket (max 200), Default 50.
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 200
+
+
+class AnsichtsFilter(str, Enum):
+    """Validierte Enum der BACKEND-gefilterten Ansichtsfilter (#34, TB-28).
+
+    'privat' = nur privat markierte Bilder (Einzelalbum + Quersicht).
+    Unbekannte Werte lehnt FastAPI an der Query-Validation SAUBER mit
+    422 ab — kein stiller Ignore (TB-28-Anforderung (d)); neue Modi
+    kommen als weitere Mitglieder hierher, nicht als freie Strings.
+    """
+
+    privat = "privat"
 
 
 def clamp_page_size(wert: int) -> int:
@@ -149,6 +162,11 @@ def album_bilder(
         description="Admin-only: statt der aktiven Liste nur die weich "
         "geloeschten Eintraege des Albums (#30, TB-26a)",
     ),
+    filter: AnsichtsFilter | None = Query(
+        default=None,
+        description="Backend-gefilterter Ansichtsmodus (#34, TB-28): "
+        "'privat' = nur privat markierte Bilder; Unbekanntes -> 422.",
+    ),
     conn: Connection = Depends(_connection),
     settings: Settings = Depends(get_settings),
 ) -> dict:
@@ -170,6 +188,17 @@ def album_bilder(
     Quersicht (/api/images/all) ist in #30 nicht gefordert — die
     _quersicht_anfrage-Form gäbe ein analoges geloeschte-Verhalten
     spaeter frei (fuer #31 notiert).
+
+    filter=privat (#34, TB-28): BACKEND-gefilterte Verengung der
+    Sichtmenge auf privat markierte Bilder (catalog.PRIVAT_MARKIERT_
+    FRAGMENT). Bewusst KEIN Rollen-Guard hier: die Sichtbarkeits-
+    regeln der TB-5-Welt (ADR-0006) bleiben VORGELAGERT und unangetastet
+    — ein rollfremder Aufrufer erhält maximal die LEERE Schnittmenge
+    seiner (nicht vorhandenen) eigenen Marks, nie ein fremdes Bild;
+    das FEATURE (Dropdown-Option) wird serverseitig gegated
+    (routes_web, {%- if filter_privat_verfuegbar %}-Muster wie TB-26b).
+    GATED an derselben Enum wie die Quersicht: unbekannter Wert → 422
+    (Query-Validation), nicht stiller Ignore.
     """
     _medienstamm_oder_503(settings, _benutzer_name(request, conn), name)
     page_size = clamp_page_size(page_size)
@@ -210,6 +239,7 @@ def album_bilder(
         page_size,
         betrachter_id=betrachter_id,
         ist_admin=ist_admin,
+        nur_privat=filter is not None and filter == AnsichtsFilter.privat,
     )
 
 
@@ -220,12 +250,22 @@ def alle_bilder_quersicht(
     page_size: int = Query(
         default=PAGE_SIZE_DEFAULT, ge=1, description="Seitengroesse (max 200)"
     ),
+    filter: AnsichtsFilter | None = Query(
+        default=None,
+        description="Backend-gefilterter Ansichtsmodus (#34, TB-28): "
+        "'privat' = nur privat markierte Bilder; Unbekanntes -> 422.",
+    ),
     conn: Connection = Depends(_connection),
     settings: Settings = Depends(get_settings),
 ) -> dict:
     """Quersicht 'Alle Alben' (TB-17): gepagete Bilderliste QUER ueber alle
     Alben, sortiert nach (album, path_rel); '#root' ausgenommen; Privat-
     bilder fuer Nicht-Berechtigte vollstaendig ausgeblendet (ADR-0006).
+
+    filter=privat (#34, TB-28): dieselbe BACKEND-gefilterte Verengung wie
+    im Einzelalbum-Endpoint (catalog.PRIVAT_MARKIERT_FRAGMENT) — Marken-
+    rollen-Semantik und Abwaegung dort dokumentiert; Visibility bleibt
+    vorgelagert, unbekannte Werte → 422.
     Bewusst EIGENER Endpoint statt '%'-Album-Konvention – eigene Semantik,
     sauber paginiert auch bei 20k+ Bildern. Meta dokumentiert den
     1000er-Deckel fuer ungegesehenen Kandidaten (siehe catalog.list_all_images_page).
@@ -241,6 +281,7 @@ def alle_bilder_quersicht(
         page_size,
         betrachter_id=betrachter_id,
         ist_admin=ist_admin,
+        nur_privat=filter is not None and filter == AnsichtsFilter.privat,
     )
 
 

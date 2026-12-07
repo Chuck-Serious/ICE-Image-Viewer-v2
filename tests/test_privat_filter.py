@@ -259,6 +259,39 @@ def _privat_fragment():
     return PRIVAT_MARKIERT_FRAGMENT
 
 
+def _beweise_pk_nutzung(details: list[str]) -> None:
+    """EXPLAIN-Semantik: SQLite nennt korrelierte Unterabfragen nach ihrem
+    ALIAS (pm/pf), nicht nach dem Tabellennamen — der Aliase-Mapping wird
+    hier OFFENSICHTLICH gemacht (beide Fragmente in app/catalog.py befragen
+    ausschließlich private_marks unter den Aliases pm/pf). Beweiskette:
+    (1) JEDE korrelierte Skalar-Unterabfrage im Plan hat eine Zeile, die
+    per INTEGER PRIMARY KEY (rowid=?) sucht; (2) private_marks.image_id
+    IST der Rowid-Alias (INTEGER PRIMARY KEY) — dasselbe Pragma-Versprechen
+    wie der bestehende Index, Hausregel TB-26a (kein neuer Index)."""
+    subs = [i for i, d in enumerate(details) if "CORRELATED SCALAR SUBQUERY" in d]
+    assert subs, f"EXPLAIN zeigt keine EXISTS-Unterabfragen: {details}"
+    suchende = [
+        d for d in details
+        if d.startswith("SEARCH") and "USING INTEGER PRIMARY KEY (rowid=?)" in d
+    ]
+    assert len(suchende) >= len(subs), (
+        f"Nicht jede EXISTS-Unterabfrage nimmt den Rowid-PK: {details}")
+
+
+def _image_id_ist_rowid_alias(conn) -> None:
+    sqlite_sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='private_marks'"
+    ).fetchone()[0]
+    normalisiert = " ".join(sqlite_sql.split())
+    assert "image_id INTEGER PRIMARY KEY" in normalisiert, sqlite_sql
+    spalten = {
+        name: pk for _, name, _, _, _, pk in conn.execute(
+            "PRAGMA table_info(private_marks)").fetchall()
+    }
+    assert spalten["image_id"] == 1, (
+        "private_marks.image_id ist kein Rowid-Alias — Plan-Schluss kippt")
+
+
 def test_explain_einzelalbum_form_nimmt_primary_key(privat_welt):
     """Hausregel TB-26a bewiesen, nicht behauptet: der korrelierte EXISTS
     greift über den BESTEHENDEN Primary-Key private_marks.image_id —
@@ -271,16 +304,13 @@ def test_explain_einzelalbum_form_nimmt_primary_key(privat_welt):
         details = _plan_fuer(
             conn,
             " AND i.album = ?" + vis_sql + _privat_fragment(),
-            ("Urlaub", *vis_params),
-            " ORDER BY i.path_rel LIMIT ? OFFSET ?" ,
+            ("Urlaub", *vis_params, 50, 0),
+            " ORDER BY i.path_rel LIMIT ? OFFSET ?",
         )
+        _image_id_ist_rowid_alias(conn)
     finally:
         conn.close()
-    sub = [d for d in details if "private_marks" in d]
-    assert sub, f"EXPLAIN zeigt private_marks nicht: {details}"
-    assert any(
-        "PRIMARY KEY" in d or "COVERING INDEX" in d for d in sub
-    ), f"EXISTS nutzt nicht den image_id-PK: {sub}"
+    _beweise_pk_nutzung(details)
 
 
 def test_explain_quersicht_form_nimmt_primary_key(privat_welt):
@@ -292,16 +322,13 @@ def test_explain_quersicht_form_nimmt_primary_key(privat_welt):
         details = _plan_fuer(
             conn,
             " AND i.album != ?" + vis_sql + _privat_fragment(),
-            ("#root", *vis_params),
+            ("#root", *vis_params, 50, 0),
             " ORDER BY i.album, i.path_rel LIMIT ? OFFSET ?",
         )
+        _image_id_ist_rowid_alias(conn)
     finally:
         conn.close()
-    sub = [d for d in details if "private_marks" in d]
-    assert sub, f"EXPLAIN zeigt private_marks nicht: {details}"
-    assert any(
-        "PRIMARY KEY" in d or "COVERING INDEX" in d for d in sub
-    ), f"EXISTS nutzt nicht den image_id-PK: {sub}"
+    _beweise_pk_nutzung(details)
 
 
 def test_kein_zusaetzlicher_index_auf_private_marks(privat_welt):
