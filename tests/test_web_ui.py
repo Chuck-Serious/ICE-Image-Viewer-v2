@@ -588,12 +588,17 @@ def test_quersicht_laedt_eigenen_endpoint_nicht_album_trick():
         "Quersicht-Seite nutzt nicht den bestehenden SEITENGROESSE-Chunk")
     assert "\"%\"" not in loader, (
         "Quersicht baut auf einen '%'-Album-Trick statt eigenem Endpoint")
-    assert "seite.meta" in loader and "ungesehen" in loader, (
-        "Deckel-Meta aus der Quersicht-Antwort wird nicht übernommen")
+    # Remediierung Finding C (Dead State): Server-Meta bleibt Server-Meta —
+    # das FE sammelt kein totes Feld mehr (ungesehenQuersicht wurde
+    # geschrieben, aber NIE gelesen).
+    assert "ungesehenQuersicht" not in js, (
+        "Toter Zustand 'ungesehenQuersicht' lebt noch im viewer.js")
     # Committsemantik bleibt beim Zuklappen der Einstellungszone (Naht):
+    # der Commit delegiert an die Seam-Funktion wähleAlbum(), die den
+    # ALLE_ALBEN-Vergleich (Endpoint-Zweig UND body.quersicht-Toggle) trägt.
     commit = js.split("async function committiereEinstellungen")[1][:ALLE_ALBEN_TESTFENSTER]
-    assert "ALLE_ALBEN" in commit, (
-        "Album-/Quersichtwahl committet beim Zuklappen nicht über ALLE_ALBEN")
+    assert "await wähleAlbum(album)" in commit, (
+        "Album-/Quersichtwahl committet beim Zuklappen nicht über die Seam wähleAlbum()")
 
 
 def test_quersicht_nachbar_captions_album_prefix_ab_zweitem_album():
@@ -635,25 +640,109 @@ def test_quersicht_nachbar_captions_album_prefix_ab_zweitem_album():
     assert aktuelle_zelle and "<figcaption" not in aktuelle_zelle.group(1), (
         "Mittenzelle trägt doch eine Beschriftung (User-Entscheid verletzt)")
 
-    # 4) Nur position:absolute-Captions: die Regel bleibt absolut UND hält
-    #    den Präfix hübsch in der schmalen Nachbarzelle (kein Umbruch/Überhang):
+    # 4) Nur position:absolute-Captions: die gemeinsame (UNGEscopete) Regel
+    #    bleibt absolut — und trägt KEINE Präfix-Verhütung mehr (left/
+    #    max-width/Ellipsis), denn die ist SCOPED auf body.quersicht
+    #    (Finding B): Einzelalbum rendert rendering-byte-identisch zu 888c60c.
     caption = _re.search(
-        r"\.zelle\.nachbar\.links\s+figcaption\s*,\s*\.zelle\.nachbar\.rechts"
+        r"(?m)^\.zelle\.nachbar\.links\s+figcaption\s*,\s*\.zelle\.nachbar\.rechts"
         r"\s+figcaption\s*\{([^}]*)\}", css)
     assert caption, "Gemeinsame Caption-Regel der Nachbarzellen fehlt"
     koerper = caption.group(1)
     assert "position: absolute" in koerper, (
         "Captions müssen position:absolute bleiben (bindender User-Entscheid)")
-    for eigenschaft in ("max-width", "white-space", "text-overflow"):
-        assert eigenschaft in koerper, (
-            f"Caption-Regel hält den Album-Präfix nicht in der Zelle ({eigenschaft})")
+    for eigenschaft in ("left:", "max-width", "text-overflow"):
+        assert eigenschaft not in koerper, (
+            f"{eigenschaft} wirkt noch UNGEscopet (auch im Einzelalbum-View, "
+            "Finding B Scope Creep)")
+    scoped = _re.search(
+        r"body\.quersicht\s+\.zelle\.nachbar\.links\s+figcaption\s*,\s*"
+        r"body\.quersicht\s+\.zelle\.nachbar\.rechts\s+figcaption\s*\{([^}]*)\}",
+        css)
+    assert scoped, "Quersicht-Caption-Regel trägt nicht das body.quersicht-Präfix"
+    for eigenschaft in ("left:", "max-width", "white-space", "text-overflow"):
+        assert eigenschaft in scoped.group(1), (
+            f"Scoped Quersicht-Regel hält den Album-Präfix nicht in der Zelle "
+            f"({eigenschaft})")
 
 
-def test_quersicht_toast_unterscheidet_wechsel():
-    """Bedienbarkeit: Erstes Wählen von 'Alle Alben' meldet sich mit
-        eigenem Text (Quersicht), Albumwechsel wie gehabt."""
+def test_quersicht_extra_toast_entfernt_und_tex_keys_konsistent():
+    """Remediierung Finding D (Scope Creep): Der Extra-Toast
+    'quersicht_gewechselt' samt TEXTE-Key ist ENTFERNT (war nie gefordert,
+    kein UI-Verlust) — der Albumwechsel meldet sich weiterhin mit dem
+    bestehenden 'album_gewechselt'. Zusätzlich: Das TEXTE-Objekt bleibt
+    konsistent (jeder noch referenzierte Key ist gepflegt)."""
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    assert "quersicht_gewechselt" not in js, (
+        "Extra-Toast-Key 'quersicht_gewechselt' lebt noch im viewer.js")
     commit = js.split("async function committiereEinstellungen")[1][:ALLE_ALBEN_TESTFENSTER]
-    assert "quersicht_gewechselt" in commit and "album_gewechselt" in commit
-    texte = js.split("const TEXTE = Object.freeze({")[1][:1600]
-    assert 'quersicht_gewechselt: "Quersicht über alle Alben geladen' in texte
+    assert "TEXTE.album_gewechselt" in commit, (
+        "Albumwechsel committet ohne den bestehenden 'album_gewechselt'-Toast")
+
+    # TEXTE-Konsistenz: alle noch referenzierten Keys vorhanden.
+    texte_block = js.split("const TEXTE = Object.freeze({")[1].split("});")[0]
+    import re as _re
+    definiert = set(_re.findall(r"^\\s*(\\w+)\\s*:", texte_block, _re.M))
+    referenziert = set(_re.findall(r"TEXTE\\.(\\w+)", js))
+    fehlen = referenziert - definiert
+    assert not fehlen, f"Referenzierte TEXTE-Keys ohne Definition: {sorted(fehlen)}"
+
+
+def test_caption_praefix_nur_bei_bekanntem_aktuellen_album():
+    """Remediierung Finding A (c-Finding 'falsch wirkend'): Der Album-Präfix
+    der Neighbor-Captions entsteht NUR, wenn (1) das aktuelle Album BEKANNT
+    ist (non-empty-String, nicht null/undefined — Boot-/Ladezustand!) UND
+    (2) item.album tatsächlich abweicht. Property-verankerte Regex über
+    großzügiges Ankerfenster (>800 Zeichen)."""
+    import re as _re
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    hilfs_match = _re.search(
+        r"function brauchtAlbumPraefix\s*\([^{]*\{(.{%d,})" % 200, js, _re.S)
+    assert hilfs_match, "Helper brauchtAlbumPraefix fehlt im viewer.js"
+    hilfsfenster = hilfs_match.group(1)[:ALLE_ALBEN_TESTFENSTER]
+
+    # Negativ-Zweig: unbekanntes/leeres aktuelles Album → KEIN Präfix
+    # (property-verankert, nicht Fragment-Matching; der Guard ist die
+    # NEGIERTE Typprüfung — alles außer non-empty-String fällt durch).
+    assert 'typeof albumDesAktuellen !== "string"' in hilfsfenster, (
+        "Unbekanntes aktuelles Album (null/undefined) wird nicht abgefangen")
+    assert "albumDesAktuellen" in hilfsfenster and "!albumDesAktuellen" in hilfsfenster, (
+        "Leerer Album-String führt noch zum Präfix (Boot-/Ladezustand)")
+    # Alt-Fehlbedingung (Präfix BEVOR das Album bekannt ist) ist weg:
+    assert "albumDesAktuellen === null ||" not in hilfsfenster, (
+        "Fehlbedingung 'unbekanntes Album ⇒ Präfix' lebt noch")
+
+    # Positiv-Zweig: echter Albumwechsel in der Quersicht.
+    assert "item.album !== albumDesAktuellen" in hilfsfenster, (
+        "Echter Albumvergleich (Abweichung vom aktuellen Album) fehlt")
+    assert "item" in hilfsfenster and "return" in hilfsfenster, (
+        "Helper liefert kein boolesches Ergebnis")
+
+    # Nutzung: alle Caption-Stellen gehen durch den Helper.
+    nutzung = _re.findall(r"brauchtAlbumPraefix\(", js)
+    assert len(nutzung) >= 2, (
+        "Helper wird nicht an allen Caption-Stellen genutzt")
+    caption_stelle = _re.search(
+        r"function setzeNachbarCaption[\s\S]{0,%d}" % ALLE_ALBEN_TESTFENSTER, js)
+    assert caption_stelle and "brauchtAlbumPraefix(" in caption_stelle.group(0), (
+        "Neighbor-Caption nutzt nicht den Helper")
+
+
+def test_body_quersicht_toggle_am_commit_naht():
+    """Remediierung Finding B: viewer.js toggelt `body.quersicht` NAHTLOS am
+    bestehenden Zustandswechsel — in wähleAlbum() (die Commit-Naht, die auch
+    committiereEinstellungen() bedient) zwischen Einzelalbum und ALLE_ALBEN —
+    NICHT losgelöst im Boot."""
+    import re as _re
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    assert 'classList.toggle("quersicht"' in js, (
+        "body.quersicht-Toggle fehlt vollständig")
+    choose = js.split("async function wähleAlbum")[1].split("async function ladeNaechsteSeite")[0]
+    toggle_match = _re.search(
+        r'document\.body\.classList\.toggle\("quersicht"[^;]*;', choose)
+    assert toggle_match, "Toggle hängt nicht in der Albumwechsel-Naht (wähleAlbum)"
+    assert "ALLE_ALBEN" in toggle_match.group(0), (
+        "Toggle unterscheidet nicht zwischen Einzelalbum und ALLE_ALBEN")
+    boot = js.split("(async function boot")[1]
+    assert 'classList.toggle("quersicht"' not in boot, (
+        "Toggle wurde losgelöst im Boot gesetzt statt an der Commit-Naht")
