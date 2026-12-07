@@ -444,11 +444,12 @@ def _lauf_oder_fehler(argumente: list[str], operation: str):
 
 
 def _interpretiere_is_enabled(prozess: subprocess.CompletedProcess) -> str:
-    """rc == 0 mit Ausgabe → wörtlicher Unit-Status ('enabled', …).
-    rc != 0 oder leere Ausgabe → systemd kennt die Unit nicht:
-    'nicht-installiert' (Hinweis, KEIN Fehler — deaktivierter/neuer Zustand)."""
+    """Ausgabetok schlägt Returncode (Runtime-Finding TB-19f): systemctl
+    --user is-enabled meldet eine BEKANNTE, nicht aktivierte Unit als
+    'disabled' mit rc=1 — die Ausgabe zählt. Nur ohne jede Ausgabe
+    (systemd kennt die Unit nicht) → 'nicht-installiert'."""
     ausgabe = (prozess.stdout or "").strip()
-    if prozess.returncode == 0 and ausgabe:
+    if ausgabe:
         return ausgabe.splitlines()[0]
     return "nicht-installiert"
 
