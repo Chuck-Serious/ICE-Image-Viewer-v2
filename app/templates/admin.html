@@ -40,8 +40,9 @@
 </header>
 
 <nav class="admin-nav" aria-label="Verwaltungsbereiche">
-  <!-- TODO(i18n): key admin.nav.benutzer (TB-19b aktiviert das Item) -->
-  <a href="#" id="nav-benutzer" disabled aria-disabled="true" tabindex="-1">Benutzer</a>
+  <!-- TB-19b: Item aktiviert, Anker auf den Benutzerbereich unten. -->
+  <!-- TODO(i18n): key admin.nav.benutzer -->
+  <a href="#slot-benutzer" id="nav-benutzer" class="aktiv">Benutzer</a>
   <!-- TODO(i18n): key admin.nav.betrieb (TB-19e aktiviert das Item) -->
   <a href="#" id="nav-betrieb" disabled aria-disabled="true" tabindex="-1">Betrieb</a>
   <!-- TODO(i18n): key admin.nav.logo (TB-19g aktiviert das Item) -->
@@ -50,12 +51,159 @@
 </nav>
 
 <main id="admin-inhalt">
-  <!-- Leere Inhaltsslots (TB-19a): Folge-Tickets füllen, IDs sind stabil. -->
-  <section id="slot-benutzer" class="slot" aria-label="Benutzerverwaltung (folgt TB-19b)"></section>
+  <!-- Benutzerverwaltung (TB-19b, Issue #20): pending-Anmeldungen
+       PROMINENT (eigener Block OBERHALB der Tabelle — Prominenz-Vertrag
+       ist im HTML UND im JSON genagelt), Tabelle mit allen Benutzern
+       inkl. wirksamen Flags, Admin-, Sperr- und Anfragestatus; Aktionen:
+       Freigabe / Sperren / Entsperren. Bedienung per Inline-Skript unten
+       (Sammlung DEUTSCH hardcoded wie viewer.js TEXTE; TB-23a zieht die
+       Keys später in die Sprachdateien). -->
+  <section id="slot-benutzer" class="slot" aria-label="Benutzerverwaltung">
+    <section id="benutzer-pending-block" aria-labelledby="benutzer-pending-titel">
+      <h2 id="benutzer-pending-titel">Offene Anmeldungen</h2>
+      <p class="still">Wartende Anfragen werden zuerst bedient; nach der Freigabe erhält die Person einen Einladungscode.</p>
+      <ul id="benutzer-pending-liste"></ul>
+    </section>
+
+    <h2>Benutzer</h2>
+    <table id="benutzer-tabelle">
+      <thead>
+        <tr>
+          <!-- TODO(i18n): key admin.benutzer.spalte.* -->
+          <th>E-Mail</th><th>Flags</th><th>Admin</th><th>Status</th><th>Aktionen</th>
+        </tr>
+      </thead>
+      <tbody id="benutzer-tabellenkoerper"></tbody>
+    </table>
+    <p id="benutzer-rueckmeldung" class="still" role="status"></p>
+  </section>
+
   <section id="slot-betrieb" class="slot" aria-label="Betriebsbereich (folgt TB-19e)"></section>
   <section id="slot-logo" class="slot" aria-label="Logo-Verwaltung (folgt TB-19g)"></section>
-  <p class="still">Verwaltungsbereiche folgen mit den Tickets TB-19b/19e/19g.</p>
+  <p class="still">Betriebsbereich und Logo-Verwaltung folgen mit den Tickets TB-19e/19g.</p>
 </main>
+
+<script>
+/* TB-19b (Issue #20): Benutzerverwaltung bedienen — Session-Endpoints:
+   gleiche Auth-Infrastruktur wie die Panel-Seite selbst; der Browser
+   schickt nur Cookies, ein Admin-Header-Token liegt NIEMALS im HTML). */
+(function () {
+  "use strict";
+
+  /* Textbausteine deutsch hardcoded (TB-23a migriert später zu Keys): */
+  const STATUS_TEXTE = { aktiv: "aktiv", gesperrt: "gesperrt", pending: "pending (Anfrage offen)" };
+  const FLAG_TITEL = {
+    download: "Download", upload: "Upload", rotate: "Drehen",
+    mark_private: "Privat markieren", edit_description: "Beschreibung editieren",
+    edit_capture_date: "Aufnahmedatum editieren",
+  };
+
+  const pendingBlock = document.getElementById("benutzer-pending-block");
+  const pendingListe = document.getElementById("benutzer-pending-liste");
+  const tabellenKoerper = document.getElementById("benutzer-tabellenkoerper");
+  const rueckmeldung = document.getElementById("benutzer-rueckmeldung");
+
+  function melde(text) { rueckmeldung.textContent = text; }
+
+  function zelle(inhalt) {
+    const td = document.createElement("td");
+    td.textContent = inhalt;
+    return td;
+  }
+
+  function aktionsknopf(label, aktion, wert) {
+    const knopf = document.createElement("button");
+    knopf.type = "button";
+    knopf.textContent = label;
+    knopf.dataset.aktion = aktion;   // 'freigabe' | 'sperren'
+    knopf.dataset.wert = String(wert);
+    return knopf;
+  }
+
+  function baueNutzerzeile(nutzer) {
+    const zeile = document.createElement("tr");
+    zeile.appendChild(zelle(nutzer.email));
+    zeile.appendChild(zelle(
+      Object.keys(nutzer.flags || {})
+        .filter((flag) => nutzer.flags[flag])
+        .map((flag) => FLAG_TITEL[flag] || flag)
+        .join(", ") || "–"));
+    zeile.appendChild(zelle(nutzer.is_admin ? "ja" : "nein"));
+
+    const zustand = nutzer.pending ? "pending" : (nutzer.gesperrt ? "gesperrt" : "aktiv");
+    zeile.appendChild(zelle(STATUS_TEXTE[zustand]));
+
+    const aktionen = document.createElement("td");
+    if (nutzer.pending) aktionen.appendChild(aktionsknopf("Freigabe", "freigabe", nutzer.email));
+    if (nutzer.gesperrt) {
+      aktionen.appendChild(aktionsknopf("Entsperren", "sperren", nutzer.id));
+    } else {
+      aktionen.appendChild(aktionsknopf("Sperren", "sperren", nutzer.id));
+    }
+    zeile.appendChild(aktionen);
+    return zeile;
+  }
+
+  async function ladeBenutzer() {
+    let daten;
+    try {
+      const antwort = await fetch("/admin/users", { headers: { "Accept": "application/json" } });
+      if (!antwort.ok) { melde("Benutzerliste nicht abrufbar (" + antwort.status + ")."); return; }
+      daten = await antwort.json();
+    } catch (fehler) {
+      melde("Netzwerkfehler beim Laden der Benutzerliste.");
+      return;
+    }
+
+    /* Prominenz: offene Anmeldungen zuerst, eigener Block: */
+    pendingListe.textContent = "";
+    pendingBlock.hidden = daten.pending.length === 0;
+    for (const anfrage of daten.pending) {
+      const punkt = document.createElement("li");
+      punkt.appendChild(document.createTextNode(anfrage.email + " — "));
+      punkt.appendChild(aktionsknopf("Freigabe", "freigabe", anfrage.email));
+      pendingListe.appendChild(punkt);
+    }
+
+    tabellenKoerper.textContent = "";
+    for (const nutzer of daten.nutzer) tabellenKoerper.appendChild(baueNutzerzeile(nutzer));
+    melde("");
+  }
+
+  async function schickeAktion(url, Optionen) {
+    try {
+      const antwort = await fetch(url, Optionen);
+      if (!antwort.ok) {
+        const korpus = await antwort.json().catch(() => ({}));
+        melde("Aktion abgelehnt (" + antwort.status + ") " + JSON.stringify(korpus));
+        return;
+      }
+    } catch (fehler) {
+      melde("Netzwerkfehler bei der Aktion.");
+      return;
+    }
+    await ladeBenutzer();
+  }
+
+  document.getElementById("admin-inhalt").addEventListener("click", (ereignis) => {
+    const knopf = ereignis.target.closest("[data-aktion]");
+    if (!knopf) return;
+    if (knopf.dataset.aktion === "freigabe") {
+      schickeAktion("/admin/freigaben", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: knopf.dataset.wert }),
+      });
+    } else if (knopf.dataset.aktion === "sperren") {
+      schickeAktion("/admin/sperren/" + encodeURIComponent(knopf.dataset.wert), {
+        method: "POST",
+      });
+    }
+  });
+
+  ladeBenutzer();
+})();
+</script>
 
 </body>
 </html>

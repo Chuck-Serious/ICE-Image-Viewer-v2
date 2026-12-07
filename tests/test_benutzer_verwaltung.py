@@ -546,10 +546,10 @@ def test_panel_html_benutzerbereich_struktur(client):
     html = client.get("/admin").text
 
     # Nav-Item 'Benutzer' aktiviert:
-    nav = html[html.index('id="nav-benutzer"') - 120 : html.index('id="nav-benutzer"')]
-    assert 'href="#slot-benutzer"' in nav and "aktiv" in nav
-    fragment = html[html.index('id="nav-benutzer"') - 120 :
-                    html.index('id="nav-benutzer"') + 40]
+    nav_start = html.index('id="nav-benutzer"')
+    nav = html[nav_start - 240 : nav_start + 80]
+    assert 'href="#slot-benutzer"' in nav and 'class="aktiv"' in nav
+    fragment = html[nav_start - 240 : nav_start + 80]
     assert 'aria-disabled' not in fragment
 
     # Prominenz im DOKUMENT: Pending-Block steht VOR der Benutzertabelle:
