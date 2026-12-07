@@ -578,7 +578,12 @@
     else if (ereignis.key === "Enter"
              && document.body.classList.contains("offen-einstellungen")
              && !document.getElementById("zone-einstellungen").hidden
-             && !["TEXTAREA"].includes(document.activeElement?.tagName)) {
+             // Review 2026-12-07 (Doppelausloesung): Hat ein interaktives
+             // Element den Fokus, aktiviert Enter dieses NATIV — die Zone
+             // darf dann nicht ZUSAETZLICH schliessen. Trifft auch den
+             // Fall 'beide Zonen offen, Editieren in Metadaten'.
+             && !["BUTTON", "SELECT", "INPUT", "TEXTAREA"]
+                  .includes(document.activeElement?.tagName)) {
       // Enter = Auswahl bestätigen (wie das Schliessen-Kreuz).
       schliesseZone("einstellungen");
     }

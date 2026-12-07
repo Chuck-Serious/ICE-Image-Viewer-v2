@@ -362,7 +362,7 @@ def test_enter_bestätigt_einstellungen_und_leerzustand_bedienbar():
     css = (WEB_STATIC / "css" / "viewer.css").read_text(encoding="utf-8")
     # 1) Enter-Handler:
     assert '"Enter"' in js, "Enter-Taste wird nicht behandelt"
-    enter_teil = js.split('"Enter"')[1][:400]
+    enter_teil = js.split('"Enter"')[1][:800]
     assert 'schliesseZone("einstellungen")' in enter_teil, \
         "Enter bestätigt die Einstellungen nicht"
     # 2) Leerzustand-Markierung + Styling:
