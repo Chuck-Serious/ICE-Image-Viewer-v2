@@ -279,6 +279,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .seite-impressum { overflow: auto; padding: 24px; }
 
+/* ─── TB-26b (#31): Geloeschte-Ansicht — DISTINCT zur aktiven Ansicht ───
+   Einträge abgeblendet + gestrichelt umrandet; deleted_at-Tooltip kommt
+   je Zelle aus viewer.js (I18N '{zeit}'). Scoping auf body.modus-
+   geloeschte (an der wähleAlbum-Naht getoggelt): kein Übergriff in
+   andere Ansichten. Kein img-src im Modus — soft-gelöschte Einträge
+   sind am Serve-Guard (#30) nicht ladbar. */
+body.modus-geloeschte .zelle {
+  opacity: 0.4;
+  filter: grayscale(0.7);
+  outline: 1px dashed var(--farbe-grenz);
+  outline-offset: -6px;
+}
+
 /* ─── Mobil: Zonen als bildüberdeckende Vollflächen (ADR-0005) ─── */
 @media (max-width: 720px) {
   .zelle.aktuell { flex: 0 0 84%; }

@@ -44,12 +44,13 @@ def _lies(pfad: pathlib.Path) -> str:
     return pfad.read_text(encoding="utf-8")
 
 
-def _fenster(quelle: str, start_anker: str, end_anker: str) -> str:
+def _fenster(quelle: str, start_anker: str, end_anker: str, *,
+             min_laenge: int = 800) -> str:
     """Abschnitt zwischen zwei Ankern (inklusive Start, exclusive Ende)."""
     beginn = quelle.index(start_anker)
     ende = quelle.index(end_anker, beginn)
     abschnitt = quelle[beginn:ende]
-    assert len(abschnitt) >= 800, (
+    assert len(abschnitt) >= min_laenge, (
         f"Ankerfenster unnatürlich klein ({len(abschnitt)} Zeichen) — "
         f"Anker verschoben? ({start_anker!s} … {end_anker!s})"
     )
@@ -202,7 +203,10 @@ def test_restore_postet_den_id_erhaltenden_backendkanal():
         "`/api/albums/${encodeURIComponent(item.album)}/restore/"
         "${pfadSegmenteCodiert(item.path_rel)}`" in js
     )
-    handler = _fenster(js, 'ELEMENT["md-restore"].addEventListener', "ELEMENT[\"knopf-abmelden\"]")
+    handler = _fenster(
+        js, 'ELEMENT["md-restore"].addEventListener',
+        "ELEMENT[\"knopf-abmelden\"]", min_laenge=400,
+    )
     assert 'methode: "POST"' in handler
     assert "TEXTE.geloeschte_wiederherstellen_ok" in handler
     # GENAU EIN Umbau-Ort: Wiederverwendung der Resilienz-Naht

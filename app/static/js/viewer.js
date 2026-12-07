@@ -73,6 +73,20 @@
   // (kein '%'-Album-Trick): lädt GET /api/images/all quer über alle Alben.
   const ALLE_ALBEN = "alle_alben";
 
+  /* ── TB-26b (#31): Geloeschte-Ansicht — Modus-Prädikat an EINER Stelle ──
+     Nur für Admins erreicht (Option serverseitig gerendert). Im Modus ist
+     die ITEM-QUELLE die albumgebunde geloeschte=1-Liste (#30), geladen an
+     der bestehenden ladeNaechsteSeite-Naht. */
+  function istGeloeschteModus() {
+    return zustand.ansichtsFilter === "geloeschte";
+  }
+
+  function geloeschteTooltipText(item) {
+    // Tooltip je Zelle: deleted_at via i18n-Platzhalter {zeit}.
+    if (!item || !item.deleted_at) return "";
+    return window.I18N.t(TEXTE_KEYS.geloeschte_tooltip, { zeit: item.deleted_at });
+  }
+
   /* ── Zustand ──────────────────────────────────────────────────────────── */
   const zustand = {
     benutzer: null,            // /auth/me-Body {email, flags, device_label, is_admin}
@@ -101,6 +115,8 @@
     "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
     "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
     "leerzustand-ok", "leerzustand-medien-hinweis",
+    // TB-26b (#31): Restore-Zeile in der Metadaten-Zone
+    "md-restore-zeile", "md-restore-feld", "md-restore", "md-restore-hinweis",
   ]) {
     ELEMENT[id] = document.getElementById(id);
   }
@@ -244,13 +260,30 @@
     // wird gleichmäßig von Commits UND Boot bedient) — Quersicht-Zustand
     // als Klassen-Scoping für die Präfix-Caption-Regeln im CSS.
     document.body.classList.toggle("quersicht", name === ALLE_ALBEN);
+    // TB-26b (#31): Modus-Klasse an derselben Commit-Naht (Klassen-Scoping
+    // wie quersicht — CSS blendet die Zellen ab, kein Übergriff in andere
+    // Modi dank body-Scoping).
+    document.body.classList.toggle("modus-geloeschte", istGeloeschteModus());
     await ladeNaechsteSeite();
-    await ladeNutzerzustand();
+    // Bulk-Zustand kennt nur AKTIVE Einträge (WHERE deleted_at IS NULL) —
+    // im Geloeschte-Modus wäre jeder Abruf Leerlauf.
+    if (!istGeloeschteModus()) await ladeNutzerzustand();
     darstelleStreifen(false);
   }
 
   async function ladeNaechsteSeite() {
     if (zustand.komplett) return;
+    // TB-26b (#31): Geloeschte-Ansicht hängt am BESTEHENDEN Ladenaht —
+    // nur die QUELLE wechselt (albumgebunde, bewusst unpaginierte
+    // geloeschte=1-Liste, #30; komplett=true ersetzt das Paging).
+    if (istGeloeschteModus() && zustand.album !== ALLE_ALBEN) {
+      const url = `/api/albums/${encodeURIComponent(zustand.album)}/images?geloeschte=1`;
+      const liste = await api(url);
+      zustand.gesamt = liste.total;
+      zustand.items.push(...liste.items);
+      zustand.komplett = true;
+      return;
+    }
     // TB-17: Quersicht 'Alle Alben' betreibt ihren EIGENEN paginierten
     // Endpoint (kein '%'-Album); Server-Meta bleibt Server-Meta — das FE
     // sammelt kein totes Feld (Remediation Finding C).
@@ -289,6 +322,10 @@
 
   function sichtbareItems() {
     let liste = zustand.items.filter((item) => {
+      // TB-26b (#31): Geloeschte-Modus — die Quelle ist bereits die
+      // Geloeschte-Liste (#30); Seen/Favoriten-Filter sind aktiven
+      // Einträgen vorbehalten (Geloeschte haben keinen Nutzerzustand).
+      if (istGeloeschteModus()) return true;
       const wz = zustand.zustandProPfad.get(item.path_rel) || {};
       if (zustand.ansichtsFilter === "ungesehen") return !wz.seen;
       if (zustand.ansichtsFilter === "gesehen") return !!wz.seen;
@@ -327,6 +364,17 @@
       ELEMENT["bild-rechts"].hidden = true;
       return;
     }
+    if (!sichtbare.length && istGeloeschteModus() && zustand.album === ALLE_ALBEN
+        && !zustand.items.length) {
+      // TB-26b (#31): Quersicht × Geloeschte ist bewusst NICHT kombiniert
+      // (#30-Kontrakt: geloeschte=1 ist albumgebunden) — ehrlicher
+      // Leerzustand statt stiller Substitution durch die aktive Liste.
+      zeigeLeerzustand(TEXTE.leer_ansicht_leer);
+      ELEMENT["bild-img"].hidden = true;
+      ELEMENT["bild-links"].hidden = true;
+      ELEMENT["bild-rechts"].hidden = true;
+      return;
+    }
     if (!sichtbare.length) {
       const ursache = zustand.items.length ? TEXTE.leer_ansicht_leer : TEXTE.leer_album_leer;
       // Gleiche Aufräumregel (User-Entscheid 2026-12-07) wie im
@@ -359,20 +407,43 @@
       // 2026-12-06): die Figcaption nahm im Flex-Row der Zelle echte
       // Breite und stauchte/schnitt das Bild links ab; der Name lebt
       // ausschließlich in der Metadatenzone (md-pfad).
-      const quelle = bildUrl(aktuell.path_rel, aktuell.cache_buster);
-      ELEMENT["bild-img"].dataset.pfad = aktuell.path_rel; // fuer den Fehlerpfad (Resilienz)
-      setzeBild(ELEMENT["bild-img"], quelle, mitAnimation, richtung);
-      ELEMENT["bild-img"].hidden = false;
+      if (istGeloeschteModus()) {
+        // TB-26b (#31): bewusst KEIN img-src — /api/images liefert für
+        // soft-gelöschte Einträge 404 (#30 Serve-Guard); ein Laden würde
+        // den Resilienz-Entfernpfad auslösen. Die Einträge erscheinen als
+        // abgeblendete Zellen (CSS body.modus-geloeschte), deleted_at im
+        // Zellen-Tooltip, Einzelheiten in der Metadaten-Zone.
+        ELEMENT["bild-img"].hidden = true;
+        ELEMENT["bild-aktuell"].title = geloeschteTooltipText(aktuell);
+      } else {
+        ELEMENT["bild-aktuell"].title = "";
+        const quelle = bildUrl(aktuell.path_rel, aktuell.cache_buster);
+        ELEMENT["bild-img"].dataset.pfad = aktuell.path_rel; // fuer den Fehlerpfad (Resilienz)
+        setzeBild(ELEMENT["bild-img"], quelle, mitAnimation, richtung);
+        ELEMENT["bild-img"].hidden = false;
+      }
     } else {
       ELEMENT["bild-img"].hidden = true;
     }
 
     darstelleMetadaten(aktuell);
-    if (aktuell) markiereGesehenStill(aktuell); // ADR-0006: beim Anzeigen gesehen
+    // TB-26b (#31): Geloeschte Einträge nicht 'gesehen' melden (kein
+    // aktiver Eintrag — der seen-POST liefe ins Leere).
+    if (aktuell && !istGeloeschteModus()) markiereGesehenStill(aktuell); // ADR-0006: beim Anzeigen gesehen
   }
 
   function setzeZelle(bildElement, item) {
     if (!item) { bildElement.hidden = true; return; }
+    const figur = bildElement.parentElement;
+    if (istGeloeschteModus()) {
+      // TB-26b (#31): kein src-Preload (Serve-Guard #30 → 404-Sturm);
+      // Nachbarn erscheinen abgeblendet mit deleted_at-Tooltip.
+      bildElement.hidden = true;
+      bildElement.dataset.pfad = item.path_rel;
+      if (figur) figur.title = geloeschteTooltipText(item);
+      return;
+    }
+    if (figur) figur.title = "";
     bildElement.hidden = false;
     const quelle = bildUrl(item.path_rel, item.cache_buster);
     if (bildElement.getAttribute("src") !== quelle) bildElement.src = quelle; // Preload-Nachbar
@@ -482,6 +553,22 @@
     ELEMENT["md-datum-edit"].hidden = true;
     ELEMENT["md-datum"].hidden = false;
     zustand.geplantDatumsWert = null;
+
+    // TB-26b (#31): Restore-Zeile NUR im Geloeschte-Modus; Enable folgt
+    // dem REAL-Datei-Flag des Listings (nicht erratbar per HEAD — der
+    // #30-Serve-Guard beantwortet soft-gelöschte Einträge stets 404).
+    const geloeschteModus = istGeloeschteModus();
+    ELEMENT["md-restore-zeile"].hidden = !geloeschteModus;
+    ELEMENT["md-restore-feld"].hidden = !geloeschteModus;
+    if (geloeschteModus) {
+      ELEMENT["md-restore"].textContent = TEXTE.geloeschte_knopf;
+      const dateiDa = item.datei_vorhanden !== false;
+      ELEMENT["md-restore"].disabled = !dateiDa;
+      ELEMENT["md-restore"].title = "";
+      const hinweis = ELEMENT["md-restore-hinweis"];
+      hinweis.hidden = dateiDa;
+      if (!dateiDa) hinweis.textContent = TEXTE.geloeschte_hinweis_datei_fehlt;
+    }
   }
 
   /* ── Favorit-Umschaltung (TB-6; wiederverwendet von TB-27a und TB-27b) ────
@@ -685,9 +772,14 @@
 
   async function committiereEinstellungen() {
     // Speichern-beim-Zurückkehren: Entwürfe wirksam machen (ADR-0005).
+    const vorherrschteGeloescchtModus = istGeloeschteModus();
     const filter = ELEMENT["auswahl-filter"].value;
     const sortierung = ELEMENT["auswahl-sortierung"].value;
     const album = ELEMENT["auswahl-album"].value;
+    // TB-26b (#31): Wechsel in den/aus dem Geloeschte-Modus tauscht die
+    // ITEM-QUELLE — genau dann (wie bei einem Albumwechsel) muss über die
+    // wähleAlbum-Naht neu geladen werden, auch bei gleichem Album.
+    const moduswechsel = (filter === "geloeschte") !== vorherrschteGeloescchtModus;
     const geaendert =
       filter !== zustand.ansichtsFilter ||
       sortierung !== zustand.sortierung ||
@@ -697,7 +789,7 @@
     zustand.ansichtsFilter = filter;
     zustand.sortierung = sortierung;
 
-    if (album !== zustand.album) {
+    if (album !== zustand.album || moduswechsel) {
       await wähleAlbum(album);
       zustand.index = 0; // Filterwechsel/Albumwechsel → erster Treffer
       zeigeToast(TEXTE.album_gewechselt);
@@ -989,6 +1081,28 @@
     } catch (fehler) {
       if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
       ELEMENT["md-privat"].checked = vormals; // Bestand zurücksetzen
+    }
+  });
+
+  // TB-26b (#31): Restore-Aktion (Metadaten-Zone, Favorit/Privat-Muster —
+  // Bildaktionen leben hier, Ansichtskontext in der Einstellungszone).
+  // POST auf den ID-erhaltenden Backendkanal (#31; UPDATE deleted_at=NULL,
+  // Marks bleiben an images.id bestehen). Danach verlässt der Eintrag die
+  // Geloeschte-Sicht SOFORT über die BESTEHENDE Resilienz-Naht
+  // (entferneFehlendesUndBaueNeu: Entfernen + Neuaufbau + Indexkorrektur
+  // — GENAU EIN Umbau-Ort, keine Duplikatlogik).
+  ELEMENT["md-restore"].addEventListener("click", async () => {
+    const item = aktuellerTreffer();
+    if (!item || ELEMENT["md-restore"].disabled) return;
+    try {
+      await api(
+        `/api/albums/${encodeURIComponent(item.album)}/restore/${pfadSegmenteCodiert(item.path_rel)}`,
+        { methode: "POST" },
+      );
+      zeigeToast(TEXTE.geloeschte_wiederherstellen_ok);
+      entferneFehlendesUndBaueNeu(item.path_rel);
+    } catch (fehler) {
+      if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
     }
   });
 
