@@ -112,3 +112,204 @@ def test_bestehende_users_tabelle_wird_migriert(tmp_path):
         assert sum(1 for _ in conn.execute("PRAGMA table_info(users)")) == 11
     finally:
         conn.close()
+
+
+# ──────────────── gemeinsamer Testaufbau (Echt-Server, echte DB) ───────────
+
+
+def baue_app(tmp_path, **settings_extra):
+    """App mit injizierten Test-Settings: isolierte DB, Cookie unsicher."""
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+
+    settings = Settings(
+        media_path=str(tmp_path / "images"),
+        db_path=str(tmp_path / "viewer.sqlite3"),
+        admin_token="test-admin-token",
+        cookie_secure=False,
+        **settings_extra,
+    )
+    return TestClient(create_app(settings=settings))
+
+
+@pytest.fixture()
+def client(tmp_path):
+    """Standard-Client mit isolierter DB."""
+    with baue_app(tmp_path) as aktiver_client:
+        yield aktiver_client
+
+
+def seed_pending(db_pfad: str, email: str):
+    """Offene Zugangsanfrage direkt eintragen (Vorlage aus /auth/request-access)."""
+    from app.routes_auth import jetzt_iso
+
+    conn = sqlite3.connect(db_pfad)
+    try:
+        conn.execute(
+            "INSERT INTO pending_requests (email, requested_at, status)"
+            " VALUES (?, ?, 'pending')",
+            (email.lower(), jetzt_iso()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def pending_status(db_pfad: str, email: str) -> str | None:
+    conn = sqlite3.connect(db_pfad)
+    try:
+        zeile = conn.execute(
+            "SELECT status FROM pending_requests WHERE email = ?", (email,)
+        ).fetchone()
+        return zeile[0] if zeile else None
+    finally:
+        conn.close()
+
+
+# ──────────────── Seam (2)/(3): Benutzerliste + Panel-Freigabe ─────────────
+
+
+def test_benutzerliste_zeigt_alle_nutzer_mit_status(client):
+    """GET /admin/users (Admin-Session): pending-Anmeldungen AUFFÜHREND als
+    erster Schlüssel (prominent, Issue #20), Benutzerzeilen mit email,
+    flags, is_admin, gesperrt und pending-Kennzeichen — alle Nutzer,
+    kein Filter."""
+    from test_admin_panel import EMAIL_ADMIN, EMAIL_NORMAL, als_angemeldet
+
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    als_angemeldet(client, EMAIL_NORMAL, is_admin=False, token="tok-nutzer")
+    seed_pending(client.app.state.settings.db_path, "wartend@example.org")
+
+    resp = client.get("/admin/users")
+    assert resp.status_code == 200
+    payload = resp.json()
+
+    # Prominenz: 'pending' ist der ERSTE Schlüssel der Antwort (FE rendert
+    # den Block oberhalb der Tabelle — Reihenfolge im JSON ist der Vertrag).
+    assert list(payload.keys())[0] == "pending"
+    assert [(p["email"], p["status"]) for p in payload["pending"]] == [
+        ("wartend@example.org", "pending")
+    ]
+
+    emails = {n["email"]: n for n in payload["nutzer"]}
+    assert {EMAIL_ADMIN, EMAIL_NORMAL} <= set(emails), (
+        "Liste muss ALLE Nutzer tragen (auch die Admins selbst)")
+
+    normal = emails[EMAIL_NORMAL]
+    assert set(normal) == {"id", "email", "flags", "is_admin", "gesperrt", "pending"}
+    assert isinstance(normal["gesperrt"], bool)
+    assert normal["gesperrt"] is False
+    assert normal["is_admin"] is False
+    assert normal["pending"] is False
+    assert isinstance(normal["flags"], dict)
+    admin_zeile = emails[EMAIL_ADMIN]
+    assert admin_zeile["is_admin"] is True
+
+
+def test_benutzerliste_markiert_nutzer_mit_offener_anfrage_als_pending(client):
+    """pending=true GENAU für Benutzer, deren E-Mail eine OFFENE Anfrage
+    hat; abgeschlossene ('approved') Anfragen zählen nicht mehr als pending."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    db_pfad = client.app.state.settings.db_path
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    from test_admin_panel import seed_nutzer
+
+    seed_nutzer(db_pfad, "genehmigt@example.org")
+    seed_pending(db_pfad, "genehmigt@example.org")
+    conn = sqlite3.connect(db_pfad)
+    conn.execute(
+        "UPDATE pending_requests SET status = 'approved' WHERE email = ?",
+        ("genehmigt@example.org",),
+    )
+    conn.commit()
+    conn.close()
+    seed_pending(db_pfad, "offen@example.org")
+
+    payload = client.get("/admin/users").json()
+    kennzeichen = {n["email"]: n["pending"] for n in payload["nutzer"]}
+    assert kennzeichen["genehmigt@example.org"] is False
+    # Eine offene Anfrage OHNE Benutzerkonto erscheint nur im pending-Block,
+    # nicht als Nutzerzeile (Benutzer entsteht erst mit der Freigabe):
+    assert "offen@example.org" not in kennzeichen
+    assert [p["email"] for p in payload["pending"]] == ["offen@example.org"]
+
+
+def test_benutzerliste_gates_404_fuer_nicht_admins_und_ohne_session(client):
+    """ADR-0006-Ratbarkeit: keine/kein-Admin-Session → 404 mit DEMSELBEN
+    Körper wie eine unbekannte Route (Konvention aus TB-19a)."""
+    from test_admin_panel import EMAIL_NORMAL, als_angemeldet
+
+    unbekannt = client.get("/diese/route/gibt/es/nicht")
+    assert client.get("/admin/users").status_code == 404
+
+    als_angemeldet(client, EMAIL_NORMAL, is_admin=False, token="tok-nutzer")
+    resp = client.get("/admin/users")
+    assert resp.status_code == 404
+    assert resp.json() == unbekannt.json() == {"detail": "Not Found"}
+
+
+def test_panel_freigabe_erzeugt_benutzer_und_code_reuse_approve_kern(client):
+    """POST /admin/freigaben (Admin-Session) gibt eine offene Anfrage frei
+    und WIEDERVERWENDET dabei den Kern des bestehenden POST /admin/approve:
+    Benutzerkonto entsteht (falls nötig), Einladungscode wird gebunden,
+    Anfrage läuft auf 'approved'. Der Kern wird als GLEICHER Funktions-
+    aufruf geteilt (struktureller Beweis, kein kopierter Codepfad)."""
+    import inspect
+
+    import app.routes_admin as modul
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    db_pfad = client.app.state.settings.db_path
+    seed_pending(db_pfad, "wartend@example.org")
+
+    resp = client.post("/admin/freigaben", json={"email": "wartend@example.org"})
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["email"] == "wartend@example.org"
+    assert payload["code"]
+
+    conn = sqlite3.connect(db_pfad)
+    try:
+        nutzer_id = conn.execute(
+            "SELECT id FROM users WHERE email = ?", ("wartend@example.org",)
+        ).fetchone()[0]
+        code_zeile = conn.execute(
+            "SELECT user_id, used_at FROM invite_codes WHERE code = ?",
+            (payload["code"],),
+        ).fetchone()
+        assert code_zeile[0] == nutzer_id and code_zeile[1] is None
+    finally:
+        conn.close()
+    assert pending_status(db_pfad, "wartend@example.org") == "approved"
+
+    # Strukturbeweis REUSE: beide Endpunkte fahren durch denselben Kern.
+    quelle = inspect.getsource(modul)
+    for aufrufer in ("def freigabe_kern(", "freigabe_kern(conn",):
+        assert aufrufer in quelle, f"Fehlender geteilter Kern: {aufrufer}"
+    approve_body = inspect.getsource(modul.approve_freigeben)
+    panel_body = inspect.getsource(modul.panel_freigabe)
+    kern_name = "freigabe_kern"
+    for name, quelle_teil in (("approve", approve_body), ("panel", panel_body)):
+        assert kern_name in quelle_teil, (
+            f"Endpunkt {name} ruft den geteilten Freigabe-Kern nicht")
+
+
+def test_panel_freigabe_fehlerfaelle(client):
+    """Freigabe ohne/unter Nicht-Admin-Session → 404 (Ratbarkeit);
+    leere E-Mail → 422 (Vertrag des bestehenden /admin/approve-Kerns)."""
+    from test_admin_panel import EMAIL_NORMAL, als_angemeldet
+
+    resp = client.post("/admin/freigaben", json={"email": "x@example.org"})
+    assert resp.status_code == 404
+
+    als_angemeldet(client, EMAIL_NORMAL, is_admin=False, token="tok-nutzer")
+    assert client.post(
+        "/admin/freigaben", json={"email": "x@example.org"}
+    ).status_code == 404
+
+    als_angemeldet(client, "chef@example.org", is_admin=True, token="tok-chef")
+    assert client.post("/admin/freigaben", json={"email": "  "}).status_code == 422
