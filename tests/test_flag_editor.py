@@ -240,3 +240,71 @@ def test_put_flags_gates_404_nicht_admin_ohne_session_unbekannte_id(client):
     resp = put_flags(client, 999)
     assert resp.status_code == 404
     assert resp.json() == unbekannt == {"detail": "Not Found"}
+
+
+# ══════════ Seam (3): Letzter-Admin-Schutz (bindend, Issue #21) ══════════
+
+
+def test_letzter_admin_kann_sich_nicht_selbst_entadminieren(client):
+    """DER letzte Admin (einziger mit is_admin=1) wird beim Versuch, sich
+    im Satz selbst zu degradieren, mit 409 abgewiesen: Key + Platzhalter
+    (TB-23-Policy, KEIN Fertigsatz). Nichts wird mutiert — weder is_admin
+    noch die übrigen Flags des Satzes."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    db_pfad = client.app.state.settings.db_path
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+
+    # Selbstversuch des EINZIGEN Admins:
+    resp = put_flags(client, 1, flags_dict(upload=True, is_admin=False))
+    assert resp.status_code == 409
+    koerper = resp.json()["detail"]
+    assert koerper["key"] == KEY_LETZTER_ADMIN
+    assert koerper["platzhalter"] == {"email": EMAIL_ADMIN}
+
+    # Atomar: auch die Flag-Abwichungen des abgewiesenen Satzes sind draußen.
+    zeile = benutzer_zeile(db_pfad, 1)
+    assert zeile["is_admin"] == 1, "Der letzte Admin muss Admin bleiben"
+    assert zeile["upload"] == 0
+    assert admin_anzahl(db_pfad) == 1
+
+
+def test_letzter_admin_kann_andere_flags_ohne_degrierung_setzen(client):
+    """Der Schutz greift NUR bei Degradierung: der letzte Admin darf sich
+    selbst flags setzen, solange is_admin TRUE bleibt (volle Kontrolle
+    über die eigenen sechs Flags)."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    db_pfad = client.app.state.settings.db_path
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+
+    satz = flags_dict(download=True, is_admin=True)
+    resp = put_flags(client, 1, satz)
+    assert resp.status_code == 200
+    zeile = benutzer_zeile(db_pfad, 1)
+    assert zeile["is_admin"] == 1 and zeile["download"] == 1
+
+
+def test_zwei_admins_einer_degriert_den_anderen_klappt(client):
+    """Fall aus der Akzeptanz: 2 Admins, EINER degradiert den ANDEREN —
+    das MUSS klappen (200); erst danach ist der übrig bleibende Admin
+    'letzter Admin' und ein Selbst-Degradieren stößt auf den Schutz."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet, seed_nutzer
+
+    db_pfad = client.app.state.settings.db_path
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    kollege_id = seed_nutzer(db_pfad, "kollege@example.org", is_admin=True)
+    assert admin_anzahl(db_pfad) == 2
+
+    resp = put_flags(client, kollege_id, flags_dict(edit_description=True,
+                                                    is_admin=False))
+    assert resp.status_code == 200
+    assert resp.json()["is_admin"] is False
+    assert benutzer_zeile(db_pfad, kollege_id)["is_admin"] == 0
+    assert admin_anzahl(db_pfad) == 1
+
+    # Der Schutz ordnet sich sauber unter: jetzt ist EMAIL_ADMIN
+    # letzter Admin — sein eigener Selbstversuch läuft in den 409:
+    verzweifelt = put_flags(client, 1, flags_dict(is_admin=False))
+    assert verzweifelt.status_code == 409
+    assert verzweifelt.json()["detail"]["key"] == KEY_LETZTER_ADMIN
