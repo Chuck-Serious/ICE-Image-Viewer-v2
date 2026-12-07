@@ -92,3 +92,23 @@ def test_werte_sind_nichtleere_strings_mit_sauberer_platzhalter_syntax():
                 assert namen == namen_pro_key[schluessel], (
                     f"Platzhalter von '{schluessel}' weichen in {sprache}.json ab"
                 )
+
+
+#: TB-26b (#31): der neue Keyspace der Ansichtsoption 'Nur Geloeschte'
+#: samt Restore-Aktion — Identität in ALLEN VIER Sprachen via dem
+#: allgemeinen Keymengen-Test oben sichergestellt; dieser Test nagelt
+#: zusaetzlich das VORHANDENSEIN (Verschwinden soll laut schlagen).
+GELOESCHTE_KEYS = frozenset({
+    "geloeschte.option",
+    "geloeschte.knopf",
+    "geloeschte.hinweis_datei_fehlt",
+    "geloeschte.tooltip",
+    "geloeschte.wiederherstellen_ok",
+})
+
+
+def test_geloeschte_keyspace_in_allen_vier_sprachen():
+    for sprache in SPRACHEN:
+        keys = set(_flach(_lade(sprache)))
+        fehlen = GELOESCHTE_KEYS - keys
+        assert not fehlen, f"{sprache}.json fehlt: {sorted(fehlen)}"

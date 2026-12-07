@@ -22,6 +22,7 @@ echte Temp-SQLite, Weichloeschung ueber den EINEN echten Ingest-Pfad
 (Datei entfernen + Rescan) — kein Mocking (ADR-0006).
 """
 
+import pathlib
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,6 +34,8 @@ from app.main import create_app
 from app.schema import FLAG_COLUMNS
 from app.security import hash_token
 from tests.catalog_testutil import JPG_BYTES, make_jpg
+
+WEB_DIR = pathlib.Path(__file__).resolve().parents[1] / "app" / "static"
 
 TOKEN_ADMIN = "tb26-token-admin"
 TOKEN_NORMAL = "tb26-token-normal"
@@ -358,3 +361,36 @@ def test_restore_aktiven_eintrags_und_unbekannten_pfads_404(geloeschte_welt):
     assert client.post(
         "/api/albums/Urlaub/restore/../etc/passwd"  # Pfadsicherheit
     ).status_code == 404
+
+
+# ---------- S7: Ansicht-Dropdown-Option 'Nur Geloeschte', admin-conditional
+#            (serverseitiges Conditional-Render, TB-19a-panel_verfuegbar-
+#            Muster: kein FE-Leak, Nicht-Admins/anonym sehen die Option gar
+#            nicht erst im HTML).
+
+
+def _html_fuer(cookies_client, token):
+    cookies_client.cookies.set("device_token", token)
+    return cookies_client.get("/").text
+
+
+def test_ansichtsoption_geloeschte_nur_im_admin_html(geloeschte_welt):
+    html = _html_fuer(geloeschte_welt.client, TOKEN_ADMIN)
+    assert 'value="geloeschte"' in html
+
+
+def test_ansichtsoption_geloeschte_fehlt_beim_normalen_nutzer(geloeschte_welt):
+    html = _html_fuer(geloeschte_welt.client, TOKEN_NORMAL)
+    assert 'value="geloeschte"' not in html
+
+
+def test_ansichtsoption_geloeschte_fehlt_anonym(geloeschte_welt):
+    assert 'value="geloeschte"' not in geloeschte_welt.client.get("/").text
+
+
+def test_optionslabel_wird_per_i18n_zeichenkette_gesetzt():
+    """TB-23a-Mechanik: das Label ist KEIN hardcoded-DE-Literal im Template —
+    es wird nach dem i18n-Bootstrap aus TEXTE gesetzt (de.json-Key)."""
+    js = pathlib.Path(WEB_DIR / "js" / "viewer.js").read_text(encoding="utf-8")
+    assert 'option[value="geloeschte"]' in js
+    assert "TEXTE.filter_geloeschte" in js
