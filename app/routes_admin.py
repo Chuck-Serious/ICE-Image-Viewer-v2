@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from app.deps import get_connection
 from app.guards import require_admin as _guards_require_admin
-from app.i18n import fehlertext
+from app.i18n import anfangssprache, fehlertext
 from app.logo_pool import loesche_logo, pool_auflistung, speichere_logo
 from app.medienstamm import letzte_rescan_statistik
 from app.routes_auth import normalisiere_email, sitzung_aus_cookie
@@ -54,16 +54,19 @@ def liste_offene_anfragen(conn=Depends(get_connection)) -> dict:
 
 
 @router.post("/approve")
-def approve_freigaben(payload: EmailIn, conn=Depends(get_connection)) -> dict:
+def approve_freigaben(payload: EmailIn, request: Request,
+                      conn=Depends(get_connection)) -> dict:
     """Pendant des Panel-Endpunkts mit X-Admin-Token-Gate (Automatisierung).
 
     Ruft denselben Freigabe-Kern wie POST /admin/freigaben (TB-19b):
     ein Codepfad, zwei Türen (Header-Token vs. Panel-Session).
     """
-    return freigabe_kern(conn, payload.email)
+    return freigabe_kern(conn, payload.email,
+                         request.headers.get("accept-language"))
 
 
-def freigabe_kern(conn, email_roh: str) -> dict:
+def freigabe_kern(conn, email_roh: str,
+                  accept_language: str | None = None) -> dict:
     """Gibt eine E-Mail frei und erzeugt einen weitergebenden Einösecode (ADR-0003).
 
     Existiert eine pending_request, wird sie auf 'approved' gesetzt. Der
@@ -74,6 +77,10 @@ def freigabe_kern(conn, email_roh: str) -> dict:
     /admin/approve als auch der panel-seitige POST /admin/freigaben
     (Session) fahren durch DIESEN einen Codepfad — „existierendes
     POST /admin/approve wiederverwenden“.
+
+    TB-23b (#27): Neuanlage durch Sprach-INIT — users.sprache erhält die
+    Stufe-2-Auflösung des requestseitigen Accept-Language-Kopfs, sonst
+    Fallback 'de' (app.i18n.anfangssprache).
     """
     email = normalisiere_email(email_roh)
     if not email:
@@ -89,8 +96,8 @@ def freigabe_kern(conn, email_roh: str) -> dict:
     if benutzer is None:
         moment = datetime.now(timezone.utc).isoformat()
         cursor = conn.execute(
-            "INSERT INTO users (email, created_at) VALUES (?, ?)",
-            (email, moment),
+            "INSERT INTO users (email, sprache, created_at) VALUES (?, ?, ?)",
+            (email, anfangssprache(accept_language), moment),
         )
         benutzer_id = cursor.lastrowid
     else:
@@ -188,14 +195,16 @@ def benutzerliste(conn=Depends(get_connection)) -> dict:
 
 
 @panel_api_router.post("/admin/freigaben")
-def panel_freigabe(payload: EmailIn, conn=Depends(get_connection)) -> dict:
+def panel_freigabe(payload: EmailIn, request: Request,
+                   conn=Depends(get_connection)) -> dict:
     """Freigabe einer pending-Anmeldung aus dem Panel (TB-19b, Issue #20).
 
     REUSE: fährt durch denselben Freigabe-Kern wie das bestehende
     POST /admin/approve (freigabe_kern) — Konto + Einladungscode +
     'approved', nur eben hinter der Panel-Session statt dem Header-Token.
     """
-    return freigabe_kern(conn, payload.email)
+    return freigabe_kern(conn, payload.email,
+                         request.headers.get("accept-language"))
 
 
 @panel_api_router.post("/admin/sperren/{benutzer_id}")
@@ -564,11 +573,16 @@ class NewUserIn(BaseModel):
 
 
 @router.post("/users", status_code=201)
-def lege_benutzer_an(payload: NewUserIn, conn=Depends(get_connection)) -> dict:
+def lege_benutzer_an(payload: NewUserIn, request: Request,
+                     conn=Depends(get_connection)) -> dict:
     """Trägt einen Benutzer vorab mit Flags ein und erzeugt seinen Einösecode (ADR-0003).
 
     Dies ist der Weg „Admin hinterlegt E-Mails vorab“: Der Account existiert
     ab sofort mit seinen Flags, erst die Einlösung des Codes legt ein Gerät an.
+
+    TB-23b (#27): users.sprache per Sprach-INIT bei Neuanlage — Stufe-2-
+    Auflösung des anlegenden Accept-Language-Kopfs, sonst 'de' (siehe
+    app.i18n.anfangssprache).
     """
     email = normalisiere_email(payload.email)
     if not email:
@@ -580,9 +594,10 @@ def lege_benutzer_an(payload: NewUserIn, conn=Depends(get_connection)) -> dict:
     spalten = ",".join(FLAG_COLUMNS)
     platzhalter = ",".join("?" * len(FLAG_COLUMNS))
     cursor = conn.execute(
-        f"INSERT INTO users (email, {spalten}, is_admin, created_at)"
-        f" VALUES (?, {platzhalter}, ?, ?)",
-        (email, *flag_werte.values(), int(payload.is_admin),
+        f"INSERT INTO users (email, sprache, {spalten}, is_admin, created_at)"
+        f" VALUES (?, ?, {platzhalter}, ?, ?)",
+        (email, anfangssprache(request.headers.get("accept-language")),
+         *flag_werte.values(), int(payload.is_admin),
          datetime.now(timezone.utc).isoformat()),
     )
 

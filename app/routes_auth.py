@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app.deps import get_connection, get_settings
+from app.i18n import ANGEBOT_SPRAECHEN, anfangssprache
 from app.security import (
     COOKIE_MAX_AGE_SECONDS,
     COOKIE_NAME,
@@ -124,6 +125,22 @@ def redeem(payload: RedeemIn, response: Response, request: Request,
             detail={"key": KEY_GESPERRT, "platzhalter": {"email": benutzer_zeile["email"]}},
         )
 
+    # TB-23b (#27): Accept-Language-INIT im Signup-/Einlöse-Pfad — die
+    # EINlösende Person spricht hier zum ersten Mal mit eigenem Browser-
+    # Kopf. Griffe bewusst NUR bei users.sprache NULL (Vorschreib-/Alt-
+    # bestand, vor TB-23b erzeugt): Eine bereits getroffene Wahl bleibt
+    # unangetastet.
+    sprach_zeile = conn.execute(
+        "SELECT sprache FROM users WHERE id = ?",
+        (code_zeile["user_id"],),
+    ).fetchone()
+    if sprach_zeile["sprache"] is None:
+        conn.execute(
+            "UPDATE users SET sprache = ? WHERE id = ?",
+            (anfangssprache(request.headers.get("accept-language")),
+             code_zeile["user_id"]),
+        )
+
     token = generate_device_token()
     moment = jetzt_iso()
     conn.execute(
@@ -177,7 +194,49 @@ def me(request: Request, conn=Depends(get_connection)) -> dict:
         "is_admin": bool(sitzung["is_admin"]),
         "device_label": sitzung["device_label"],
         "flags": user_flags(sitzung),
+        # TB-23b (#27): gespeicherte Sprachwahl (NULL = keine eigene Wahl
+        # getroffen) — das FE kann sie für Persistenz-Checks ablesen.
+        "sprache": sitzung["sprache"],
     }
+
+
+class SpracheIn(BaseModel):
+    """Body von PUT /auth/me/sprache."""
+
+    sprache: str
+
+
+@router.put("/me/sprache")
+def setze_meine_sprache(payload: SpracheIn, request: Request,
+                        conn=Depends(get_connection)) -> dict:
+    """Persistiert die Sprachwahl des angemeldeten Benutzers (TB-23b, #27).
+
+    ORTSENTSCHEID (Issue bietet 'PATCH /api/users/me/sprache' oder eine
+    bestehende User-Settings-Route an): Diese Route lebt bewusst neben
+    ``GET /auth/me`` im auth-Router — dieselbe sitzung_aus_cookie-Naht,
+    kein zweites Rollenmodell, kein neuer Router; „/api"-Prefix bleibt
+    den Katalog-/Views-Endpoints vorbehalten.
+
+    Persistenzziel ist ``users.sprache`` (Spalte existiert seit TB-23a) —
+    die Wahl überlebt damit Session-Clear und Neuanmeldung. Ohne gültige
+    Session 401; eine nicht angebotene Marke → 422 und KEINE Mutation.
+    Akzeptiert werden die Häuskonvention-Normalformen (kleingeschrieben,
+    '_' ↔ '-', getrimmt) der vier Angebotssprachen.
+    """
+    sitzung = sitzung_aus_cookie(request, conn)
+    if sitzung is None:
+        raise HTTPException(status_code=401, detail="Kein gültiges Gerätetoken")
+
+    marke = payload.sprache.strip().lower().replace("_", "-")
+    if marke not in ANGEBOT_SPRAECHEN:
+        raise HTTPException(status_code=422, detail="Unbekannte Sprache")
+
+    conn.execute(
+        "UPDATE users SET sprache = ? WHERE id = ?",
+        (marke, sitzung["id"]),
+    )
+    conn.commit()
+    return {"sprache": marke}
 
 
 @router.post("/logout")
