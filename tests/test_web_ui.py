@@ -389,6 +389,32 @@ def test_enter_bestätigt_einstellungen_und_leerzustand_bedienbar():
             "Doppelausloesung (natives Aktivieren + schliesseZone)")
 
 
+def test_paneele_schliessen_sich_gegenseitig():
+    """User-Entscheid 2026-12-07 (Mobile-Landscape-Screenshot, Build
+    5d6248f549): Es darf NIE eine Situation geben, in der Einstellungen
+    UND Metadaten gleichzeitig offen sind — egal Hoch-/Querformat oder
+    PC. Bisher: oeffneZone() entfernte die Gegenzone nie, und der
+    'leer-gesehen'-Uebergang (darstelleStreifen) liess offene Metadaten
+    MIT ALTbestand ueber dem Leerzustand-Overlay stehen. Gefordert:
+    1) oeffneZone() schliesst die jeweils andere Zone.
+    2) Beide leeren-Mengen-Zweige in darstelleStreifen schliessen die
+       Metadaten-Zone, bevor das Overlay erscheint."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+
+    oz = js.split("function oeffneZone")[1].split("async function schliesseZone")[0]
+    assert 'schliesseZone("' in oz and ".hidden = true" in oz, (
+        "oeffneZone() schliesst die Gegenzone nicht — beide Paneele koennen "
+        "gleichzeitig offen sein (User-Entscheid 2026-12-07)")
+
+    ds = js.split("function darstelleStreifen")[1].split("function setzeZelle")[0]
+    erster_leer = ds.split('document.body.classList.add("leer-gesehen")')[1].split("return;")[0]
+    zweiter_leer = ds.split("const ursache =")[1].split("return;")[0]
+    for name, block in (("leer-gesehen-Zweig", erster_leer), ("alben-leer-Zweig", zweiter_leer)):
+        assert "offen-metadaten" in block or "schliesseZone" in block, (
+            f"{name}: offene Metadaten-Zone bleibt mit Altbestand ueber dem "
+            "Leerzustand-Overlay stehen (Review-Offenpunkt, User-Entscheid)")
+
+
 def test_anmeldeseite_ruhig_und_badge_kopierbar():
     """User-Reports 2026-12-06 (Build 285314b24c ist ein Schritt zurück):
     1) Anmeldeseite: KEIN Rand-Hotspot öffnet Zonen (oeffneZone-Guard).
