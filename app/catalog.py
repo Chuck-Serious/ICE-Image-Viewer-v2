@@ -14,6 +14,7 @@ import sqlite3
 from datetime import datetime, timezone
 
 from app.media_scan import album_of
+from app.views_state import ensure_views_schema
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS images (
@@ -26,6 +27,11 @@ CREATE TABLE IF NOT EXISTS images (
     deleted_at  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_images_album ON images(album);
+
+-- Quersicht 'Alle Alben' (TB-17): LIKE-freie Querliste ohne Album-Bound
+-- laeuft sortiert nach (album, path_rel) ueber den gesamten Bestand –
+-- zusammengesetzter Index macht Paging dort zu einem Indexbereichs-Scan.
+CREATE INDEX IF NOT EXISTS idx_images_album_path_rel ON images(album, path_rel);
 
 -- Privat-Markierung (TB-5, ADR-0006): GLOBAL pro Bild, nicht pro
 -- Benutzer. marked_by traegt den LETZTEN Markierer (Upsert); die
@@ -162,6 +168,27 @@ def list_albums(
     return [{"album": album, "image_count": zahl} for album, zahl in zeilen]
 
 
+def _sichtbarkeits_filter(
+    betrachter_id: int | None, ist_admin: bool
+) -> tuple[str, tuple]:
+    """SQL-Fragment, das private Bilder fuer Nicht-Berechtigte ausblendet.
+
+    ADR-0006-Regel 1:1 wie im Einzelalbum-Endpoint: Admin sieht alles;
+    sonst gilt "aktuelle Markiererin ja, alle anderen nein" – Anonymous
+    (betrachter_id None) sieht kein privates Bild. Die existenzielle
+    Nicht-Ratbarkeit zieht durch ALLE Listen und Meta-Auswertungen
+    (inkl. Quersicht-Kandidatenmenge, TB-17).
+    """
+    if ist_admin:
+        return "", ()
+    einblick = betrachter_id if betrachter_id is not None else -1
+    return (
+        " AND NOT EXISTS (SELECT 1 FROM private_marks pm"
+        "     WHERE pm.image_id = i.id AND pm.marked_by != ?)",
+        (einblick,),
+    )
+
+
 def list_images_page(
     conn: sqlite3.Connection,
     album: str,
@@ -179,16 +206,7 @@ def list_images_page(
     ebenfalls nur die sichtbaren Bilder (differenzierte Sicht).
     """
     ensure_schema(conn)
-    if ist_admin:
-        filter_sql = ""
-        filter_params: tuple = ()
-    else:
-        einblick = betrachter_id if betrachter_id is not None else -1
-        filter_sql = (
-            " AND NOT EXISTS (SELECT 1 FROM private_marks pm"
-            "     WHERE pm.image_id = i.id AND pm.marked_by != ?)"
-        )
-        filter_params = (einblick,)
+    filter_sql, filter_params = _sichtbarkeits_filter(betrachter_id, ist_admin)
     gesamt = conn.execute(
         "SELECT COUNT(*) FROM images i"
         " WHERE i.album = ? AND i.deleted_at IS NULL" + filter_sql,
@@ -231,4 +249,118 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
         "path_rel": zeile[1],
         "album": zeile[2],
         "taken_at": zeile[3],
+    }
+
+
+#: Technikordner-Pseudoalbum (User-Entscheid 2026-12-07): '#root' bleibt
+#: aus jeder Quersicht draussen – der Stamm ist Technik (Logo.png), die
+#: API-Einzelalbum-Adresse bleibt davon unangetastet.
+QUERSICHT_ROOT_AUSGESCHLOSSEN = "#root"
+
+#: Deckel fuer ungegesehene Kandidaten der Quersicht (TB-17, 1:1 wie die
+#: clientseitige 'ungesehen'-Bedeutung im Einzelalbum): Der Server uebergibt
+#: vom Filter 'ungesehen' nur die ERSTEN 1000 ungegesehenen Kandidaten; die
+#: Gesamtzahl steht daneben im Meta, der Zuschnitt wird dokumentiert.
+UNGESEHEN_KANDIDATEN_DECKEL = 1000
+
+
+def list_all_images_page(
+    conn: sqlite3.Connection,
+    page: int,
+    page_size: int,
+    *,
+    betrachter_id: int | None = None,
+    ist_admin: bool = False,
+) -> dict:
+    """Eine Seite Bilder QUER ueber alle Alben (TB-17, eigener Endpoint).
+
+    Eigene Semantik statt '%'-Album-Konvention: alle aktiven, fuer den
+    Betrachter sichtbaren Bilder, sortiert nach (album, path_rel), sauber
+    paginiert – auch bei 20k+ Bildern kein 'alles laden'. '#root' taucht
+    nicht auf. Privatbilder sind fuer Nicht-Berechtigte vollstaendig
+    ausgeblendet (ADR-0006, Existenz weder im Body noch in der
+    Kandidatenmenge ratbar).
+
+    Response-Meta dokumentiert den 1000er-Deckel fuer ungegesehene
+    Kandidaten: Der Clientfilter 'ungesehen' bleibt clientseitig (wie im
+    Einzelalbum); damit er in der Quersicht Bedeutung behaelt, liefert
+    der Server zusaetzlich nur die ersten 1000 ungegesehenen Kandidaten
+    (gleiche Sichtbarkeits-/Sortierregeln) samt Gesamtzahl und Kuerzungs-
+    vermerk. Für anonyme Betrachtung ist jedes sichtbare Bild ungegesehen
+    (kein Nutzerzustand existiert).
+    """
+    ensure_schema(conn)
+    ensure_views_schema(conn)
+    filter_sql, filter_params = _sichtbarkeits_filter(betrachter_id, ist_admin)
+
+    gesamt = conn.execute(
+        "SELECT COUNT(*) FROM images i"
+        " WHERE i.deleted_at IS NULL AND i.album != ?" + filter_sql,
+        (QUERSICHT_ROOT_AUSGESCHLOSSEN, *filter_params),
+    ).fetchone()[0]
+
+    offset = (page - 1) * page_size
+    zeilen = conn.execute(
+        "SELECT i.path_rel, i.album, i.taken_at FROM images i"
+        " WHERE i.deleted_at IS NULL AND i.album != ?" + filter_sql +
+        " ORDER BY i.album, i.path_rel LIMIT ? OFFSET ?",
+        (QUERSICHT_ROOT_AUSGESCHLOSSEN, *filter_params, page_size, offset),
+    ).fetchall()
+
+    # 1000er-Deckel: ungegesehene Kandidaten serverseitig begrenzt liefern.
+    if betrachter_id is None:
+        # Kein Nutzerzustand => alles Sichtbare ist ungegesehen.
+        ungegesehen_gesamt = gesamt
+        kandidaten_zeilen = conn.execute(
+            "SELECT i.path_rel FROM images i"
+            " WHERE i.deleted_at IS NULL AND i.album != ?" + filter_sql +
+            " ORDER BY i.album, i.path_rel LIMIT ?",
+            (QUERSICHT_ROOT_AUSGESCHLOSSEN, *filter_params,
+             UNGESEHEN_KANDIDATEN_DECKEL),
+        ).fetchall()
+    else:
+        join_param: tuple = (betrachter_id,)
+        ungegesehen_gesamt = conn.execute(
+            "SELECT COUNT(*) FROM images i"
+            " LEFT JOIN image_views v ON v.image_id = i.id AND v.user_id = ?"
+            " WHERE i.deleted_at IS NULL AND i.album != ?"
+            " AND v.image_id IS NULL" + filter_sql,
+            (*join_param, QUERSICHT_ROOT_AUSGESCHLOSSEN, *filter_params),
+        ).fetchone()[0]
+        kandidaten_zeilen = conn.execute(
+            "SELECT i.path_rel FROM images i"
+            " LEFT JOIN image_views v ON v.image_id = i.id AND v.user_id = ?"
+            " WHERE i.deleted_at IS NULL AND i.album != ?"
+            " AND v.image_id IS NULL" + filter_sql +
+            " ORDER BY i.album, i.path_rel LIMIT ?",
+            (*join_param, QUERSICHT_ROOT_AUSGESCHLOSSEN, *filter_params,
+             UNGESEHEN_KANDIDATEN_DECKEL),
+        ).fetchall()
+    kandidaten = [zeile[0] for zeile in kandidaten_zeilen]
+
+    return {
+        "page": page,
+        "page_size": page_size,
+        "total": gesamt,
+        "items": [
+            {"path_rel": p, "album": a, "taken_at": t}
+            for p, a, t in zeilen
+        ],
+        "meta": {
+            "modus": "quersicht",
+            "root_ausgeschlossen": True,
+            "ungesehen": {
+                "deckel": UNGESEHEN_KANDIDATEN_DECKEL,
+                "gesamt": ungegesehen_gesamt,
+                "gekuerzt": ungegesehen_gesamt > len(kandidaten),
+                "kandidaten": kandidaten,
+                "hinweis": (
+                    "Filter 'ungesehen' bleibt clientseitig (wie im "
+                    "Einzelalbum); der Server uebergibt nur die ersten "
+                    f"{UNGESEHEN_KANDIDATEN_DECKEL} ungegesehenen Kandidaten "
+                    "der Quersicht (sortiert nach album, path_rel) – "
+                    "'gesamt' zaehlt weiter ehrlich."
+                ),
+            },
+        },
     }

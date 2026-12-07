@@ -549,3 +549,111 @@ def test_nachbar_captions_frei_von_badge_und_ueberhang():
     mobil_block = _re.search(r"@media \(max-width:\s*720px\)(.*)", css, _re.S)
     assert mobil_block and "calc(8% - 6px)" in mobil_block.group(1), (
         "Mobil-Nachbarzelle: Basis+Gap müssen exakt 100% ergeben")
+
+
+# ══════════════════════ TB-17: Quersicht 'Alle Alben' ══════════════════════
+
+ALLE_ALBEN_TESTFENSTER = 900  # großzügiges Fenster für Anker-Slices (>800)
+
+
+def test_quersicht_dropdown_option_und_texte_key():
+    """TB-17 Akzeptanz: Das Album-Dropdown bietet zusätzlich 'Alle Alben':
+    Konstante ALLE_ALBEN existiert, TEXTE-Key 'alle_alben' ist gepflegt
+    (deutsch hardcoded) und ladeAlben() hängt die Option vorne an."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    import re as _re
+    assert _re.search(r'const\s+ALLE_ALBEN\s*=\s*"alle_alben"', js), (
+        "Konstante ALLE_ALBEN fehlt (Dropdown-Pseudoeintrag)")
+    texte_match = _re.search(r"const TEXTE = Object\.freeze\(\{(.{0,1600})", js, _re.S)
+    assert texte_match and 'alle_alben: "Alle Alben"' in texte_match.group(1), (
+        "TEXTE-Key 'alle_alben' fehlt oder trägt nicht den deutschen Text")
+    lade = js.split("async function ladeAlben")[1].split("async function wähleAlbum")[0]
+    assert "eintragAlle.value = ALLE_ALBEN" in lade, (
+        "Dropdown-Option 'Alle Alben' wird nicht angehängt")
+    assert "TEXTE.alle_alben" in lade, "Option nutzt nicht den TEXTE-Key"
+
+
+def test_quersicht_laedt_eigenen_endpoint_nicht_album_trick():
+    """Die Wahl von 'Alle Alben' lädt die Querliste über den EIGENEN
+    paginierten Endpoint (kein '%'-Album-Trick, kein 'alles laden'):
+    ladeNaechsteSeite() verzweigt auf GET /api/images/all?page=…
+    und merkt sich das Deckel-Meta."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    loader = js.split("async function ladeNaechsteSeite")[1].split("async function sicherstelleVorblick")[0]
+    assert "zustand.album === ALLE_ALBEN" in loader, (
+        "Quersicht-Zweig fehlt in ladeNaechsteSeite()")
+    assert "/api/images/all?page=" in loader, (
+        "Quersicht ruft nicht ihren eigenen paginierten Endpoint")
+    assert "page_size=${SEITENGROESSE}" in loader, (
+        "Quersicht-Seite nutzt nicht den bestehenden SEITENGROESSE-Chunk")
+    assert "\"%\"" not in loader, (
+        "Quersicht baut auf einen '%'-Album-Trick statt eigenem Endpoint")
+    assert "seite.meta" in loader and "ungesehen" in loader, (
+        "Deckel-Meta aus der Quersicht-Antwort wird nicht übernommen")
+    # Committsemantik bleibt beim Zuklappen der Einstellungszone (Naht):
+    commit = js.split("async function committiereEinstellungen")[1][:ALLE_ALBEN_TESTFENSTER]
+    assert "ALLE_ALBEN" in commit, (
+        "Album-/Quersichtwahl committet beim Zuklappen nicht über ALLE_ALBEN")
+
+
+def test_quersicht_nachbar_captions_album_prefix_ab_zweitem_album():
+    """Bindender User-Entscheid (TB-17): Filmstreifen-Neighbor-Captions
+    zeigen AB DEM 2. ALBUM einen Album-Präfix — property-verankerte Regex
+    über großzügige Anker-Fenster: Präfix entsteht genau, wenn der Nachbar
+    zu einem ANDEREN Album gehört als das aktuelle Bild; nur die
+    position:absolute-Captions der Nachbarn tragen ihn; die Mittenzelle
+    bleibt beschriftungsfrei."""
+    import re as _re
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    css = (WEB_STATIC / "css" / "viewer.css").read_text(encoding="utf-8")
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(encoding="utf-8")
+
+    # 1) Praefix-Logik ist property-verankert im Caption-Helper (großes Fenster):
+    helfer_match = _re.search(r"function setzeNachbarCaption.{0,%d}" % ALLE_ALBEN_TESTFENSTER,
+                              js, _re.S)
+    assert helfer_match, "Caption-Helfer der Quersicht fehlt"
+    helfer = helfer_match.group(0)
+    assert "item.album" in helfer and "albumDesAktuellen" in helfer, (
+        "Praefix bleibt nicht am Album-Property verankert")
+    assert "${item.album} · " in helfer or "${item.album}" in helfer, (
+        "Praefixformat (Albumname ·) fehlt")
+    assert "figcaption" in helfer and "dataset.grundtext" in helfer, (
+        "Grundtext der Caption wird nicht geschont")
+
+    # 2) Praefix hängt in darstelleStreifen an BEIDE Nachbarn, Anker >800 Zeichen:
+    ds_match = _re.search(r"setzeNachbarCaption\(ELEMENT\[\"bild-(links|rechts)\"\]"
+                          r"[\s\S]{0,%d}?setzeNachbarCaption\(ELEMENT\[\"bild-%s\"\]" %
+                          (ALLE_ALBEN_TESTFENSTER, r"(links|rechts)"), js)
+    assert ds_match, "Beide Neighbor-Captions erhalten keinen Album-Präfix"
+    assert "aktuell.album" in ds_match.group(0), (
+        "Praefix vergleicht nicht gegen das Album des aktuellen Bildes")
+
+    # 3) Bindende Bedingungen: Caption nur an Nachbarn, MITTELZELLE ohne Beschriftung:
+    aktuelle_zelle = _re.search(
+        r'<figure class="zelle aktuell"[^>]*>((?:(?!</figure>).)*)</figure>',
+        tpl, _re.S)
+    assert aktuelle_zelle and "<figcaption" not in aktuelle_zelle.group(1), (
+        "Mittenzelle trägt doch eine Beschriftung (User-Entscheid verletzt)")
+
+    # 4) Nur position:absolute-Captions: die Regel bleibt absolut UND hält
+    #    den Präfix hübsch in der schmalen Nachbarzelle (kein Umbruch/Überhang):
+    caption = _re.search(
+        r"\.zelle\.nachbar\.links\s+figcaption\s*,\s*\.zelle\.nachbar\.rechts"
+        r"\s+figcaption\s*\{([^}]*)\}", css)
+    assert caption, "Gemeinsame Caption-Regel der Nachbarzellen fehlt"
+    koerper = caption.group(1)
+    assert "position: absolute" in koerper, (
+        "Captions müssen position:absolute bleiben (bindender User-Entscheid)")
+    for eigenschaft in ("max-width", "white-space", "text-overflow"):
+        assert eigenschaft in koerper, (
+            f"Caption-Regel hält den Album-Präfix nicht in der Zelle ({eigenschaft})")
+
+
+def test_quersicht_toast_unterscheidet_wechsel():
+    """Bedienbarkeit: Erstes Wählen von 'Alle Alben' meldet sich mit
+        eigenem Text (Quersicht), Albumwechsel wie gehabt."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    commit = js.split("async function committiereEinstellungen")[1][:ALLE_ALBEN_TESTFENSTER]
+    assert "quersicht_gewechselt" in commit and "album_gewechselt" in commit
+    texte = js.split("const TEXTE = Object.freeze({")[1][:1600]
+    assert 'quersicht_gewechselt: "Quersicht über alle Alben geladen' in texte
