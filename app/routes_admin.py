@@ -5,7 +5,11 @@ X-Admin-Token gegen settings.admin_token (timing-sicher); die eigentliche
 Admin-Authentifizierung folgt in TB-3.
 """
 
+import re
+import shutil
+import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -365,6 +369,185 @@ def betriebsstatus(request: Request) -> dict:
         ),
         "letztes_rescan": letzte_rescan_statistik(),
     }
+
+
+# ════════ Nacht-Rescan-Timer-Ensure (TB-19f, Issue #24) ════════
+#
+# Drittes Tripel im Betriebsbereich: Aktivieren / Deaktivieren / Status
+# des systemd-USER-Timers ice-viewer-rescan (TB-14-Units aus deploy/,
+# Namen per tests/test_nacht_rescan.py verifiziert). Alles läuft im
+# BENUTZERKONTEXT (systemctl --user), NIEMALS mit sudo; Aktivierung
+# läuft ÜBERS PANEL, nie von Hand enablen. Die Aufrufe geschehen als
+# LIST-ARGV über subprocess.run, im Ganzen durch
+# tests/test_timer_ensure.py genagelt. Fehlercontainment:
+# Unit fehlt / systemd nicht erreichbar / gestoertes subprocess →
+# STRUKTURIERTE Fehlerantwort (Key + Platzhalter, TB-23-Policy), ein
+# App-Crash ist ausgeschlossen (breiter Fang im _systemctl-Seam).
+_UNIT_TIMER = "ice-viewer-rescan.timer"
+_UNIT_SERVICE = "ice-viewer-rescan.service"
+_UNIT_DEPLOY_VERZEICHNIS = Path(__file__).resolve().parent.parent / "deploy"
+_UNIT_INSTALL_VERZEICHNIS = Path.home() / ".config" / "systemd" / "user"
+
+
+class _SystemdFehler(Exception):
+    """Containment-Anker: der systemctl-Aufruf selbst scheiterte
+    (Binary fehlt, systemd-user nicht erreichbar, Timeout, …)."""
+
+
+class _UnitDateiFehler(Exception):
+    """Die Quelldatei der TB-14-Units fehlt im deploy/-Verzeichnis."""
+
+
+def _systemctl(argumente: list[str]) -> subprocess.CompletedProcess:
+    """Ein systemctl --user-Lauf: LIST-ARGV, capturen, KEINE Shell.
+
+    Jede Stoerung (FileNotFoundError, Timeout, …) wird hier gefangen und
+    als _SystemdFehler weitergereicht — die Endpunkte übersetzen sie in
+    die strukturierte Fehlerantwort, der Prozess crasht nie.
+    """
+    try:
+        return subprocess.run(
+            ["systemctl", "--user", *argumente],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+    except Exception as fehler:  # noqa: BLE001 — Containment per AC
+        raise _SystemdFehler(str(fehler)) from fehler
+
+
+def _units_installieren() -> None:
+    """Kopiert die TB-14-Units nach ~/.config/systemd/user/
+    (idempotent — copy2 überschreibt harmlos beim erneuten Aktivieren)."""
+    _UNIT_INSTALL_VERZEICHNIS.mkdir(parents=True, exist_ok=True)
+    for name in (_UNIT_SERVICE, _UNIT_TIMER):
+        quelle = _UNIT_DEPLOY_VERZEICHNIS / name
+        if not quelle.is_file():
+            raise _UnitDateiFehler(str(quelle))
+        shutil.copy2(quelle, _UNIT_INSTALL_VERZEICHNIS / name)
+
+
+def _lauf_oder_fehler(argumente: list[str], operation: str):
+    """Führt einen systemctl-Lauf aus und übersetzt rc != 0 in die
+    strukturierte Fehlerantwort (Key + {operation}-Platzhalter)."""
+    prozess = _systemctl(argumente)
+    if prozess.returncode != 0:
+        raise HTTPException(
+            status_code=503,
+            detail=fehlertext(
+                "admin.betrieb.timer.systemctl_fehlgeschlagen",
+                {"operation": operation},
+            ),
+        )
+    return prozess
+
+
+def _interpretiere_is_enabled(prozess: subprocess.CompletedProcess) -> str:
+    """Ausgabetok schlägt Returncode (Runtime-Finding TB-19f): systemctl
+    --user is-enabled meldet eine BEKANNTE, nicht aktivierte Unit als
+    'disabled' mit rc=1 — die Ausgabe zählt. Nur ohne jede Ausgabe
+    (systemd kennt die Unit nicht) → 'nicht-installiert'."""
+    ausgabe = (prozess.stdout or "").strip()
+    if ausgabe:
+        return ausgabe.splitlines()[0]
+    return "nicht-installiert"
+
+
+def _interpretiere_is_active(prozess: subprocess.CompletedProcess) -> str:
+    """wörtlicher Active-State ('active'/'inactive'/'unknown'…);
+    ohne Ausgabe ehrlich 'unbekannt'."""
+    ausgabe = (prozess.stdout or "").strip()
+    return ausgabe.splitlines()[0] if ausgabe else "unbekannt"
+
+
+_KALENDER_ZEIT_MUSTER = re.compile(r"\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}")
+
+
+def _parse_naechster_lauf(list_timers_ausgabe: str) -> str | None:
+    """Nächsten Lauf aus list-timers-Spalte NEXT ziehen (Kalenderzeit
+    YYYY-MM-DD HH:MM:SS — spaltenfreies Muster, sprachrobust); keine
+    Datenzeile → None."""
+    treffer = _KALENDER_ZEIT_MUSTER.search(list_timers_ausgabe or "")
+    return treffer.group(0) if treffer else None
+
+
+@betrieb_router.get("/timer")
+def timer_status() -> dict:
+    """Tripel-Status (TB-19f): is-enabled + is-active + list-timers
+    (--no-legend) zum Nacht-Rescan-Timer; Antwort {'zustand'
+    ('aktiv'/'inaktiv'/'nicht-installiert'), 'is_enabled', 'is_active',
+    'naechster_lauf' (YYYY-MM-DD HH:MM:SS | None)}. systemd nicht
+    erreichbar → strukturierte Fehlerantwort (503)."""
+    try:
+        is_enabled = _interpretiere_is_enabled(
+            _systemctl(["is-enabled", _UNIT_TIMER]))
+        is_active = _interpretiere_is_active(
+            _systemctl(["is-active", _UNIT_TIMER]))
+        naechster_lauf = _parse_naechster_lauf(
+            _systemctl(
+                ["list-timers", "--no-legend", _UNIT_TIMER]).stdout or "")
+    except _SystemdFehler as fehler:
+        raise HTTPException(
+            status_code=503,
+            detail=fehlertext(
+                "admin.betrieb.timer.systemd_unerreichbar",
+                {"meldung": str(fehler)},
+            ),
+        ) from fehler
+    if is_enabled == "nicht-installiert":
+        zustand = "nicht-installiert"
+    elif is_active == "active":
+        zustand = "aktiv"
+    else:
+        zustand = "inaktiv"
+    return {
+        "zustand": zustand,
+        "is_enabled": is_enabled,
+        "is_active": is_active,
+        "naechster_lauf": naechster_lauf,
+    }
+
+
+@betrieb_router.post("/timer/aktivieren")
+def timer_aktivieren() -> dict:
+    """Panelseitige Aktivierung (Issue #24-AC, 'nie von Hand enablen'):
+    Units → ~/.config/systemd/user/, daemon-reload, enable --now — im
+    User-Kontext (systemctl --user), ohne sudo. Fehler → strukturiert
+    (unit_fehlt / systemd_unerreichbar / systemctl_fehlgeschlagen)."""
+    try:
+        _units_installieren()
+        _lauf_oder_fehler(["daemon-reload"], "daemon-reload")
+        _lauf_oder_fehler(["enable", "--now", _UNIT_TIMER], "enable")
+    except _UnitDateiFehler as fehler:
+        raise HTTPException(
+            status_code=503,
+            detail=fehlertext("admin.betrieb.timer.unit_fehlt",
+                              {"datei": Path(str(fehler)).name}),
+        ) from fehler
+    except _SystemdFehler as fehler:
+        raise HTTPException(
+            status_code=503,
+            detail=fehlertext("admin.betrieb.timer.systemd_unerreichbar",
+                              {"meldung": str(fehler)}),
+        ) from fehler
+    return {"name": _UNIT_TIMER, "aktiviert": True}
+
+
+@betrieb_router.post("/timer/deaktivieren")
+def timer_deaktivieren() -> dict:
+    """Panelseitige Deaktivierung: disable --now (User-Kontext, kein
+    sudo). Die Unit-Dateien in ~/.config/systemd/user/ BLEIBEN bewusst
+    liegen (Issue-AC) — hier wird nichts gelöscht."""
+    try:
+        _lauf_oder_fehler(["disable", "--now", _UNIT_TIMER], "disable")
+    except _SystemdFehler as fehler:
+        raise HTTPException(
+            status_code=503,
+            detail=fehlertext("admin.betrieb.timer.systemd_unerreichbar",
+                              {"meldung": str(fehler)}),
+        ) from fehler
+    return {"name": _UNIT_TIMER, "deaktiviert": True}
 
 
 class NewUserIn(BaseModel):
