@@ -159,10 +159,18 @@
     ELEMENT["betrieb-stat-updated"].textContent = String(statistik.updated);
     ELEMENT["betrieb-stat-deleted-soft"].textContent =
       String(statistik.deleted_soft);
-    ELEMENT["betrieb-stat-herkunft"].textContent =
-      text(`herkunft_${statistik.herkunft ?? ""}`);
+    /* Herkunft-Label: bekanntes Kürzel → TEXTE, sonst ehrlich "–"
+       (die /rescan-Antwort trägt ihr Kürzel erst im Status-Cache). */
+    ELEMENT["betrieb-stat-herkunft"].textContent = herkunftsLabel(
+      statistik.herkunft);
     ELEMENT["betrieb-stat-zeitpunkt"].textContent = statistik.zeitpunkt ?? "–";
     ELEMENT["betrieb-rescan-statistik"].hidden = false;
+  }
+
+  function herkunftsLabel(kuerzel) {
+    const schluessel = `herkunft_${kuerzel ?? ""}`;
+    return Object.prototype.hasOwnProperty.call(BETRIEB_TEXTE, schluessel)
+      ? BETRIEB_TEXTE[schluessel] : "–";
   }
 
   async function ladeBetriebsstatus() {
@@ -176,10 +184,12 @@
         zustand.watcher_status;
       ELEMENT["betrieb-watcher-status"].textContent = text(schluessel);
       zeigeStatistik(zustand.letztes_rescan);
+      return zustand;
     } catch (fehler) {
       ELEMENT["betrieb-rescan-fehler"].textContent =
         text("status_laden_fehler");
       ELEMENT["betrieb-rescan-fehler"].hidden = false;
+      return undefined;
     }
   }
 
@@ -193,11 +203,13 @@
       if (antwort.ok) {
         const statistik = await antwort.json();
         zeigeStatistik(statistik);
+        /* Herkunft aus dem aufgefrischten Status holen (die Rohantwort
+           des /rescan-Endpoints trägt nur added/updated/deleted_soft): */
+        const frisch = await ladeBetriebsstatus();
         ELEMENT["betrieb-rescan-fehler"].textContent = text("rescan_erfolg", {
-          herkunft: text(`herkunft_${statistik.herkunft ?? ""}`),
+          herkunft: herkunftsLabel(frisch?.letztes_rescan?.herkunft),
         });
         ELEMENT["betrieb-rescan-fehler"].hidden = false;
-        void ladeBetriebsstatus(); // Watcher-Zustand auffrischen
       } else if (antwort.status === 500) {
         /* guarded_rescan-Kern: Stamm fehlt → Skip, nichts mutiert. */
         ELEMENT["betrieb-rescan-fehler"].textContent = text("rescan_skip");
