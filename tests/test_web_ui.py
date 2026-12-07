@@ -376,6 +376,18 @@ def test_enter_bestätigt_einstellungen_und_leerzustand_bedienbar():
     assert "offen-einstellungen" in bl_att, \
         "blaettere() schliesst offene Einstellungen nicht"
 
+    # 4) Enter-Doppelausloesung (Review 2026-12-07, beide Pruefer):
+    #    Der Enter-Zweig darfb LOE nicht schliessen, wenn ein interaktives
+    #    Element den Fokus haelt — sonst feuert natives Aktivieren (Button-
+    #    Click, Select-Aufklappen, Input-Commit) UND Zonenschliessen mit
+    #    EINEM Tastendruck; auch beim Editieren in der Metadaten-Zone.
+    enter_abschnitt = js.split('"Enter"')[1][:500]
+    assert "TEXTAREA" in enter_abschnitt, "Enter-Ausschluss fehlt voellig"
+    for tag in ("BUTTON", "SELECT", "INPUT"):
+        assert tag in enter_abschnitt, (
+            f"Enter-Zweig schliesst die Zone trotz Fokus auf {tag} — "
+            "Doppelausloesung (natives Aktivieren + schliesseZone)")
+
 
 def test_anmeldeseite_ruhig_und_badge_kopierbar():
     """User-Reports 2026-12-06 (Build 285314b24c ist ein Schritt zurück):
