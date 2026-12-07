@@ -239,6 +239,9 @@
        wirkte wie ein defektes gesehen-Flag). */
     if (!sichtbare.length && zustand.ansichtsFilter === "ungesehen" && zustand.items.length) {
       document.body.classList.add("leer-gesehen");
+      // Paneele aufräumen (User-Entscheid 2026-12-07): offene Metadaten
+      // dürfen nicht mit Altbestand über dem Overlay stehen bleiben.
+      void schliesseZone("metadaten");
       zeigeLeerzustand(TEXTE.filter_alles_gesehen);
       ELEMENT["bild-img"].hidden = true;
       ELEMENT["bild-links"].hidden = true;
@@ -247,6 +250,9 @@
     }
     if (!sichtbare.length) {
       const ursache = zustand.items.length ? TEXTE.leer_ansicht_leer : TEXTE.leer_album_leer;
+      // Gleiche Aufräumregel (User-Entscheid 2026-12-07) wie im
+      // 'leer-gesehen'-Zweig: keine offene Metadaten-Zone im Leerzustand.
+      void schliesseZone("metadaten");
       zeigeLeerzustand(ursache);
       ELEMENT["bild-img"].hidden = true;
       ELEMENT["bild-links"].hidden = true;
@@ -453,12 +459,16 @@
 
   /* ── Zonen öffnen/schließen + COMMIT beim Zuklappen (ADR-0005) ────────── */
 
-  function oeffneZone(welche) {
+  async function oeffneZone(welche) {
     // Anmeldeseite: Garnichts klappt auf (weder Greifer noch Rand-Hotspot).
     if (document.body.classList.contains("vor-anmeldung")) return;
     // 'Alles gesehen': kein Bild → Metadaten ohne Gegenstand, nur die
     // Einstellungen reagieren.
     if (welche === "metadaten" && document.body.classList.contains("leer-gesehen")) return;
+    // User-Entscheid 2026-12-07: Paneele schliessen sich GEGENSEITIG —
+    // es gibt nie zwei offene Zonen (Mobile Hoch-/Querformat wie PC);
+    // gegen die Metadaten-Overlay-Deckung des Screenshot-Befunds.
+    await schliesseZone(welche === "einstellungen" ? "metadaten" : "einstellungen");
     const zone = ELEMENT[welche === "einstellungen" ? "zone-einstellungen" : "zone-metadaten"];
     if (zone) zone.hidden = false;
     document.body.classList.add(welche === "einstellungen" ? "offen-einstellungen" : "offen-metadaten");

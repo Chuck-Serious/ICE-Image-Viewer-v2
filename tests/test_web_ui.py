@@ -402,9 +402,11 @@ def test_paneele_schliessen_sich_gegenseitig():
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
 
     oz = js.split("function oeffneZone")[1].split("async function schliesseZone")[0]
-    assert 'schliesseZone("' in oz and ".hidden = true" in oz, (
+    assert "schliesseZone(" in oz, (
         "oeffneZone() schliesst die Gegenzone nicht — beide Paneele koennen "
         "gleichzeitig offen sein (User-Entscheid 2026-12-07)")
+    sz = js.split("async function schliesseZone")[1].split("async function committiereEinstellungen")[0]
+    assert ".hidden = true" in sz, "schliesseZone() versteckt die Zone nicht mehr"
 
     ds = js.split("function darstelleStreifen")[1].split("function setzeZelle")[0]
     erster_leer = ds.split('document.body.classList.add("leer-gesehen")')[1].split("return;")[0]
