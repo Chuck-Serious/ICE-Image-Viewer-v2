@@ -528,3 +528,49 @@ def test_dev_login_gesperrter_benutzer_abgewiesen_key(tmp_path):
         ok = autologin.post("/dev/login", json={"email": EMAIL_NORMAL})
         assert ok.status_code == 200
         assert ok.json() == {"status": "ok", "email": EMAIL_NORMAL}
+
+
+# ──────────────────── Seam (6): Panel-Oberfläche (admin.html) ──────────────
+
+
+def test_panel_html_benutzerbereich_struktur(client):
+    """Der Wirt admin.html zeigt den BENUTZERBEREICH (TB-19b): Nav-Item
+    'Benutzer' aktiviert (abrufbar, kein disabled-Platzhalter mehr),
+    PROMINENTER Pending-Block OBERHALB der Benutzertabelle (komplette
+    Reihenfolge im HTML belegt), Tabelle mit Aktionsspalte (Freigabe/
+    Sperren/Entsperren) und Inline-Skript, das die Session-Endpoints
+    fährt — KEIN X-Admin-Token im HTML (Browser setzt nur Cookies)."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    html = client.get("/admin").text
+
+    # Nav-Item 'Benutzer' aktiviert:
+    nav = html[html.index('id="nav-benutzer"') - 120 : html.index('id="nav-benutzer"')]
+    assert 'href="#slot-benutzer"' in nav and "aktiv" in nav
+    fragment = html[html.index('id="nav-benutzer"') - 120 :
+                    html.index('id="nav-benutzer"') + 40]
+    assert 'aria-disabled' not in fragment
+
+    # Prominenz im DOKUMENT: Pending-Block steht VOR der Benutzertabelle:
+    assert 'id="benutzer-pending-block"' in html
+    assert 'id="benutzer-pending-liste"' in html
+    assert 'id="benutzer-tabelle"' in html
+    assert 'id="benutzer-tabellenkoerper"' in html
+    position_pending = html.index('id="benutzer-pending-block"')
+    position_tabelle = html.index('id="benutzer-tabelle"')
+    assert position_pending < position_tabelle
+
+    # Spaltenset (Issue #20: email, flags, is_admin, gesperrt, pending):
+    for spalte in ("E-Mail", "Flags", "Admin", "Status", "Aktionen"):
+        assert f">{spalte}</th>" in html, f"Tabellenspalte fehlt: {spalte}"
+
+    # Aktionen + Statuswörter im Markup/Skript:
+    for begriff in ("Freigabe", "Sperren", "Entsperren", "aktiv", "gesperrt"):
+        assert begriff in html, f"Fehlender Begriff im Benutzerbereich: {begriff}"
+
+    # Session-Endpoints im Inline-Skript (KEIN Token, keine 401-Api):
+    skript = html[html.index("<script>"):]
+    for endpoint in ("/admin/users", "/admin/freigaben", "/admin/sperren/"):
+        assert endpoint in skript, f"Skript ruft nicht: {endpoint}"
+    assert "X-Admin-Token" not in html, "Admin-Token darf nie ins HTML"
