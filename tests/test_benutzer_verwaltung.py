@@ -178,8 +178,10 @@ def test_benutzerliste_zeigt_alle_nutzer_mit_status(client):
     kein Filter."""
     from test_admin_panel import EMAIL_ADMIN, EMAIL_NORMAL, als_angemeldet
 
-    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    # Reihenfolge wichtig: als_angemeldet setzt den Client-Cookie jeweils
+    # NEU — der ADMIN muss zuletzt seeded werden, damit die Session stimmt.
     als_angemeldet(client, EMAIL_NORMAL, is_admin=False, token="tok-nutzer")
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
     seed_pending(client.app.state.settings.db_path, "wartend@example.org")
 
     resp = client.get("/admin/users")
@@ -290,7 +292,7 @@ def test_panel_freigabe_erzeugt_benutzer_und_code_reuse_approve_kern(client):
     quelle = inspect.getsource(modul)
     for aufrufer in ("def freigabe_kern(", "freigabe_kern(conn",):
         assert aufrufer in quelle, f"Fehlender geteilter Kern: {aufrufer}"
-    approve_body = inspect.getsource(modul.approve_freigeben)
+    approve_body = inspect.getsource(modul.approve_freigaben)
     panel_body = inspect.getsource(modul.panel_freigabe)
     kern_name = "freigabe_kern"
     for name, quelle_teil in (("approve", approve_body), ("panel", panel_body)):

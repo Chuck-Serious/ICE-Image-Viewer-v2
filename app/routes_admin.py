@@ -46,15 +46,28 @@ def liste_offene_anfragen(conn=Depends(get_connection)) -> dict:
 
 
 @router.post("/approve")
-def approve_freigeben(payload: EmailIn, conn=Depends(get_connection)) -> dict:
+def approve_freigaben(payload: EmailIn, conn=Depends(get_connection)) -> dict:
+    """Pendant des Panel-Endpunkts mit X-Admin-Token-Gate (Automatisierung).
+
+    Ruft denselben Freigabe-Kern wie POST /admin/freigaben (TB-19b):
+    ein Codepfad, zwei Türen (Header-Token vs. Panel-Session).
+    """
+    return freigabe_kern(conn, payload.email)
+
+
+def freigabe_kern(conn, email_roh: str) -> dict:
     """Gibt eine E-Mail frei und erzeugt einen weitergebenden Einösecode (ADR-0003).
 
     Existiert eine pending_request, wird sie auf 'approved' gesetzt. Der
     Benutzer wird benötigt, damit der Code direkt an ein Konto gebunden
     ist (Flags zunächst 0; der Admin vergibt Rechte via /admin/users-Nachtrag
-    oder direkten DB-Update später).
+    oder direkten DB-Update später). GETEILTER KERN (TB-19b, Issue #20):
+    sowohl der bestehende per X-Admin-Token gesicherte Endpunkt
+    /admin/approve als auch der panel-seitige POST /admin/freigaben
+    (Session) fahren durch DIESEN einen Codepfad — „existierendes
+    POST /admin/approve wiederverwenden“.
     """
-    email = normalisiere_email(payload.email)
+    email = normalisiere_email(email_roh)
     if not email:
         raise HTTPException(status_code=422, detail="E-Mail fehlt")
 
@@ -106,6 +119,75 @@ def approve_freigeben(payload: EmailIn, conn=Depends(get_connection)) -> dict:
 #   dagegen verraten, dass /admin existiert.) Die Guards-Konvention 401/403
 #   (guards.require_admin) bleibt für die API-Endpoints unverändert.
 panel_router = APIRouter(include_in_schema=False)
+
+
+def erfordere_panel_admin(request: Request, conn=Depends(get_connection)):
+    """Session-Gate für Panel-ACTION-Endpoints (TB-19b, Issue #20).
+
+    Anders als die PANEL-SEITE (303-Redirect, s. Modulkommentar oben)
+    antworten die AJAX-Endpoints der Benutzerverwaltung durchgehend 404:
+    - ohne/ungültige Session  → 404 'Not Found'
+    - gültige Session ohne is_admin → 404 'Not Found' (ADR-0006-Ratbarkeit:
+      Panel-Management-Endpunkte verraten Nicht-Admins nichts).
+    Zurückgegeben wird die Sitzungszeile des Administrators.
+    """
+    sitzung = sitzung_aus_cookie(request, conn)
+    if sitzung is None or not sitzung["is_admin"]:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return sitzung
+
+
+#: Router für die Panel-ACTIONS der Benutzerverwaltung (TB-19b): gleiche
+#: reguläre Session-Authentifizierung wie die Panel-Seite, kein
+#: X-Admin-Token im HTML (der Browser schickt sowieso nur Cookies).
+panel_api_router = APIRouter(
+    dependencies=[Depends(erfordere_panel_admin)], include_in_schema=False
+)
+
+
+@panel_api_router.get("/admin/users")
+def benutzerliste(conn=Depends(get_connection)) -> dict:
+    """Komplette Benutzerverwaltungs-Liste für das Panel (TB-19b, Issue #20).
+
+    ANTWORTVERTRAG (Reihenfolge ist Prominenz-Vertrag, Test genagelt):
+    {"pending": [offene Zugangsanfragen (dict je Zeile)],
+     "nutzer":  [alle Benutzerkonten mit id, email, flags (wirksam,
+                 Admin-Bypass wie in /auth/me), is_admin, gesperrt,
+                 pending (offene Anfrage zu dieser E-Mail)]}
+    """
+    from app.guards import user_flags
+
+    pending_zeilen = [
+        dict(zeile)
+        for zeile in conn.execute(
+            "SELECT id, email, requested_at, status FROM pending_requests"
+            " WHERE status = 'pending' ORDER BY requested_at, id"
+        )
+    ]
+    offene_emails = {zeile["email"].strip().lower() for zeile in pending_zeilen}
+    nutzer = [
+        {
+            "id": zeile["id"],
+            "email": zeile["email"],
+            "flags": user_flags(zeile),
+            "is_admin": bool(zeile["is_admin"]),
+            "gesperrt": bool(zeile["gesperrt"]),
+            "pending": zeile["email"].strip().lower() in offene_emails,
+        }
+        for zeile in conn.execute("SELECT * FROM users ORDER BY email")
+    ]
+    return {"pending": pending_zeilen, "nutzer": nutzer}
+
+
+@panel_api_router.post("/admin/freigaben")
+def panel_freigabe(payload: EmailIn, conn=Depends(get_connection)) -> dict:
+    """Freigabe einer pending-Anmeldung aus dem Panel (TB-19b, Issue #20).
+
+    REUSE: fährt durch denselben Freigabe-Kern wie das bestehende
+    POST /admin/approve (freigabe_kern) — Konto + Einladungscode +
+    'approved', nur eben hinter der Panel-Session statt dem Header-Token.
+    """
+    return freigabe_kern(conn, payload.email)
 
 
 @panel_router.get("/admin", response_class=HTMLResponse)
