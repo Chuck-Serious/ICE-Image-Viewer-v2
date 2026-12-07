@@ -720,9 +720,102 @@
   ELEMENT["bild-links"].addEventListener("click", () => blaettere(-1));
   ELEMENT["bild-rechts"].addEventListener("click", () => blaettere(1));
 
-  // Resilienz (User-Entscheid 2026-12-07): Server markiert bei 'Datei
-  // fehlt' weich; hier werfen wir das Bild aus dem Streifen und steigen
-  // zum nächsten um. Ladungserfolg resettet den Serienzähler.
+  /* ── TB-27b: Maus-Bedienung (Doppelklick-Favorit, Rad-Blättern) ──────────
+     Gesonderter Abschnitt (Merge-Fläche TB-27a/Tastatur: eigenständige
+     Funktionen, KEINE Berührung von keydown/Dispatcher-Regionen).
+
+     Doppelklick auf der MITTELZELLE (#bild-aktuell) = Favorit-Umschalten —
+     REUSE der bestehenden TB-6-Favorit-Aktion: schalteFavorit() flippt die
+     Checkbox #md-favorit und feuert deren change-Event; der eingetragene
+     TB-6-Handler bleibt die EINZIGE Logikquelle für den /favorite-POST
+     (Duplikatschutz). Die NACHBARZELLEN behalten ihre bestehende
+     Klick-Semantik (Springen, siehe oben) — dort kein Favorit-Doppelklick.
+
+     Doppelklick-Echos während einer Ziehbewegung (kleine Drift-Bursts unter
+     der Wischerschwelle erzeugen trotzdem zweifaches click) werden über
+     die AUFSUMMIERTE Pointerstrecke gegen PDMOVE abgewiesen — PDMOVE ist
+     bewusst an die EXISTIERENDE Erkner-Schwelle gekoppelt
+     (gestures.js-STANDARD_KONFIGURATION.verschmuepunkt), nicht eine zweite,
+     driftende Zahl daneben.
+
+     Rad: wheel-down = nächstes Bild, wheel-up = voriges. Ein Befehl pro
+     DETENT (WINDELTA, test-adjustable Konstante), danach kurze Zeitbremse
+     RAD_BREMSE_MS, damit Trackpad-Momentum-Batches nicht mehrere Bildwechsel
+     pro Handbewegung durchlaufen. BINDEND ignoriert das Rad bei offener
+     Zone (Einstellungen ODER Metadaten — deren .zoneninhalt ist scrollbar,
+     CSS: overflow auto/max-height 60vh; Panel-Scroll hat Vorfahrt) und im
+     Anmeldeszustand (body.vor-anmeldung).
+     Rechtsklick: absichtlich UNBEHANDELT — Kontextmenü bleibt, wie bestehend. */
+
+  const WINDELTA = 40;        // deltaY-Pixel je Rad-Rasterung (Detent)
+  const RAD_BREMSE_MS = 140;  // Schaltbremse gegen Momentum-Batches
+  const PDMOVE = window.Gesten.STANDARD_KONFIGURATION.verschmuepunkt;
+
+  // Ziehstrecken-Verfolgung auf der Mittelezelle (Drag-Echo-Erkennung):
+  let ziehLetztposition = null;
+  let ziehStrecke = 0;
+  ELEMENT["bild-aktuell"].addEventListener("pointerdown", (ereignis) => {
+    ziehLetztposition = { x: ereignis.clientX, y: ereignis.clientY };
+    ziehStrecke = 0;
+  });
+  ELEMENT["bild-aktuell"].addEventListener("pointermove", (ereignis) => {
+    if (!ziehLetztposition) return;
+    ziehStrecke += Math.hypot(
+      ereignis.clientX - ziehLetztposition.x,
+      ereignis.clientY - ziehLetztposition.y);
+    ziehLetztposition = { x: ereignis.clientX, y: ereignis.clientY };
+  });
+  for (const art of ["pointerup", "pointercancel"]) {
+    ELEMENT["bild-aktuell"].addEventListener(art, () => { ziehLetztposition = null; });
+  }
+
+  // Favorit-Toggle: WEITERLEITUNG an die TB-6-Aktion (locate & call,
+  // NIE duplicate) — Checkbox flippen, change-Event lässt den bestehenden
+  // Optimistic-Update/Rollback-Handler laufen.
+  function schalteFavorit() {
+    if (!aktuellerTreffer()) return; // Leerzustand: kein Blind-Toggle
+    ELEMENT["md-favorit"].checked = !ELEMENT["md-favorit"].checked;
+    ELEMENT["md-favorit"].dispatchEvent(new Event("change"));
+  }
+
+  function beiDoppelklick() {
+    // Burst-während-Drag: Summe der Zwischenbewegungen über der
+    // Schwelle → das war ein Ziehen, kein Klick-Paar (wie existing threshold).
+    if (ziehStrecke > PDMOVE) return;
+    schalteFavorit();
+  }
+  ELEMENT["bild-aktuell"].addEventListener("dblclick", beiDoppelklick);
+
+  // Rad-Blättern: Akkumuliert deltaY, rastet je Detent, bremst danach.
+  let radRasterung = 0;
+  let radLetztFeuer = 0;
+
+  function beiMausrad(ereignis) {
+    // Zone-Interlock (BINDEND): offenes Panel scrollt SELBST (.zoneninhalt,
+    // overflow auto) — Panel-Scroll hat Vorfahrt vor dem Blättern.
+    if (document.body.classList.contains("offen-einstellungen")) return;
+    if (document.body.classList.contains("offen-metadaten")) return;
+    // Anmeldescreen: kein Streifen, kein Blättern.
+    if (document.body.classList.contains("vor-anmeldung")) return;
+
+    radRasterung += ereignis.deltaY;
+    if (Math.abs(radRasterung) < WINDELTA) return; // noch kein Detent voll
+
+    // Throttle: Momentum-Batch nutdert NICHT — ein Wechsel pro Bremse.
+    const jetzt = performance.now();
+    if (jetzt - radLetztFeuer < RAD_BREMSE_MS) {
+      radRasterung = 0; // Rest-Delta verwerfen, sauber neu rasten
+      return;
+    }
+    radLetztFeuer = jetzt;
+
+    const ruck = radRasterung;
+    radRasterung = 0;
+    blaettere(ruck > 0 ? 1 : -1); // runter → nächstes, hoch → voriges
+  }
+  document.addEventListener("wheel", beiMausrad, { passive: true });
+
+  /* ── Resilienz: 'Datei fehlt' beim Blättern (User-Entscheid 2026-12-07) ──*/
   for (const id of ["bild-img", "bild-links", "bild-rechts"]) {
     ELEMENT[id].addEventListener("error", beiBildFehler);
     ELEMENT[id].addEventListener("load", beiBildLaden);
