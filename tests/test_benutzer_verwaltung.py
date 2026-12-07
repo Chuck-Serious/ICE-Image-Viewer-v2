@@ -315,3 +315,63 @@ def test_panel_freigabe_fehlerfaelle(client):
 
     als_angemeldet(client, "chef@example.org", is_admin=True, token="tok-chef")
     assert client.post("/admin/freigaben", json={"email": "  "}).status_code == 422
+
+
+# ─────────────────── Seam (4): Sperren/Entsperren-Toggle ───────────────────
+
+
+def setze_gesperrt_db(db_pfad: str, user_id: int, wert: int):
+    """Direkter DB-Griff: Sperrzustand setzen (Testvorbereitung/Inspektion)."""
+    conn = sqlite3.connect(db_pfad)
+    try:
+        conn.execute("UPDATE users SET gesperrt = ? WHERE id = ?", (wert, user_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def benutzer_an_id(db_pfad: str, user_id: int):
+    conn = sqlite3.connect(db_pfad)
+    conn.row_factory = sqlite3.Row
+    try:
+        return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    finally:
+        conn.close()
+
+
+def test_sperren_toggle_sperrt_und_entsperrt(client):
+    """POST /admin/sperren/{id} ist ein TOGGLE: 1. Aufruf sperrt (gesperrt=1),
+    2. Aufruf entsperrt (gesperrt=0); die Antwort nennt den NEUEN Zustand
+    und die betroffene id."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    db_pfad = client.app.state.settings.db_path
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    from test_admin_panel import seed_nutzer
+
+    nutzer_id = seed_nutzer(db_pfad, "opfer@example.org")
+
+    erstens = client.post(f"/admin/sperren/{nutzer_id}")
+    assert erstens.status_code == 200
+    assert erstens.json() == {"id": nutzer_id, "gesperrt": True}
+    assert benutzer_an_id(db_pfad, nutzer_id)["gesperrt"] == 1
+
+    zweitens = client.post(f"/admin/sperren/{nutzer_id}")
+    assert zweitens.status_code == 200
+    assert zweitens.json() == {"id": nutzer_id, "gesperrt": False}
+    assert benutzer_an_id(db_pfad, nutzer_id)["gesperrt"] == 0
+
+
+def test_sperren_gates_404_nicht_admin_ohne_session_unbekannte_id(client):
+    """Ratbarkeits-Gate des Toggles: nicht angemeldet, Nicht-Admin-Session
+    und unbekannte Benutzer-ID antworten ALLE 404 mit demselben Körper wie
+    eine unbekannte Route (keine Existenz-Rückschlüsse, ADR-0006)."""
+    from test_admin_panel import EMAIL_NORMAL, als_angemeldet
+
+    unbekannt = client.get("/diese/route/gibt/es/nicht").json()
+    assert client.post("/admin/sperren/1").json() == unbekannt
+    assert client.post("/admin/sperren/999").json() == unbekannt
+
+    als_angemeldet(client, EMAIL_NORMAL, is_admin=False, token="tok-nutzer")
+    assert client.post("/admin/sperren/1").json() == unbekannt
+    assert client.post("/admin/sperren/999").json() == unbekannt
