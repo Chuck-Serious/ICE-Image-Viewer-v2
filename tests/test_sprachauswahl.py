@@ -39,6 +39,7 @@ Muster (Ankerfenster großzügig), Integrationstests über TestClient
 
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -84,20 +85,41 @@ def seed_benutzer_mit_code(db_pfad, code, *, email="lisa@example.org",
     spalten = ", ".join(FLAG_SPALTEN)
     werte = [0] * len(FLAG_SPALTEN)
     conn = sqlite3.connect(db_pfad)
+    jetzt = datetime.now(timezone.utc)
+    ablauf = jetzt + timedelta(days=7)
     try:
         cur = conn.execute(
             f"INSERT INTO users (email, sprache, {spalten}, created_at)"
-            f" VALUES (?, ?, {platzhalter}, datetime('now'))",
-            (email, sprache, *werte),
+            f" VALUES (?, ?, {platzhalter}, ?)",
+            (email, sprache, *werte, jetzt.isoformat()),
         )
         conn.execute(
             "INSERT INTO invite_codes (code, user_id, created_at, expires_at,"
-            " used_at) VALUES (?, ?, datetime('now'),"
-            " datetime('now', '+7 days'), NULL)",
-            (code, cur.lastrowid),
+            " used_at) VALUES (?, ?, ?, ?, NULL)",
+            (code, cur.lastrowid, jetzt.isoformat(), ablauf.isoformat()),
         )
         conn.commit()
         return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def seed_nur_code(db_pfad, code, *, email="lisa@example.org"):
+    """Zusätzlicher Einladecode für BESTEHENDEN Benutzer (Neuanmeldung)."""
+    conn = sqlite3.connect(db_pfad)
+    jetzt = datetime.now(timezone.utc)
+    ablauf = jetzt + timedelta(days=7)
+    try:
+        benutzer = conn.execute(
+            "SELECT id FROM users WHERE email = ?", (email,)
+        ).fetchone()
+        assert benutzer is not None, f"Seed-Reihenfolge: {email} fehlt"
+        conn.execute(
+            "INSERT INTO invite_codes (code, user_id, created_at, expires_at,"
+            " used_at) VALUES (?, ?, ?, ?, NULL)",
+            (code, benutzer[0], jetzt.isoformat(), ablauf.isoformat()),
+        )
+        conn.commit()
     finally:
         conn.close()
 
@@ -175,7 +197,7 @@ def test_put_meine_sprache_ueberlebt_logout_und_neuanmeldung(portal):
     portal.client.post("/auth/logout")
     assert portal.client.get("/auth/me").status_code == 401  # Session tot
 
-    seed_benutzer_mit_code(portal.db_pfad, "code-spra3")
+    seed_nur_code(portal.db_pfad, "code-spra3")
     melde_an(portal.client, portal.db_pfad, "code-spra3")
     assert portal.client.get("/auth/me").json()["sprache"] == "de-ch"
 
