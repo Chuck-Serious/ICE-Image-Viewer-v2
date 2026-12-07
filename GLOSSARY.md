@@ -22,3 +22,4 @@ Fachbegriffe des Projekts. Neue Begriffe sofort ergänzen (Consumer-Regeln: `doc
 | **Privat** | Globaler Bildstatus: sichtbar nur für Markierer und Admin; Ersatz fürs Löschen (ADR-0006). |
 | **Ungesehen** | Pro-Benutzer-Status (automatisch beim Anzeigen); Basis des Default-Filters „neueste ungesehene“ (ADR-0006). |
 | **Wrap-around** | Blättern über die Filtergrenze: letztes → erstes Bild (und zurück) mit Hinweis (ADR-0005). |
+| **Quersicht (Alle Alben)** | Albumübergreifende Bildsicht (TB-17, ADR-0009): eigener Endpoint `GET /api/images/all`, alle sichtbaren Bilder über alle Alben sortiert nach (album, path_rel), paginiert — kein `'%'-Album-Trick` im Einzelalbum-Endpoint; `#root` bleibt ausgespart. |

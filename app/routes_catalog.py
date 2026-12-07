@@ -34,6 +34,7 @@ from app.catalog import (
     get_active_image,
     ingest,
     list_albums,
+    list_all_images_page,
     list_images_page,
     soft_delete_pfad,
 )
@@ -145,6 +146,38 @@ def album_bilder(
     return list_images_page(
         conn,
         name,
+        page,
+        page_size,
+        betrachter_id=betrachter_id,
+        ist_admin=ist_admin,
+    )
+
+
+@router.get("/images/all")
+def alle_bilder_quersicht(
+    request: Request,
+    page: int = Query(default=1, ge=1, description="Seitennummer ab 1"),
+    page_size: int = Query(
+        default=PAGE_SIZE_DEFAULT, ge=1, description="Seitengroesse (max 200)"
+    ),
+    conn: Connection = Depends(_connection),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    """Quersicht 'Alle Alben' (TB-17): gepagete Bilderliste QUER ueber alle
+    Alben, sortiert nach (album, path_rel); '#root' ausgenommen; Privat-
+    bilder fuer Nicht-Berechtigte vollstaendig ausgeblendet (ADR-0006).
+    Bewusst EIGENER Endpoint statt '%'-Album-Konvention – eigene Semantik,
+    sauber paginiert auch bei 20k+ Bildern. Meta dokumentiert den
+    1000er-Deckel fuer ungegesehenen Kandidaten (siehe catalog.list_all_images_page).
+    Muss VOR der {path_rel:path}-Catch-all-Route registriert stehen, damit
+    '/api/images/all' dort nicht verschluckt wird.
+    """
+    _medienstamm_oder_503(settings, _benutzer_name(request, conn), "alle_alben")
+    if page_size > PAGE_SIZE_MAX:
+        page_size = PAGE_SIZE_MAX  # still kapppen, Meta zeigt den effektiven Wert
+    betrachter_id, ist_admin = sichtkontext(request, conn)
+    return list_all_images_page(
+        conn,
         page,
         page_size,
         betrachter_id=betrachter_id,

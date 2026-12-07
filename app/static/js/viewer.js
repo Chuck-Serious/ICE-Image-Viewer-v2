@@ -39,12 +39,18 @@
     abgemeldet: "Abgemeldet.",
     ansicht_angewandt: "Ansicht angewendet – Streifen startet beim ersten Treffer.",
     album_gewechselt: "Album gewechselt – Streifen startet vorne.",
+    alle_alben: "Alle Alben",
+    quersicht_gewechselt: "Quersicht über alle Alben geladen – Streifen startet vorne.",
   });
 
   const TOOLTIP_FLAG = (flag) => `Keine Berechtigung: ${flag}`;
 
   const SEITENGROESSE = 200;  // API-Deckel PAGE_SIZE_MAX (routes_catalog)
   const ZUSTANDS_HAUFEN = 400; // eigener Chunk-Deckel < BULK_LIMIT 500 (routes_views)
+
+  // TB-17: Quersicht 'Alle Alben' — eigener Pseudo-Eintrag im Album-Dropdown
+  // (kein '%'-Album-Trick): lädt GET /api/images/all quer über alle Alben.
+  const ALLE_ALBEN = "alle_alben";
 
   /* ── Zustand ──────────────────────────────────────────────────────────── */
   const zustand = {
@@ -62,6 +68,7 @@
     geplantDatumsWert: null,   // Entwurf Aufnahmedatum (Commit beim Zuklappen)
     geschicktSeen: new Set(),  // paths, für die der seen-POST bereits lief
     privatGemerkte: new Set(), // in dieser Sitzung umgeschaltete Privatmarks
+    ungesehenQuersicht: null,  // TB-17: Server-Meta zum 1000er-Deckel der Quersicht
   };
 
   const ELEMENT = {};
@@ -189,6 +196,12 @@
     const waehlbar = zustand.alben.filter(a => a.album !== ROOT_PSEUDOALBUM);
     if (!waehlbar.length) { zeigeLeerzustand(TEXTE.leer_keine_alben); return false; }
     zustand.alben = waehlbar;
+    // TB-17: Quersicht-Eintrag vorne (kein '%'-Trick; eigener Endpoint
+    // /api/images/all wird in ladeNaechsteSeite Zweig-adressiert).
+    const eintragAlle = document.createElement("option");
+    eintragAlle.value = ALLE_ALBEN;
+    eintragAlle.textContent = TEXTE.alle_alben;
+    ELEMENT["auswahl-album"].appendChild(eintragAlle);
     for (const album of waehlbar) {
       const eintrag = document.createElement("option");
       eintrag.value = album.album;
@@ -206,6 +219,7 @@
     zustand.komplett = false;
     zustand.index = 0;
     zustand.geschicktSeen.clear();
+    zustand.ungesehenQuersicht = null; // TB-17: Deckel-Meta je Sicht neu
     await ladeNaechsteSeite();
     await ladeNutzerzustand();
     darstelleStreifen(false);
@@ -213,9 +227,16 @@
 
   async function ladeNaechsteSeite() {
     if (zustand.komplett) return;
-    const seite = await api(
-      `/api/albums/${encodeURIComponent(zustand.album)}/images?page=${zustand.naechsteSeite}&page_size=${SEITENGROESSE}`
-    );
+    // TB-17: Quersicht 'Alle Alben' betreibt ihren EIGENEN paginierten
+    // Endpoint (kein '%'-Album); Antwort-Meta traegt den 1000er-Deckel
+    // fuer ungegesehene Kandidaten (wird nur gemerkt, Filter bleibt clientseitig).
+    const url = zustand.album === ALLE_ALBEN
+      ? `/api/images/all?page=${zustand.naechsteSeite}&page_size=${SEITENGROESSE}`
+      : `/api/albums/${encodeURIComponent(zustand.album)}/images?page=${zustand.naechsteSeite}&page_size=${SEITENGROESSE}`;
+    const seite = await api(url);
+    if (seite.meta && seite.meta.ungesehen) {
+      zustand.ungesehenQuersicht = seite.meta.ungesehen;
+    }
     zustand.gesamt = seite.total;
     zustand.items.push(...seite.items);
     zustand.naechsteSeite += 1;
@@ -304,6 +325,13 @@
 
     setzeZelle(ELEMENT["bild-links"], voriger, mitAnimation);
     setzeZelle(ELEMENT["bild-rechts"], naechster, mitAnimation);
+    // TB-17 (bindender User-Entscheid): Neighbor-Captions tragen ab dem
+    // 2. Album einen Album-Präfix — genau dann, wenn der Nachbar zu einem
+    // ANDEREN Album gehört als das aktuelle Bild (Albumwechsel sichtbar).
+    // Nur die position:absolute-Captions der Nachbarn; die Mittenzelle
+    // bleibt beschriftungsfrei.
+    setzeNachbarCaption(ELEMENT["bild-links"], voriger, aktuell ? aktuell.album : null);
+    setzeNachbarCaption(ELEMENT["bild-rechts"], naechster, aktuell ? aktuell.album : null);
 
     if (aktuell) {
       // Dateiname bewusst NICHT in der Mittenzelle (User-Beschluss
@@ -328,6 +356,27 @@
     const quelle = bildUrl(item.path_rel, item.cache_buster);
     if (bildElement.getAttribute("src") !== quelle) bildElement.src = quelle; // Preload-Nachbar
     bildElement.dataset.pfad = item.path_rel;
+  }
+
+  /* ── TB-17: Album-Präfix in den Neighbor-Captions ──────────────────────
+     Bindender User-Entscheid: AB DEM 2. ALBUM zeigen die Filmstreifen-
+     Neighbor-Captions einen Album-Präfix — implementiert als Präfix genau
+     dann, wenn der Nachbar zu einem ANDEREN Album gehört als das aktuelle
+     Bild (erster Albumwechsel = 2. Album). Ausschliesslich die im CSS
+     position:absolute gesetzten Captions der NACHBARZELLEN tragen ihn;
+     die Mittenzelle bleibt beschriftungsfrei (kein figcaption vorhanden).
+     Der Grundtext ('Chronik'/'Nächstes') wird je Caption gemerkt. */
+  function setzeNachbarCaption(bildElement, item, albumDesAktuellen) {
+    const caption = bildElement.parentElement &&
+      bildElement.parentElement.querySelector("figcaption");
+    if (!caption) return;
+    if (!caption.dataset.grundtext) {
+      caption.dataset.grundtext = caption.textContent;
+    }
+    const praefix = item && (albumDesAktuellen === null || item.album !== albumDesAktuellen)
+      ? `${item.album} · `
+      : "";
+    caption.textContent = `${praefix}${caption.dataset.grundtext}`;
   }
 
   /* ── Resilienz: 'Datei fehlt' beim Blättern (User-Entscheid 2026-12-07) ──
@@ -583,7 +632,7 @@
     if (album !== zustand.album) {
       await wähleAlbum(album);
       zustand.index = 0; // Filterwechsel/Albumwechsel → erster Treffer
-      zeigeToast(TEXTE.album_gewechselt);
+      zeigeToast(album === ALLE_ALBEN ? TEXTE.quersicht_gewechselt : TEXTE.album_gewechselt);
       return;
     }
     zustand.index = 0; // Sprung zum ersten Treffer des neuen Filters

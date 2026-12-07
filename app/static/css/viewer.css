@@ -97,6 +97,14 @@ img { display: block; }
   bottom: 24px;
   font-size: 11px;
   color: var(--farbe-still);
+  /* TB-17 (bindender User-Entscheid): die Captions sind und bleiben
+     position:absolute; der Album-Präfix (Quersicht 'Alle Alben') darf die
+     Nachbarzelle deshalb nicht verbreitern — langer Text bricht hübsch. */
+  left: 8px;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .zelle.nachbar.rechts figcaption { right: 8px; }
 .zelle.nachbar:hover { opacity: 0.85; cursor: pointer; }
