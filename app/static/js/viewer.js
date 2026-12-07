@@ -21,28 +21,41 @@
 (function () {
   "use strict";
 
-  /* ── UI-Texte (TB-12-Hook: hier später austauschbar koppeln) ─────────── */
-  const TEXTE = Object.freeze({
-    leer_keine_alben: "Es sind keine Alben für diesen Betrachter sichtbar.",
-    leer_album_leer: "Dieses Album enthält keine sichtbaren Bilder.",
-    leer_ansicht_leer: "Für diese Ansicht gibt es keine Treffer.",
-    filter_alles_gesehen: "Alles gesehen – keine ungesehenen Bilder in diesem Album.",
-    anmeldung_titel: "Anmeldung",
-    leer_anmeldung: "Bitte am Portal anmelden, um Bilder zu sehen.",
-    wrap_am_ende: "Das war das letzte Bild – zurück zum Anfang.",
-    wrap_am_anfang: "Wieder am Anfang der Übersicht – hier geht es zum letzten Bild.",
-    medien_weg: "Medienordner nicht erreichbar – Einbinden (LUKS) und Seite neu laden.",
-    devlogin_aus: "Dev-Autologin ist nicht aktiviert (Umgebung DEV_AUTOLOGIN_EMAILS?).",
-    aktion_fehler: "Aktion fehlgeschlagen – bitte erneut versuchen.",
-    privat_setzen_ok: "Bild als privat markiert.",
-    privat_loesen_ok: "Privat-Markierung entfernt.",
-    // TODO(i18n): hardcoded DE — Favorit-Toasts ziehen mit TB-12 ins JSON-i18n.
-    favorit_an: "Favorit markiert.",
-    favorit_aus: "Favorit entfernt.",
-    abgemeldet: "Abgemeldet.",
-    ansicht_angewandt: "Ansicht angewendet – Streifen startet beim ersten Treffer.",
-    album_gewechselt: "Album gewechselt – Streifen startet vorne.",
-    alle_alben: "Alle Alben",
+  /* ── UI-Texte (TB-23a: Wrapper auf i18n-Lookup) ─────────────────────────
+     de-JSON (app/static/i18n/de.json) ist die Extraktionsquelle des
+     früheren TEXTE-Literals; die TEXTE-API (Punkt-Props) bleibt für ALLE
+     Aufrufstellen kompatibel: Der Proxy mappt Kurzname → Namespaced-Key
+     und delegiert an I18N.t() (Platzhalter '{name}'-Syntax inklusive).
+     Neue Texte landen in de.json + Eintrag hier, NICHT mehr als Literal. */
+  const TEXTE_KEYS = {
+    leer_keine_alben: "leer.keine_alben",
+    leer_album_leer: "leer.album_leer",
+    leer_ansicht_leer: "leer.ansicht_leer",
+    filter_alles_gesehen: "filter.alles_gesehen",
+    anmeldung_titel: "anmeldung.titel",
+    leer_anmeldung: "leer.anmeldung",
+    wrap_am_ende: "blattern.wrap_am_ende",
+    wrap_am_anfang: "blattern.wrap_am_anfang",
+    medien_weg: "fehler.medien_weg",
+    devlogin_aus: "fehler.devlogin_aus",
+    aktion_fehler: "fehler.aktion_fehler",
+    privat_setzen_ok: "privat.setzen_ok",
+    privat_loesen_ok: "privat.loesen_ok",
+    favorit_an: "favorit.an",
+    favorit_aus: "favorit.aus",
+    abgemeldet: "sitzung.abgemeldet",
+    ansicht_angewandt: "ansicht.angewandt",
+    album_gewechselt: "album.gewechselt",
+    alle_alben: "album.alle_alben",
+  };
+
+  const TEXTE = new Proxy(Object.seal({}), {
+    get(_, kurz) {
+      const schluessel = TEXTE_KEYS[kurz];
+      // Unbekannter Kurzname → leerer String statt 'undefined' im UI
+      // (sichtbare Keys leistet I18N.lookup bereits für bekannte).
+      return schluessel ? window.I18N.t(schluessel) : "";
+    },
   });
 
   const TOOLTIP_FLAG = (flag) => `Keine Berechtigung: ${flag}`;
@@ -1040,6 +1053,14 @@
   starteTheme();
 
   (async function boot() {
+    try {
+      // TB-23a: aktive Sprachdatei vor den ersten TEXTE-Lookups abwarten
+      // (i18n.js startet das Nachladen beim Parsen; fehlschlagende Datei
+      // degradiert bewusst auf sichtbare Keys statt zu sterben).
+      await window.I18N.bereit;
+    } catch (_) {
+      // Sprachdatei nicht geladen (offline/Fehler): Texte zeigen Keys.
+    }
     try {
       zustand.benutzer = await api("/auth/me");
     } catch (_) {

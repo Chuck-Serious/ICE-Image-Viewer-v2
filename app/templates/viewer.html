@@ -7,7 +7,7 @@
   Filmstreifen als horizontaler Slider. Jegliche Dynamik passiert in
   /static/js/viewer.js (Vanilla JS) über die /api-Surface.
 -->
-<html lang="de">
+<html lang="{{ sprache }}" data-statik-v="{{ statik_v }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -139,6 +139,7 @@
 <noscript><p>Der Betrachter benötigt JavaScript.</p></noscript>
 <p id="build-badge" class="still">Build {{ statik_v }}</p>
 
+<script src="/static/js/i18n.js?v={{ statik_v }}"></script>
 <script src="/static/js/gestures.js?v={{ statik_v }}"></script>
 <script src="/static/js/viewer.js?v={{ statik_v }}"></script>
 </body>

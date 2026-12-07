@@ -1,0 +1,41 @@
+{
+  "leer": {
+    "keine_alben": "Aucun album n’est visible pour ce visualiseur.",
+    "album_leer": "Cet album ne contient aucune image visible.",
+    "ansicht_leer": "Aucun résultat pour cette vue.",
+    "anmeldung": "Connecte-toi au portail pour voir les images."
+  },
+  "filter": {
+    "alles_gesehen": "Tout vu – aucune image non vue dans cet album."
+  },
+  "anmeldung": {
+    "titel": "Connexion"
+  },
+  "blattern": {
+    "wrap_am_ende": "C’était la dernière image – retour au début.",
+    "wrap_am_anfang": "De nouveau au début de la vue – ici, va à la dernière image."
+  },
+  "fehler": {
+    "medien_weg": "Dossier multimédia inaccessible – monte-le (LUKS) puis recharge la page.",
+    "devlogin_aus": "La connexion automatique de dev est désactivée (variable d’environnement DEV_AUTOLOGIN_EMAILS ?).",
+    "aktion_fehler": "L’action a échoué – réessaie stp."
+  },
+  "privat": {
+    "setzen_ok": "Image marquée comme privée.",
+    "loesen_ok": "Marque privée retirée."
+  },
+  "favorit": {
+    "an": "Ajouté aux favoris.",
+    "aus": "Retiré des favoris."
+  },
+  "sitzung": {
+    "abgemeldet": "Déconnecté."
+  },
+  "ansicht": {
+    "angewandt": "Vue appliquée – le bandeau démarre à la première image trouvée."
+  },
+  "album": {
+    "gewechselt": "Album changé – le bandeau repart du début.",
+    "alle_alben": "Tous les albums"
+  }
+}
