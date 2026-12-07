@@ -1,0 +1,12 @@
+[Unit]
+Description=ICE-Image-Viewer v2 nächtlicher Sicherheits-Rescan (Timer, 03:30)
+
+[Timer]
+# Nächtlich um 03:30 (ADR-0011). Persistent=true: nachholender Lauf nach
+# Sleep/Shutdown (ein verpasster Lauf wird beim nächsten Hochfahren nachgeholt).
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+Unit=ice-viewer-rescan.service
+
+[Install]
+WantedBy=timers.target

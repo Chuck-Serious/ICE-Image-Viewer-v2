@@ -1,0 +1,18 @@
+[Unit]
+Description=ICE-Image-Viewer v2 Nacht-Rescan (einmalig, von ice-viewer-rescan.timer angestoßen)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Env-Konsistenz mit der Dauerstand-Unit (~/.config/systemd/user/
+# ice-viewer-dev.service), die ebenfalls ENV=...-Zeilen nutzt (ADR-0011).
+# Bewusst KEINE separate Env-Datei, solange der Dauerstand selbst keine
+# nutzt; stellt er später um, hier analog ergänzen.
+Environment=MEDIA_PATH=/mnt/Daten/Pictures
+Environment=DB_PATH=%h/ice-viewer-dev/viewer.sqlite3
+WorkingDirectory=%h/ICE-Image-Viewer-v2
+ExecStart=%h/ICE-Image-Viewer-v2/.venv/bin/python -m app.rescan_cli
+
+[Install]
+WantedBy=default.target

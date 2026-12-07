@@ -22,3 +22,5 @@ Fachbegriffe des Projekts. Neue Begriffe sofort ergänzen (Consumer-Regeln: `doc
 | **Privat** | Globaler Bildstatus: sichtbar nur für Markierer und Admin; Ersatz fürs Löschen (ADR-0006). |
 | **Ungesehen** | Pro-Benutzer-Status (automatisch beim Anzeigen); Basis des Default-Filters „neueste ungesehene“ (ADR-0006). |
 | **Wrap-around** | Blättern über die Filtergrenze: letztes → erstes Bild (und zurück) mit Hinweis (ADR-0005). |
+| **Nacht-Rescan (Sicherheits-Rescan)** | Planmäßiger Gesamtabgleich des SQLite-Katalogs mit dem Dateisystem, nächtlich per systemd-User-Timer (TB-14, ADR-0011); ruft dieselbe Ingest-Logik wie `/api/admin/rescan` direkt (kein HTTP) und schreibt seine Statistik (`RESCAN_STATISTIK added/updated/deleted_soft`) in den Logger `ice.resilienz`. |
+| **RESKIP** | Saubere Abkürzung des Nacht-Rescans, wenn `MEDIA_PATH` kein Verzeichnis ist (LUKS unmontiert): WARNING `MEDINSTAMM_FEHLT … RESKIP …`, Exit-Code 0, keine DB-Mutation, niemals Soft-Deletes (ADR-0011). |
