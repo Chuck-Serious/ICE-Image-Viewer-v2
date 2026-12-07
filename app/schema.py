@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS users (
     edit_description INTEGER NOT NULL DEFAULT 0,
     edit_capture_date INTEGER NOT NULL DEFAULT 0,
     is_admin INTEGER NOT NULL DEFAULT 0,
+    gesperrt INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 
@@ -61,7 +62,33 @@ CREATE TABLE IF NOT EXISTS invite_codes (
 """
 
 
+#: Nachträglich eingeführte Spalten (Migration im Ensure-Stil): je Ziel-
+#: tabelle eine Liste von Spaltendefinitionen, die per ALTER TABLE
+#: nachgetragen werden, FALLS sie fehlen. Bindend seit TB-19b: ``gesperrt``
+#: (Issue #20, Semantik „Sperren = neue Spalte“) — bestehende Datenbanken
+#: vor dem Tick erhalten die Spalte mit DEFAULT 0 (Bestand gilt als nicht
+#: gesperrt), frische Datenbanken tragen sie schon im DDL oben.
+_NACHTRAEGLICHE_SPALTEN: Final[dict[str, tuple[str, ...]]] = {
+    "users": ("gesperrt INTEGER NOT NULL DEFAULT 0",),
+}
+
+
 def init_database(conn) -> None:
-    """Legt das Portalschema an (idempotent) und schreibt die Transaktion fest."""
+    """Legt das Portalschema an (idempotent) und schreibt die Transaktion fest.
+
+    Teil der Idempotenz ist die Spalten-Migration: fehlende Spalten aus
+    :data:`_NACHTRAEGLICHE_SPALTEN` werden per ALTER TABLE ergänzt
+    (Existenzprüfung via PRAGMA table_info, kein scheiterndes Duplikat-ALTER).
+    """
     conn.executescript(_PORTAL_SCHEMA)
+    for tabelle, spalten in _NACHTRAEGLICHE_SPALTEN.items():
+        vorhanden = {
+            zeile[1]  # PRAGMA table_info: Index 1 = Spaltenname (fabrikunabhängig)
+            for zeile in conn.execute(f"PRAGMA table_info({tabelle})")
+        }
+        for definition in spalten:
+            spaltenname = definition.split(maxsplit=1)[0]
+            if spaltenname in vorhanden:
+                continue
+            conn.execute(f"ALTER TABLE {tabelle} ADD COLUMN {definition}")
     conn.commit()

@@ -31,7 +31,7 @@ from pydantic import BaseModel
 from sqlite3 import Connection
 
 from app.deps import get_connection
-from app.routes_auth import normalisiere_email
+from app.routes_auth import KEY_GESPERRT, normalisiere_email
 from app.security import (
     COOKIE_MAX_AGE_SECONDS,
     COOKIE_NAME,
@@ -74,10 +74,19 @@ def dev_login(
         raise HTTPException(status_code=404, detail="Nicht gefunden")
 
     benutzer = conn.execute(
-        "SELECT id FROM users WHERE email = ?", (email,)
+        "SELECT id, gesperrt, email FROM users WHERE email = ?", (email,)
     ).fetchone()
     if benutzer is None:
         raise HTTPException(status_code=404, detail="Nicht gefunden")
+
+    # TB-19b (Issue #20): GESPERRTER Benutzer → 403 statt 404 (die erlaubte
+    # E-Mail IST bekannt, der Zugang wird verwehrt); Vertrag TB-23:
+    # Key + Platzhalter, KEIN Fertigsatz.
+    if benutzer["gesperrt"]:
+        raise HTTPException(
+            status_code=403,
+            detail={"key": KEY_GESPERRT, "platzhalter": {"email": benutzer["email"]}},
+        )
 
     token = generate_device_token()
     moment = datetime.now(timezone.utc).isoformat()
