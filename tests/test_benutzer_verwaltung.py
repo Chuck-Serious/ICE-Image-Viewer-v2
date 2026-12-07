@@ -375,3 +375,156 @@ def test_sperren_gates_404_nicht_admin_ohne_session_unbekannte_id(client):
     als_angemeldet(client, EMAIL_NORMAL, is_admin=False, token="tok-nutzer")
     assert client.post("/admin/sperren/1").json() == unbekannt
     assert client.post("/admin/sperren/999").json() == unbekannt
+
+
+# ────────────────── Seam (5): Sperr-Semantik (bindend) ─────────────────────
+
+
+def benutzer_id_fuer(db_pfad: str, email: str) -> int:
+    conn = sqlite3.connect(db_pfad)
+    try:
+        return conn.execute(
+            "SELECT id FROM users WHERE email = ?", (email,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_gesperrter_benutzer_session_stirbt_bei_naechstem_request(client):
+    """Laufende Session eines gesperrten Benutzers stirbt beim NÄCHSTEN
+    Request (nicht erst beim Ausloggen): /auth/me trägt vor der Sperre,
+    danach 401 auf JEDEM Folgerequest (Sitzungs-Resolver prüft gesperrt).
+    Nach dem Entsperren funktioniert dieselbe Geräteanbindung wieder
+    (login-ok-Zweig des Akzeptanztests)."""
+    from test_admin_panel import EMAIL_NORMAL, als_angemeldet
+
+    db_pfad = client.app.state.settings.db_path
+    als_angemeldet(client, EMAIL_NORMAL, is_admin=False, token="tok-nutzer")
+    nutzer_id = benutzer_id_fuer(db_pfad, EMAIL_NORMAL)
+    assert client.get("/auth/me").status_code == 200
+
+    setze_gesperrt_db(db_pfad, nutzer_id, 1)
+    for _ in range(2):  # Session bleibt tot — bei jedem weiteren Request
+        assert client.get("/auth/me").status_code == 401
+
+    setze_gesperrt_db(db_pfad, nutzer_id, 0)
+    assert client.get("/auth/me").status_code == 200, (
+        "Nach dem Entsperren muss die Geräteanbindung wieder tragen")
+
+
+def test_gesperrter_benutzer_behaelt_seine_marks(client):
+    """Sperren/Entsperren darf NICHTS an den Benutzer-Marks ändern:
+    private_marks (und die Gerätezeile) bleiben erhalten — KEIN
+    Hartlöschen (=TB-19d)."""
+    from test_admin_panel import EMAIL_NORMAL, als_angemeldet
+
+    db_pfad = client.app.state.settings.db_path
+    als_angemeldet(client, EMAIL_NORMAL, is_admin=False, token="tok-nutzer")
+    nutzer_id = benutzer_id_fuer(db_pfad, EMAIL_NORMAL)
+
+    conn = sqlite3.connect(db_pfad)
+    try:
+        from app.catalog import SCHEMA_SQL
+
+        conn.executescript(SCHEMA_SQL)  # private_marks-Tabelle sicherstellen
+        conn.executescript("""
+            INSERT INTO images (id, path_rel, album, taken_at, scanned_at)
+            VALUES (1, 'Urlaub/a.jpg', 'Urlaub', NULL, '2026-12-07');
+            INSERT INTO private_marks (image_id, marked_by, marked_at)
+            VALUES (1, 1, '2026-12-07T10:00:00+00:00');
+        """)
+        conn.commit()
+        vor_sperre = conn.execute(
+            "SELECT COUNT(*) FROM private_marks WHERE marked_by = ?",
+            (nutzer_id,),
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert vor_sperre == 1
+
+    setze_gesperrt_db(db_pfad, nutzer_id, 1)
+    setze_gesperrt_db(db_pfad, nutzer_id, 0)  # Sperren UND Entsperren
+
+    conn = sqlite3.connect(db_pfad)
+    try:
+        danach = conn.execute(
+            "SELECT COUNT(*) FROM private_marks WHERE marked_by = ?",
+            (nutzer_id,),
+        ).fetchone()[0]
+        device_zeilen = conn.execute(
+            "SELECT COUNT(*) FROM devices WHERE user_id = ?", (nutzer_id,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert danach == 1, "Markierung darf durch Sperren nicht sterben"
+    assert device_zeilen >= 1, "Geräteanbindung bleibt bestehen (Entsperren trägt)"
+
+
+SPERR_KEY = "anmeldung.gesperrt"
+
+
+def test_gesperrter_benutzer_einloesung_abgewiesen_key_platzhalter(client):
+    """/auth/redeem mit gültigem Code eines GESPERRTEN Benutzers → 403,
+    Antwortkörper NUR {'key', 'platzhalter'} (TB-23-Platzhalter-Policy:
+    Backend liefert KEINE fertigen Sätze); es entsteht KEIN Gerät. Nach
+    dem Entsperren löst DENSELBEN Code erfolgreich ein (login-ok)."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    db_pfad = client.app.state.settings.db_path
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    code = client.post(
+        "/admin/users",  # Token-Gate (X-Admin-Token), bestehender Endpunkt
+        json={"email": "wartend@example.org"},
+        headers={"X-Admin-Token": "test-admin-token"},
+    ).json()["code"]
+    nutzer_id = benutzer_id_fuer(db_pfad, "wartend@example.org")
+
+    setze_gesperrt_db(db_pfad, nutzer_id, 1)
+
+    client.cookies.clear()
+    abgewiesen = client.post(
+        "/auth/redeem", json={"code": code, "label": "Telefon"})
+    assert abgewiesen.status_code == 403
+    body = abgewiesen.json()
+    assert body["detail"]["key"] == SPERR_KEY
+    assert body["detail"]["platzhalter"] == {"email": "wartend@example.org"}
+
+    # Kein Gerät entstanden:
+    conn = sqlite3.connect(db_pfad)
+    try:
+        anzahl = conn.execute(
+            "SELECT COUNT(*) FROM devices WHERE user_id = ?",
+            (nutzer_id,),
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert anzahl == 0
+
+    # Entsperren → derselbe Code löst jetzt regulär ein (login-ok):
+    setze_gesperrt_db(db_pfad, nutzer_id, 0)
+    freigegeben = client.post(
+        "/auth/redeem", json={"code": code, "label": "Telefon"})
+    assert freigegeben.status_code == 200
+    assert "set-cookie" in freigegeben.headers
+    assert client.get("/auth/me").json()["email"] == "wartend@example.org"
+
+
+def test_dev_login_gesperrter_benutzer_abgewiesen_key(tmp_path):
+    """Auch der Dev-Autologin weist gesperrte Benutzer mit dem Key-Vertrag
+    ab (403 statt 404: erlaubte E-Mail BEKANNT, aber Zugang verwehrt);
+    nach dem Entsperren klappt der Login wieder."""
+    from test_admin_panel import EMAIL_NORMAL, seed_nutzer
+
+    with baue_app(tmp_path, dev_autologin_emails=(EMAIL_NORMAL,)) as autologin:
+        db = autologin.app.state.settings.db_path
+        seed_nutzer(db, EMAIL_NORMAL)
+        setze_gesperrt_db(db, benutzer_id_fuer(db, EMAIL_NORMAL), 1)
+
+        abgewiesen = autologin.post("/dev/login", json={"email": EMAIL_NORMAL})
+        assert abgewiesen.status_code == 403
+        assert abgewiesen.json()["detail"]["key"] == SPERR_KEY
+
+        setze_gesperrt_db(db, benutzer_id_fuer(db, EMAIL_NORMAL), 0)
+        ok = autologin.post("/dev/login", json={"email": EMAIL_NORMAL})
+        assert ok.status_code == 200
+        assert ok.json() == {"status": "ok", "email": EMAIL_NORMAL}
