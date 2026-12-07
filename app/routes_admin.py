@@ -7,13 +7,14 @@ Admin-Authentifizierung folgt in TB-3.
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 from app.deps import get_connection
 from app.guards import require_admin as _guards_require_admin
 from app.i18n import fehlertext
+from app.logo_pool import loesche_logo, pool_auflistung, speichere_logo
 from app.medienstamm import letzte_rescan_statistik
 from app.routes_auth import normalisiere_email, sitzung_aus_cookie
 from app.routes_web import statik_version, vorlagen
@@ -411,3 +412,62 @@ def lege_benutzer_an(payload: NewUserIn, conn=Depends(get_connection)) -> dict:
     )
     conn.commit()
     return {"email": email, "code": code}
+
+
+# ══════════════ Logo-Verwaltung (TB-19g, Issue #25) — logo_router ══════════════
+#
+# EIGENER, MARKIERTER Abschnitt (Serien-Merge-Konvention wie betrieb_router /
+# panel_api_router): Backend-Endpoints der Logo-Pflege. Guard-Wahl analog
+# Betriebsbereich — sessionbasiert über app.guards.require_admin (401 ohne
+# Session, 403 Nicht-Admin, Issue-AC). Der ÖFFENTLICHE Pool-Selector für die
+# Anmeldemaske (GET /media/login-logo, ETag/no-cache/304) lebt bewusst NICHT
+# hier, sondern in routes_web (vorm Login, wie /media/logo.png zuvor).
+#
+# KEIN Katalog-Mutationspfad: Upload/Delete agieren auf Dateisystem-Ebene im
+# MEDIA_PATH-Root; die App-Logik (Katalog #root) versorgt der inotify-Watcher
+# selbstständig (ADR-0012) — hier wird NICHT gescannt, auch kein Rescan
+# angestoßen (Kontrakt durch Test genagelt).
+
+logo_router = APIRouter(
+    prefix="/api/admin/logos",
+    tags=["Admin"],
+    dependencies=[Depends(_guards_require_admin)],
+)
+
+
+def _medienpfad_aus_app(request: Request) -> str:
+    """MEDIA_PATH aus den Settings (create_app hinterlegt app.state)."""
+    return request.app.state.settings.media_path
+
+
+@logo_router.get("")
+def liste_logos(request: Request) -> dict:
+    """Pool-Listing fürs Panel (TB-19g): Magick-valide Bilder DIREKT im
+    MEDIA_PATH-Root mit Name/Größe/Datum — Antworthertrag ``{'items':
+    [{'name', 'mime', 'groesse', 'geaendert'}]}``, sortiert nach Name.
+    Fehlender Medienstamm → 503 (Medienstamm-Konvention)."""
+    return {"items": pool_auflistung(_medienpfad_aus_app(request))}
+
+
+@logo_router.post("", status_code=201)
+async def lade_logo_hoch(request: Request, datei: UploadFile = File(...)) -> dict:
+    """Upload einer Pool-Datei (multipart/form-data, Feld 'datei').
+
+    Magic-Byte-Gate (415 für Nicht-Bilder), Größen-Grenze ≤ 5 MB (413),
+    serverseitige Dateinamen-Normalisierung mit Kollisions-Suffix
+    (app.logo_pool.speichere_logo); Rückgabe: finaler Name. Kein Rescan.
+    """
+    name = speichere_logo(
+        _medienpfad_aus_app(request), datei.filename or "",
+        await datei.read(),
+    )
+    return {"name": name}
+
+
+@logo_router.delete("/{name}")
+def entferne_logo(name: str, request: Request) -> dict:
+    """ECHTES Löschen einer Pool-Datei (Trash-frei, Issue-AC); unbekannte
+    Namen (inkl. Traversal in Unteralben) → 404. Die App-Logik zieht die
+    Änderung per inotify nach (ADR-0012) — bewusst kein Rescan hier."""
+    loesche_logo(_medienpfad_aus_app(request), name)
+    return {"name": name, "geloescht": True}

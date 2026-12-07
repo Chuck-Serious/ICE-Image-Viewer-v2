@@ -104,6 +104,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.routes_admin import panel_api_router
     app.include_router(panel_api_router)
 
+    # Logo-Verwaltung (TB-19g, Issue #25): Upload/Delete im MEDIA_PATH-Root
+    # (Admin-Session-Guard, wie betrieb_router); der öffentliche Pool-
+    # Selector GET /media/login-logo wird in routes_web bereitgestellt.
+    from app.routes_admin import logo_router
+    app.include_router(logo_router)
+
     # Nutzerzustand Gesehen/Favorit (TB-6, ADR-0006, additive Einbindung):
     from app.routes_views import router as views_router
     app.include_router(views_router)
