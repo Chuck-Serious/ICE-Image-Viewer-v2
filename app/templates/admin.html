@@ -122,6 +122,28 @@
       <dt>Herkunft</dt><dd id="betrieb-stat-herkunft">–</dd>
       <dt>Zeitpunkt</dt><dd id="betrieb-stat-zeitpunkt">–</dd>
     </dl>
+    <!-- ═══ TB-19f (Issue #24): Nacht-Rescan-Timer-Ensure ═══
+         Drittes Tripel neben Watcher-Status + Rescan; dieselbe
+         Section, gleiches IIFE. Buttons feuern die panel-seitigen
+         Endpoints
+         (aktivieren: Units→~/.config/systemd/user/ + daemon-reload +
+         enable --now; deaktivieren: disable --now, Unit-Dateien
+         bleiben) — Aktivierung läuft ÜBERS PANEL, nie von Hand. -->
+    <p>
+      <!-- TODO(i18n): key admin.betrieb.timer.label -->
+      Nacht-Rescan-Timer:
+      <strong id="betrieb-timer-status" data-zustand="">…</strong>
+      <!-- TODO(i18n): key admin.betrieb.timer.aktivieren.button -->
+      <button id="betrieb-timer-aktivieren" type="button">Aktivieren</button>
+      <!-- TODO(i18n): key admin.betrieb.timer.deaktivieren.button -->
+      <button id="betrieb-timer-deaktivieren" type="button">Deaktivieren</button>
+    </p>
+    <p class="still">
+      <!-- TODO(i18n): key admin.betrieb.timer.naechster_lauf.label -->
+      Nächster Lauf: <span id="betrieb-timer-naechster-lauf">–</span>
+    </p>
+    <!-- Fehler-/Meldezeile des Timer-Tripels (role=status): -->
+    <p id="betrieb-timer-fehler" role="status" hidden></p>
   </section>
   <!-- ════════ Logo-Verwaltung (TB-19g, Issue #25) ════════
        Pflege des Logo-POOLS: Bilddateien direkt im MEDIA_PATH-Root
@@ -182,6 +204,24 @@
     herkunft_serve: "Manuell (API/Panel)",
     herkunft_watcher: "Medien-Watcher",
     herkunft_cli: "Nacht-Rescan",
+    // TB-19f (Issue #24): Timer-Tripel — eigene Labels im gleichen
+    // Namensraum, Vormerkung für TB-23a:
+    // TODO(i18n): keys admin.betrieb.timer.*
+    timer_status_aktiv: "aktiv",
+    timer_status_inaktiv: "inaktiv",
+    timer_status_nicht_installiert: "nicht installiert",
+    timer_status_fehler: "Timer-Status konnte nicht geladen werden.",
+    timer_aktion_fehler: "Timer-Aktion fehlgeschlagen (HTTP {status}).",
+  });
+
+  /* TB-19f: Backend-Fehlerkeys (TB-23-Policy: Key + Platzhalter) des
+     Timer-Tripels → Panel-Bausteine: */
+  const TIMER_FEHLER_TEXTE = Object.freeze({
+    "admin.betrieb.timer.systemd_unerreichbar":
+      "systemd nicht erreichbar: {meldung}",
+    "admin.betrieb.timer.unit_fehlt": "Timer-Unit fehlt: {datei}",
+    "admin.betrieb.timer.systemctl_fehlgeschlagen":
+      "systemctl-{operation} fehlgeschlagen.",
   });
 
   /* Objektmodell app/medien_watcher.py: die vier möglichen Zustände. */
@@ -199,6 +239,10 @@
     "betrieb-rescan-statistik", "betrieb-stat-added",
     "betrieb-stat-updated", "betrieb-stat-deleted-soft",
     "betrieb-stat-herkunft", "betrieb-stat-zeitpunkt",
+    // TB-19f: Timer-Tripel (gleiche IIFE, drittes Tripel):
+    "betrieb-timer-status", "betrieb-timer-aktivieren",
+    "betrieb-timer-deaktivieren", "betrieb-timer-naechster-lauf",
+    "betrieb-timer-fehler",
   ]) {
     ELEMENT[id] = document.getElementById(id);
   }
@@ -292,8 +336,86 @@
     }
   });
 
+  /* ═══ TB-19f (Issue #24): Timer-Ensure-Tripel ═══
+     Status (aktiv/inaktiv/nicht-installiert + nächster Lauf) via
+     render-on-load; die Aktions-Endpunkte liefern bei Fehlern die
+     strukturierte Antwort {key, platzhalter} — hier gegen
+     TIMER_FEHLER_TEXTE aufgelöst. */
+
+  function timerFehlertext(schluessel, platzhalter) {
+    let wert = Object.prototype.hasOwnProperty.call(TIMER_FEHLER_TEXTE, schluessel)
+      ? TIMER_FEHLER_TEXTE[schluessel] : schluessel;
+    for (const [name, inhalt] of Object.entries(platzhalter || {})) {
+      wert = wert.split(`{${name}}`).join(inhalt);
+    }
+    return wert;
+  }
+
+  function zeigeTimerFehler(nachricht) {
+    ELEMENT["betrieb-timer-fehler"].textContent = nachricht;
+    ELEMENT["betrieb-timer-fehler"].hidden = false;
+  }
+
+  function timerZustandsLabel(zustand) {
+    if (zustand === "aktiv") return text("timer_status_aktiv");
+    if (zustand === "inaktiv") return text("timer_status_inaktiv");
+    return text("timer_status_nicht_installiert");
+  }
+
+  async function ladeTimerStatus() {
+    try {
+      const antwort = await fetch("/api/admin/betrieb/timer");
+      if (!antwort.ok) throw new Error(String(antwort.status));
+      const zustand = await antwort.json();
+      ELEMENT["betrieb-timer-status"].dataset.zustand = zustand.zustand;
+      ELEMENT["betrieb-timer-status"].textContent =
+        timerZustandsLabel(zustand.zustand);
+      ELEMENT["betrieb-timer-naechster-lauf"].textContent =
+        zustand.naechster_lauf ?? "–";
+      /* Knopf-Parität: bereits aktiviert → Aktivieren sinnlos leer;
+         nicht installiert → Deaktivieren ohne Gegenstand. */
+      ELEMENT["betrieb-timer-aktivieren"].disabled =
+        zustand.zustand === "aktiv";
+      ELEMENT["betrieb-timer-deaktivieren"].disabled =
+        zustand.zustand !== "inaktiv" && zustand.zustand !== "aktiv";
+      return zustand;
+    } catch (fehler) {
+      zeigeTimerFehler(text("timer_status_fehler"));
+      return undefined;
+    }
+  }
+
+  async function stoessereTimerAktion(endpunktURL) {
+    ELEMENT["betrieb-timer-fehler"].hidden = true;
+    try {
+      const antwort = await fetch(endpunktURL, { method: "POST" });
+      if (!antwort.ok) {
+        const koerper = await antwort.json().catch(() => null);
+        const detail = koerper?.detail;
+        if (detail && typeof detail === "object" && detail.key) {
+          zeigeTimerFehler(
+            timerFehlertext(detail.key, detail.platzhalter));
+        } else {
+          zeigeTimerFehler(text("timer_aktion_fehler",
+            { status: String(antwort.status) }));
+        }
+      }
+    } catch (fehler) {
+      zeigeTimerFehler(text("timer_aktion_fehler", { status: "?" }));
+    } finally {
+      /* Frischer Status (auch nach Erfolg — Knopf-Parität, nächster Lauf): */
+      await ladeTimerStatus();
+    }
+  }
+
+  ELEMENT["betrieb-timer-aktivieren"].addEventListener("click",
+    () => stoessereTimerAktion("/api/admin/betrieb/timer/aktivieren"));
+  ELEMENT["betrieb-timer-deaktivieren"].addEventListener("click",
+    () => stoessereTimerAktion("/api/admin/betrieb/timer/deaktivieren"));
+
   /* Render-on-load (AC #23); Auto-Refresh bewusst NICHT (Nice-to-have). */
   void ladeBetriebsstatus();
+  void ladeTimerStatus();
 })();
 </script>
 

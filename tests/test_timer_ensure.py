@@ -23,6 +23,7 @@ subprocess.run wird gemockt und protokolliert sämtliche argv-Shapes.
 """
 
 import pathlib
+import re
 import subprocess
 import tempfile
 
