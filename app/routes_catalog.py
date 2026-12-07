@@ -33,6 +33,7 @@ from app.catalog import (
     get_active_image,
     list_albums,
     list_all_images_page,
+    list_deleted_images,
     list_images_page,
     soft_delete_pfad,
 )
@@ -142,16 +143,53 @@ def album_bilder(
     page_size: int = Query(
         default=PAGE_SIZE_DEFAULT, ge=1, description="Seitengroesse (max 200)"
     ),
+    geloeschte: bool = Query(
+        default=False,
+        description="Admin-only: statt der aktiven Liste nur die weich "
+        "geloeschten Eintraege des Albums (#30, TB-26a)",
+    ),
     conn: Connection = Depends(_connection),
     settings: Settings = Depends(get_settings),
 ) -> dict:
     """Gepagete Bilderliste eines Albums; Seite hinter dem Ende -> leere Liste.
 
     TB-5: private Bilder erscheinen nur für Admin und Markierer.
+
+    geloeschte=1 (#30, TB-26a): statt der aktiven Liste die weich
+    geloeschten Eintraege DES Albums (path_rel + deleted_at + album),
+    sortiert nach path_rel, bewusst ohne Pagination (typisch kleiner
+    Bestand, Begruendung siehe catalog.list_deleted_images). NUR Admin:
+    Nicht-Admins/anonyme Anfragen erhalten 404 — Konvention
+    'Existenz nicht ratbar' (ADR-0006, wie beim Privat-Serve);
+    TODO(i18n): Detail-Text (der String landet spaeter im FE-TEXTE-
+    Objekt, tb23a zieht ihn — FE-Ausbau ist #31, hier bewusst
+    backend-only, keine app/static-Aenderungen).
+
+    Album gebunden, KEINE '%'-Semantik; Kombinierbarkeit mit der
+    Quersicht (/api/images/all) ist in #30 nicht gefordert — die
+    _quersicht_anfrage-Form gäbe ein analoges geloeschte-Verhalten
+    spaeter frei (fuer #31 notiert).
     """
     _medienstamm_oder_503(settings, _benutzer_name(request, conn), name)
     page_size = clamp_page_size(page_size)
     betrachter_id, ist_admin = sichtkontext(request, conn)
+    if geloeschte:
+        if not ist_admin:
+            # TODO(i18n): Text hardcode-deutsch, Extraktion nach tb23a.
+            raise HTTPException(
+                status_code=404, detail="Nur Geloeschte: Admin-Vorbehalt")
+        eintraege = list_deleted_images(conn, name)
+        return {
+            "album": name,
+            "geloeschte": True,
+            "total": len(eintraege),
+            "items": eintraege,
+            "meta": {
+                "modus": "geloeschte",
+                "pagination": "keine (Begruendung: catalog."
+                "list_deleted_images)",
+            },
+        }
     return list_images_page(
         conn,
         name,
@@ -202,6 +240,17 @@ def bilddatei(
 ):
     """Bild-Datei ausliefern; 404 bei fehlendem, unsicheren oder geloeschtem
     Eintrag.
+
+    LAGENORDNUNG Serve-Guard (#30, TB-26a): Der deleted_at-REKORD-GUARD
+    sitzt hier in der Gestalt von get_active_image (WHERE deleted_at
+    IS NULL) — also NACH dem Medienstamm-Kontext des Requests und VOR
+    jeglichem File-Access; die 503-Medienstamm-Behandlung (fehlender
+    Stamm beim File-Check) bleibt davon UNVERÄNDERT vorgelagert
+    veraenderungsfrei: ein fehlender Stamm antwortet weiter 503 ohne
+    jede Mutation, waehrend ein soft-geloeschter EINTRAG 404 liefert,
+    selbst wenn die Datei zufaellig physisch noch liegt (Beweis-Test
+    tests/test_geloeschte_filter::
+    test_serve_soft_geloeschtes_bild_liefert_404_rekordguard).
 
     TB-5 (ADR-0006, ehrliches Caching): Private Bilder liefern fuer
     Nicht-Berechtigte 404 STATT 403, damit deren Existenz nicht zu

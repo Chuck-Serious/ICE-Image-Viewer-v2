@@ -252,6 +252,45 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
     }
 
 
+def list_deleted_images(
+    conn: sqlite3.Connection,
+    album: str,
+) -> list[dict]:
+    """Weich geloeschte Eintraege EINES Albums, sortiert nach path_rel (#30).
+
+    Anker des Admin-Filters 'Nur Geloeschte' (GET /api/albums/{name}/
+    images?geloeschte=1, Admin-only — das 404-fuer-Nicht-Admins entschei-
+    det die Route, hier liegt rein die Query). Album-gebunden: ``album``
+    ist das konkrete Album, es gibt KEINE '%'-Semantik.
+
+    Bewusst OHNE Pagination: der geloeschte Bestand je Album ist typisch
+    klein (nur abgaengige Dateien zwischen zwei Rescans) und der Zugriff
+    laeuft ueber das vorhandene Prefix des Verbundindex
+    idx_images_album_path_rel (album = Gleichheit, path_rel = Sortier-
+    folge) — ein Indexbereichs-Scan je Album, keine Temp-B-Sorts.
+    EXPLAIN-Verifikation und Index-Entscheid 2026-12-07: die vorhandene
+    Indexform genuegt; ein dedizierter (album, deleted_at)-Index brächte
+    bei Null-Gleichheit auf deleted_at (IS NOT NULL ist Range, keine
+    Suche) keinen messbaren Vorteil gegenüber dem Prefix-Scan — darum
+    KEIN neuer Index, Dokumentation hier statt Schema-Erweiterung.
+
+    Fuer #31 notiert: Kombination mit der Quersicht (/api/images/all)
+    ist in #30 nicht gefordert; die _quersicht_anfrage-
+    Form koennte ein analoges geloeschte-Verhalten spaeter frei geben.
+    """
+    ensure_schema(conn)
+    zeilen = conn.execute(
+        "SELECT i.path_rel, i.album, i.deleted_at FROM images i"
+        " WHERE i.album = ? AND i.deleted_at IS NOT NULL"
+        " ORDER BY i.path_rel",
+        (album,),
+    ).fetchall()
+    return [
+        {"path_rel": p, "album": a, "deleted_at": d}
+        for p, a, d in zeilen
+    ]
+
+
 #: Technikordner-Pseudoalbum (User-Entscheid 2026-12-07): '#root' bleibt
 #: aus jeder Quersicht draussen – der Stamm ist Technik (Logo.png), die
 #: API-Einzelalbum-Adresse bleibt davon unangetastet. Semantik: PSEUDO-
