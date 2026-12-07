@@ -1,0 +1,41 @@
+{
+  "leer": {
+    "keine_alben": "There are no albums visible for this viewer.",
+    "album_leer": "This album contains no visible pictures.",
+    "ansicht_leer": "No matches for this view.",
+    "anmeldung": "Please sign in to the portal to view pictures."
+  },
+  "filter": {
+    "alles_gesehen": "All caught up – no unseen pictures in this album."
+  },
+  "anmeldung": {
+    "titel": "Sign in"
+  },
+  "blattern": {
+    "wrap_am_ende": "That was the last picture – back to the beginning.",
+    "wrap_am_anfang": "Back at the start of the overview – jump to the last picture here."
+  },
+  "fehler": {
+    "medien_weg": "Media folder unreachable – mount it (LUKS) and reload the page.",
+    "devlogin_aus": "Dev autologin is not enabled (environment variable DEV_AUTOLOGIN_EMAILS?).",
+    "aktion_fehler": "Action failed – please try again."
+  },
+  "privat": {
+    "setzen_ok": "Picture marked as private.",
+    "loesen_ok": "Private marking removed."
+  },
+  "favorit": {
+    "an": "Added to favorites.",
+    "aus": "Removed from favorites."
+  },
+  "sitzung": {
+    "abgemeldet": "Signed out."
+  },
+  "ansicht": {
+    "angewandt": "View applied – the strip starts at the first hit."
+  },
+  "album": {
+    "gewechselt": "Album changed – the strip restarts at the beginning.",
+    "alle_alben": "All albums"
+  }
+}

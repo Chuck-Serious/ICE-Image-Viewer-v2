@@ -1,0 +1,41 @@
+{
+  "leer": {
+    "keine_alben": "Es sind kei Alben für dä Betrachter sichtbar.",
+    "album_leer": "Daes Album hät kei sichtbari Bilder.",
+    "ansicht_leer": "Für daesi Ansicht gits kei Treffer.",
+    "anmeldung": "Bitte am Portaal aamelde, um Bilder zg luege."
+  },
+  "filter": {
+    "alles_gesehen": "Alles gsää – i dem Album gids kei ungseenigi Bilder mee."
+  },
+  "anmeldung": {
+    "titel": "Aameldig"
+  },
+  "blattern": {
+    "wrap_am_ende": "Das isch ds letscht Bild – wider uf Aafang.",
+    "wrap_am_anfang": "Wider am Aafang vo dr Übersicht – da gaats zum letscht Bild."
+  },
+  "fehler": {
+    "medien_weg": "Medienordner nid erreichbar – ybinde (LUKS) und Syti neu laade.",
+    "devlogin_aus": "Aamei-Autologin isch nid aktiviert (Umgebigsvaariable DEV_AUTOLOGIN_EMAILS?).",
+    "aktion_fehler": "Aktion het nid klapt – bitte nomau versueche."
+  },
+  "privat": {
+    "setzen_ok": "Bild as privat markiert.",
+    "loesen_ok": "Privat-Markierig entfernt."
+  },
+  "favorit": {
+    "an": "Als Favorit markiert.",
+    "aus": "Favorit entfernt."
+  },
+  "sitzung": {
+    "abgemeldet": "Abgmeldet."
+  },
+  "ansicht": {
+    "angewandt": "Ansicht aagwändet – Streife startet bim erschte Treffer."
+  },
+  "album": {
+    "gewechselt": "Album gwächslet – Streife startet vorne.",
+    "alle_alben": "Ali Alben"
+  }
+}
