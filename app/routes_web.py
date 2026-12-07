@@ -17,13 +17,18 @@ from pathlib import Path
 from typing import Final
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.config import Settings, load_config
 from app.deps import get_connection
 from app.i18n import loese_sprache
+from app.logo_pool import (
+    BLANK_PNG,
+    etag_aus_daten,
+    waehle_login_logo_daten,
+)
 from app.routes_auth import sitzung_aus_cookie
 
 
@@ -104,14 +109,54 @@ def stelle_statisch_bereit(app) -> None:
 def stamm_logo(request: Request):
     """Logo der Anmeldeseite: MEDIA_PATH/Logo.png (User-Entscheid 2026-12-07).
 
-    Öffentlich (vor der Anmeldung; es ist ein Logo, keine Medienliste).
-    Fehlt die Datei, bleibt es bei 404 — das FE-Element blendet sich
-    dann per onerror selbst aus (kein zerbrochenes Icon).
+    Legacy-Rest von TB-19g: Die Anmeldemaske nutzt inzwischen den Pool-
+    Selector ``/media/login-logo`` (Issue #25 — supersedet die
+    Fixnamen-Verwendung aus 17dcdfb). Dieser Endpoint bleibt als
+    Direktaufruf für die Legacy-Datei bestehen (404, wenn fehlend).
     """
     datei = Path(_settings_aus_app(request).media_path) / "Logo.png"
     if not datei.is_file():
         raise HTTPException(status_code=404, detail="Kein Logo hinterlegt")
     return FileResponse(datei)
+
+
+@router.get("/media/login-logo")
+def login_logo(request: Request):
+    """Pool-Selector der Anmeldemaske (TB-19g, Issue #25) — ÖFFENTLICH.
+
+    Wählt PRO REQUEST ein zufälliges Bild aus dem Logo-Pool (Magick-valide
+    Bilddateien direkt im MEDIA_PATH-Root; Kern app/logo_pool). Rotation
+    serverseitig OHNE Cache-Buster: Der Browser prüft per Conditional-GET —
+    ETag (stark, inhaltsgeleitet) + ``Cache-Control: no-cache``; Matched
+    If-None-Match, antwortet 304 ohne Bildtransfer. Leerer Pool (oder
+    fehlender Stamm) → BLANK-Fallback: 200 mit 1×1-transparentem PNG,
+    keine 404, kein zerbrochenes Icon.
+    """
+    media_path = _settings_aus_app(request).media_path
+    fund = waehle_login_logo_daten(media_path)
+    if fund is None:
+        return Response(
+            content=BLANK_PNG,
+            media_type="image/png",
+            headers={"Cache-Control": "no-cache"},
+        )
+    mime, daten = fund
+    etag = etag_aus_daten(daten)
+    if_none = request.headers.get("if-none-match", "")
+    bekannte = {
+        kondition.strip().removeprefix("W/").strip()
+        for kondition in if_none.split(",")
+    }
+    if etag in bekannte:
+        return Response(
+            status_code=304,
+            headers={"ETag": etag, "Cache-Control": "no-cache"},
+        )
+    return Response(
+        content=daten,
+        media_type=mime,
+        headers={"ETag": etag, "Cache-Control": "no-cache"},
+    )
 
 
 @router.get("/", response_class=HTMLResponse)

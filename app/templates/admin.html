@@ -51,11 +51,10 @@
 <nav class="admin-nav" aria-label="Verwaltungsbereiche">
   <!-- TB-19b aktiviert das Benutzer-Item (Anker #slot-benutzer), TB-19e
        das Betrieb-Item (Anker #slot-betrieb) — beide Bereiche sind da. -->
-  <!-- TODO(i18n): keys admin.nav.benutzer / admin.nav.betrieb -->
+  <!-- TODO(i18n): keys admin.nav.benutzer / admin.nav.betrieb / admin.nav.logo -->
   <a href="#slot-benutzer" id="nav-benutzer" class="aktiv">Benutzer</a>
   <a href="#slot-betrieb" id="nav-betrieb" class="aktiv">Betrieb</a>
-  <!-- TODO(i18n): key admin.nav.logo (TB-19g aktiviert das Item) -->
-  <a href="#" id="nav-logo" disabled aria-disabled="true" tabindex="-1">Logo</a>
+  <a href="#slot-logo" id="nav-logo" class="aktiv">Logo</a>
   <a href="/" class="aktiv" id="nav-zurueck">Zurück zum Betrachter</a>
 </nav>
 
@@ -118,8 +117,40 @@
       <dt>Zeitpunkt</dt><dd id="betrieb-stat-zeitpunkt">–</dd>
     </dl>
   </section>
-  <section id="slot-logo" class="slot" aria-label="Logo-Verwaltung (folgt TB-19g)"></section>
-  <p class="still">Logo-Verwaltung folgt mit TB-19g.</p>
+  <!-- ════════ Logo-Verwaltung (TB-19g, Issue #25) ════════
+       Pflege des Logo-POOLS: Bilddateien direkt im MEDIA_PATH-Root
+       (#root, superseded die Logo.png-Fixdatei, 17dcdfb). Upload per
+       multipart-Fetch (Magic-Byte-Gate png/jpg/webp, ≤ 5 MB,
+       serverseitige Normalisierung inkl. Kollisions-Suffix), Delete
+       ECHT und Trash-frei mit Confirm. Änderungen am Dateisystem zieht
+       der inotify-Watcher selbst in die App-Logik (ADR-0012) — hier
+       NIEMALS ein Rescan anstoßen; die Liste refreshed simpel per
+       Re-Fetch. Eigene Element-IDs mit Präfix logo-, eigenes IIFE. -->
+  <section id="slot-logo" class="slot" aria-label="Logo-Verwaltung">
+    <!-- TODO(i18n): key admin.logo.titel -->
+    <h2>Logo</h2>
+    <!-- TODO(i18n): key admin.logo.erklaerung -->
+    <p class="still">
+      Bilder (png/jpg/webp, maximal 5 MB) direkt im Ordnerstamm;
+      die Anmeldemaske zeigt bei jedem Besuch ein zufälliges davon
+      kleiner Logos über dem Formular und weich verschwommen im
+      Hintergrund. Unterordner und Nicht-Bilddateien bleiben unsichtbar.
+    </p>
+    <p>
+      <!-- TODO(i18n): key admin.logo.upload.feld / admin.logo.upload.knopf -->
+      <input type="file" id="logo-upload-datei" accept="image/png,image/jpeg,image/webp">
+      <button id="logo-upload-button" type="button">Hochladen</button>
+      <span id="logo-upload-laeuft" class="still" hidden>Lade hoch…</span>
+    </p>
+    <p id="logo-rueckmeldung" class="still" role="status"></p>
+    <!-- TODO(i18n): keys admin.logo.spalte.* -->
+    <table id="logo-tabelle">
+      <thead>
+        <tr><th>Name</th><th>Größe</th><th>Datum</th><th>Aktionen</th></tr>
+      </thead>
+      <tbody id="logo-tabellenkoerper"></tbody>
+    </table>
+  </section>
 </main>
 
 <script>
@@ -379,6 +410,187 @@
   });
 
   ladeBenutzer();
+})();
+</script>
+
+<script>
+/* ════════ TB-19g Logo-Verwaltung (Issue #25) — EIGENES IIFE ════════
+   Pflege des Logo-Pools (Bilddateien direkt im MEDIA_PATH-Root, #root):
+   Upload als multipart/form-data-Fetch (Feld 'datei'; Magic-Byte-Gate
+   und ≤ 5 MB prüft das Backend — 415/413), ECHTES Delete (Trash-frei)
+   mit Confirm-Abfrage. Die Anzeige aktualisiert sich nach JEDEM Erfolg
+   simpel per Re-Fetch des Listings — KEIN Rescan-Zwang: inotify zieht
+   die FS-Änderung selbst in die App-Logik (ADR-0012).
+   FE-Texte gesammelt deutsch hardcoded (TB-23a migriert zu Keys). */
+(() => {
+  "use strict";
+
+  // TODO(i18n): keys admin.logo.* (Namensraum, TB-23a zieht die Keys ein)
+  const LOGO_TEXTE = Object.freeze({
+    liste_fehler: "Logo-Liste konnte nicht geladen werden.",
+    netz_fehler: "Netzwerkfehler bei der Logo-Aktion.",
+    upload_ohne_datei: "Bitte zuerst eine Bilddatei wählen.",
+    upload_erfolg: "Hochgeladen als \u201E{name}\u201C.",
+    upload_abgelehnt: "Upload abgelehnt ({status}): {hinweis}",
+    delete_erfolg: "\u201E{name}\u201C wurde gelöscht.",
+    delete_confirm: "Logo \u201E{name}\u201C wirklich löschen?\nDie Datei wird unwiderruflich gelöscht.",
+    fehler_413: "Die Datei ist größer als 5 MB.",
+    fehler_415: "Nur PNG-, JPG- oder WebP-Bilder.",
+    fehler_503: "Bildstamm gerade nicht erreichbar — nichts geändert.",
+  });
+
+  const ELEMENT = {};
+  for (const id of [
+    "logo-upload-datei", "logo-upload-button", "logo-upload-laeuft",
+    "logo-rueckmeldung", "logo-tabellenkoerper",
+  ]) {
+    ELEMENT[id] = document.getElementById(id);
+  }
+
+  /* TEXTE-Konvent (viewer.js): Key + {platzhalter}-Ersetzung. */
+  function text(schluessel, parameter = {}) {
+    let wert = Object.prototype.hasOwnProperty.call(LOGO_TEXTE, schluessel)
+      ? LOGO_TEXTE[schluessel] : schluessel;
+    for (const [name, inhalt] of Object.entries(parameter)) {
+      wert = wert.split(`{${name}}`).join(inhalt);
+    }
+    return wert;
+  }
+
+  function melde(text) {
+    ELEMENT["logo-rueckmeldung"].textContent = text;
+  }
+
+  /* Größenangabe menschlich (kleines Logo, trotzdem lesbare Zahl). */
+  function groesseText(bytes) {
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + " MB";
+    if (bytes >= 1024) return Math.round(bytes / 1024) + " KB";
+    return String(bytes) + " B";
+  }
+
+  function datumText(iso) {
+    const zeitpunkt = new Date(iso);
+    return isNaN(zeitpunkt) ? iso : zeitpunkt.toLocaleString("de-DE");
+  }
+
+  function fehlerTextZu(status, details) {
+    const schluessel = `fehler_${status}`;
+    const grund = Object.prototype.hasOwnProperty.call(LOGO_TEXTE, schluessel)
+      ? LOGO_TEXTE[schluessel] : (details.detail ?? "");
+    return grund;
+  }
+
+  function baueZeile(eintrag) {
+    const zeile = document.createElement("tr");
+
+    const name = document.createElement("td");
+    name.textContent = eintrag.name;
+    zeile.appendChild(name);
+
+    const groesse = document.createElement("td");
+    groesse.textContent = groesseText(eintrag.groesse);
+    zeile.appendChild(groesse);
+
+    const datum = document.createElement("td");
+    datum.textContent = datumText(eintrag.geaendert);
+    zeile.appendChild(datum);
+
+    const aktionen = document.createElement("td");
+    const knopf = document.createElement("button");
+    knopf.type = "button";
+    knopf.textContent = "Löschen";
+    knopf.dataset.datei = eintrag.name;
+    aktionen.appendChild(knopf);
+    zeile.appendChild(aktionen);
+    return zeile;
+  }
+
+  async function ladeLogoListe() {
+    ELEMENT["logo-tabellenkoerper"].textContent = "";
+    let daten;
+    try {
+      const antwort = await fetch("/api/admin/logos", {
+        headers: { "Accept": "application/json" },
+      });
+      if (!antwort.ok) {
+        melde(text("liste_fehler") + " (" + antwort.status + ")");
+        return;
+      }
+      daten = await antwort.json();
+    } catch (fehler) {
+      melde(text("netz_fehler"));
+      return;
+    }
+    for (const eintrag of daten.items) {
+      ELEMENT["logo-tabellenkoerper"].appendChild(baueZeile(eintrag));
+    }
+    melde("");
+  }
+
+  ELEMENT["logo-upload-button"].addEventListener("click", async () => {
+    const feld = ELEMENT["logo-upload-datei"];
+    if (!feld.files || feld.files.length === 0) {
+      melde(text("upload_ohne_datei"));
+      return;
+    }
+    const paket = new FormData();
+    paket.append("datei", feld.files[0]);
+    ELEMENT["logo-upload-button"].disabled = true;
+    ELEMENT["logo-upload-laeuft"].hidden = false;
+    try {
+      const antwort = await fetch("/api/admin/logos", {
+        method: "POST",
+        body: paket,
+      });
+      if (antwort.ok) {
+        const ergebnis = await antwort.json();
+        feld.value = "";
+        melde(text("upload_erfolg", { name: ergebnis.name }));
+      } else {
+        const korpus = await antwort.json().catch(() => ({}));
+        melde(text("upload_abgelehnt", {
+          status: String(antwort.status),
+          hinweis: fehlerTextZu(antwort.status, korpus),
+        }));
+      }
+    } catch (fehler) {
+      melde(text("netz_fehler"));
+    } finally {
+      ELEMENT["logo-upload-laeuft"].hidden = true;
+      ELEMENT["logo-upload-button"].disabled = false;
+    }
+    /* Re-Fetch des Listings statt Zwangs-Rescan (ADR-0012): */
+    await ladeLogoListe();
+  });
+
+  ELEMENT["logo-tabellenkoerper"].addEventListener("click", async (ereignis) => {
+    const knopf = ereignis.target.closest("button[data-datei]");
+    if (!knopf) return;
+    const name = knopf.dataset.datei;
+    if (!window.confirm(text("delete_confirm", { name: name }))) return;
+    knopf.disabled = true;
+    try {
+      const antwort = await fetch(
+        "/api/admin/logos/" + encodeURIComponent(name),
+        { method: "DELETE" });
+      if (antwort.ok) {
+        melde(text("delete_erfolg", { name: name }));
+      } else {
+        const korpus = await antwort.json().catch(() => ({}));
+        melde(fehlerTextZu(antwort.status, korpus) ||
+          (text("liste_fehler") + " (" + antwort.status + ")"));
+      }
+    } catch (fehler) {
+      melde(text("netz_fehler"));
+    } finally {
+      knopf.disabled = false;
+    }
+    /* Re-Fetch statt Rescan (siehe oben, ADR-0012): */
+    await ladeLogoListe();
+  });
+
+  /* Render-on-load (wie Betriebs-/Benutzerbereich): */
+  void ladeLogoListe();
 })();
 </script>
 

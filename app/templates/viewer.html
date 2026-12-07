@@ -118,11 +118,19 @@
     melde dich erneut an, sobald die Medien wieder eingebunden sind.
   </p>
   <button type="button" id="leerzustand-ok" hidden>OK</button>
-  <!-- User-Entscheid 2026-12-07: Stammdatei Logo.png als Anmeldelogo,
-       oberhalb der Anmeldungselemente; fehlt sie, blendet onerror aus. -->
-  <img id="anmeldung-logo" src="/media/logo.png?v={{ statik_v }}" alt="Logo"
+  <!-- TB-19g (Issue #25): Anmeldelogo aus dem POOL (supersedet die
+       Logo.png-Fixdatei, 17dcdfb): /media/login-logo wählt pro Seiten-
+       ladung ein Bild aus dem Root-Pool (Rotation serverseitig, KEIN
+       ?v= Cache-Buster — Conditional-GET via ETag/no-cache regelt das
+       Caching); fehlt der Pool, kommt ein Blank-PNG und das Element
+       blendet sich per onerror aus. Der Blur-Layer DARUNTER zeigt
+       DESELBEN Bildlink als CSS-Unschärfe (JS-Sync onload). -->
+  <div id="anmeldung-logo-blur" aria-hidden="true"
+       style="position:absolute;inset:0;z-index:-1;background:center/cover no-repeat;filter:blur(18px) brightness(.92);opacity:.45;pointer-events:none;"></div>
+  <img id="anmeldung-logo" src="/media/login-logo" alt="Logo"
        style="max-width:min(320px,70vw);max-height:160px;display:block;margin:0 auto 12px;"
-       onerror="this.hidden = true">
+       onerror="this.hidden = true"
+       onload="(function(){var b=document.getElementById('anmeldung-logo-blur'); if(b){ b.style.backgroundImage='url(&quot;'+this.src+'&quot;)'; }})()">
   <form id="dev-anmeldung" method="post" action="#" hidden>
     {% if panel_verfuegbar %}
     <!-- TB-19a: Panel-Button NUR bei gültiger Admin-Session — serverseitig
