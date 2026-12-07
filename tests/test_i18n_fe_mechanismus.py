@@ -47,10 +47,10 @@ VORMALS_HARTCODIERT = (
     "Dieses Album enthält keine sichtbaren Bilder",
     "Bitte am Portal anmelden",
     "Das war das letzte Bild",
-    "Medienordner nicht erreichbar",
+    "– Einbinden (LUKS) und Seite neu laden",
     "Aktion fehlgeschlagen",
     "Favorit markiert",
-    "Alle Alben",
+    "Wieder am Anfang der Übersicht",
 )
 
 
@@ -108,7 +108,10 @@ def test_i18n_js_setzt_html_lang_dynamisch():
 
 def test_i18n_js_rendernt_platzhalter_syntax():
     js = _i18n_js()
-    assert re.search(r"\.replace\(/\{\((\w+)\)[^{]*\}", js), (
+    assert js.count(".replace(") == 1, (
+        "Es gibt nicht GENAU EINE Ersetzungsstelle für '{name}'-Platzhalter"
+    )
+    assert re.search(r"/\\\{\((.+?)\\\}/g", js), (
         "'{name}'-Platzhalter-Ersetzung fehlt (Vertrag Backend: Key + "
         "Platzhalterdict, FE rendert)"
     )
@@ -140,8 +143,8 @@ def test_viewer_html_lang_ist_dynamisch_gerendert():
 
 def test_i18n_js_laeuft_vor_viewer_js():
     html = _viewer_html()
-    pos_i18n = html.index("js/i18n.js")
-    pos_viewer = html.index("js/viewer.js")
+    pos_i18n = html.index('src="/static/js/i18n.js')
+    pos_viewer = html.index('src="/static/js/viewer.js')
     assert pos_i18n < pos_viewer, (
         "i18n.js muss vor viewer.js geladen sein (Sprachzustand für den "
         "TEXTE-Wrapper"
@@ -238,10 +241,10 @@ def test_route_rendert_lang_nach_accept_language(tmp_path):
             "/", headers={"Accept-Language": "fr-CH,fr;q=0.9,en;q=0.8"}
         )
         assert antwort.status_code == 200
-        assert '<html lang="fr">' in antwort.text
+        assert '<html lang="fr" data-statik-v' in antwort.text
         # Ohne Kopf: Fallback (Schritt 3)
         basis = client.get("/")
-        assert '<html lang="de">' in basis.text
+        assert '<html lang="de" data-statik-v' in basis.text
 
 
 def test_route_respektiert_gespeicherte_nutzersprache(tmp_path):
@@ -255,4 +258,4 @@ def test_route_respektiert_gespeicherte_nutzersprache(tmp_path):
         antwort = client.get(
             "/", headers={"Accept-Language": "fr,en;q=0.9"}
         )
-        assert '<html lang="de-ch">' in antwort.text
+        assert '<html lang="de-ch" data-statik-v' in antwort.text

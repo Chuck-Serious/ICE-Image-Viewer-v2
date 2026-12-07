@@ -303,20 +303,18 @@ def test_favorit_nicht_waehrend_bildwechsel_animation():
 
 
 def test_neue_texte_hardcoded_de_mit_todo_i18n():
-    """Neue (Toast-)Texte bleiben hardcoded-DE und tragen den TODO(i18n)-
-    Vermerk; TEXTE bleibt konsistent (jeder referenzierte Key gepflegt —
-    Hausregel aus TB-17)."""
+    """Neue (Toast-)Texte leben nach TB-23a in app/static/i18n/de.json
+    (Extraktionsquelle) und werden im TEXTE_KEYS-Mapping gepflegt — das
+    alte hardcoded-DE-Literal mit TODO(i18n) ist Geschichte; TEXTE bleibt
+    konsistent (jeder referenzierte Key gepflegt — Hausregel aus TB-17)."""
     js = _js()
-    texte = js.split("const TEXTE = Object.freeze({")[1].split("});")[0]
-    if "favorit_an:" in texte or "favorit_aus:" in texte:
-        assert "TODO(i18n)" in texte, (
-            "Neue favorit_*-Texte ohne TODO(i18n)-Vermerk (Wellen-Spec W0.9)")
-        naehe_index = texte.find("favorit_an:")
-        naehe = texte[max(0, naehe_index - 200):naehe_index + 200]
-        assert "TODO(i18n)" in naehe, (
-            "TODO(i18n)-Vermerk schwebt fernab der neuen favorit_*-Keys")
-        assert "Favorit markiert" in texte and "Favorit entfernt" in texte, (
-            "favorit_*-Texte nicht deutsch")
+    texte = js.split("const TEXTE_KEYS = {")[1].split("};")[0]
+    if "favorit_an:" in texte:
+        # de-Texte pflegt TB-23c in den JSON-Dateien weiter:
+        assert 'favorit_an: "favorit.an"' in texte, (
+            "favorit_an ohne Namespaced-Key-Mapping (de.json)")
+        assert 'favorit_aus: "favorit.aus"' in texte, (
+            "favorit_aus ohne Namespaced-Key-Mapping (de.json)")
     # TEXTE-Konsistenz (wie test_web_ui.test_quersicht_extra_toast_...):
     definiert = set(_re.findall(r"^\s*(\w+)\s*:", texte, _re.M))
     referenziert = set(_re.findall(r"TEXTE\.(\w+)", js))

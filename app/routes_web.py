@@ -23,6 +23,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.config import Settings, load_config
 from app.deps import get_connection
+from app.i18n import loese_sprache
 from app.routes_auth import sitzung_aus_cookie
 
 
@@ -127,12 +128,20 @@ def viewer(request: Request, conn=Depends(get_connection)):
     """
     sitzung = sitzung_aus_cookie(request, conn)
     panel_verfuegbar = sitzung is not None and bool(sitzung["is_admin"])
+    # TB-23a: html lang = Ergebnis der Resolver-Kette (bindend, Issue #26):
+    # users.sprache > Accept-Language (q-Werte) > Fallback 'de'. Das FE
+    # leitet die NACHZULADENDE Sprachdatei aus genau diesem lang ab.
+    sprache = loese_sprache(
+        sitzung["sprache"] if sitzung is not None else None,
+        request.headers.get("accept-language"),
+    )
     return vorlagen.TemplateResponse(
         request=request,
         name="viewer.html",
         context={
             "statik_v": statik_version(),
             "panel_verfuegbar": panel_verfuegbar,
+            "sprache": sprache,
         },
     )
 

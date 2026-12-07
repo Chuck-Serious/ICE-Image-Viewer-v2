@@ -559,14 +559,20 @@ ALLE_ALBEN_TESTFENSTER = 900  # großzügiges Fenster für Anker-Slices (>800)
 def test_quersicht_dropdown_option_und_texte_key():
     """TB-17 Akzeptanz: Das Album-Dropdown bietet zusätzlich 'Alle Alben':
     Konstante ALLE_ALBEN existiert, TEXTE-Key 'alle_alben' ist gepflegt
-    (deutsch hardcoded) und ladeAlben() hängt die Option vorne an."""
+    (seit TB-23a via TEXTE_KEYS-Mapping auf 'album.alle_alben' mit deutschem
+    Text in de.json) und ladeAlben() hängt die Option vorne an."""
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
     import re as _re
     assert _re.search(r'const\s+ALLE_ALBEN\s*=\s*"alle_alben"', js), (
         "Konstante ALLE_ALBEN fehlt (Dropdown-Pseudoeintrag)")
-    texte_match = _re.search(r"const TEXTE = Object\.freeze\(\{(.{0,1600})", js, _re.S)
-    assert texte_match and 'alle_alben: "Alle Alben"' in texte_match.group(1), (
-        "TEXTE-Key 'alle_alben' fehlt oder trägt nicht den deutschen Text")
+    assert _re.search(r'alle_alben:\s*"album\.alle_alben"', js), (
+        "TEXTE-Wrapper-Key 'alle_alben' fehlt im Mapping (album.alle_alben)")
+    import json
+    de = json.loads(
+        (WEB_STATIC / "i18n" / "de.json").read_text(encoding="utf-8")
+    )
+    assert de["album"]["alle_alben"] == "Alle Alben", (
+        "de.json trägt nicht den deutschen Text für album.alle_alben")
     lade = js.split("async function ladeAlben")[1].split("async function wähleAlbum")[0]
     assert "eintragAlle.value = ALLE_ALBEN" in lade, (
         "Dropdown-Option 'Alle Alben' wird nicht angehängt")
@@ -670,7 +676,8 @@ def test_quersicht_extra_toast_entfernt_und_tex_keys_konsistent():
     """Remediierung Finding D (Scope Creep): Der Extra-Toast
     'quersicht_gewechselt' samt TEXTE-Key ist ENTFERNT (war nie gefordert,
     kein UI-Verlust) — der Albumwechsel meldet sich weiterhin mit dem
-    bestehenden 'album_gewechselt'. Zusätzlich: Das TEXTE-Objekt bleibt
+    bestehenden 'album_gewechselt'. Zusätzlich: Das TEXTE-Mapping (TB-23a:
+    TEXTE ist Wrapper, TEXTE_KEYS die Kopplung auf de.json) bleibt
     konsistent (jeder noch referenzierte Key ist gepflegt)."""
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
     assert "quersicht_gewechselt" not in js, (
@@ -680,10 +687,10 @@ def test_quersicht_extra_toast_entfernt_und_tex_keys_konsistent():
         "Albumwechsel committet ohne den bestehenden 'album_gewechselt'-Toast")
 
     # TEXTE-Konsistenz: alle noch referenzierten Keys vorhanden.
-    texte_block = js.split("const TEXTE = Object.freeze({")[1].split("});")[0]
+    texte_block = js.split("const TEXTE_KEYS = {")[1].split("};")[0]
     import re as _re
-    definiert = set(_re.findall(r"^\\s*(\\w+)\\s*:", texte_block, _re.M))
-    referenziert = set(_re.findall(r"TEXTE\\.(\\w+)", js))
+    definiert = set(_re.findall(r"^\s*(\w+)\s*:", texte_block, _re.M))
+    referenziert = set(_re.findall(r"TEXTE\.(\w+)", js))
     fehlen = referenziert - definiert
     assert not fehlen, f"Referenzierte TEXTE-Keys ohne Definition: {sorted(fehlen)}"
 
