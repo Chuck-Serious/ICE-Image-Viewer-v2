@@ -90,14 +90,16 @@ def test_geloeschte_laed_am_bestehenden_ladenaht():
 def test_moduswechsel_laed_neu_commithaft():
     """Ins/aus dem Geloeschte-Modus wechseln (gleiches Album) muss die
     Item-Quelle neu ziehen — committiereEinstellungen behandelt den
-    Moduswechsel wie einen Albumwechsel (wähleAlbum-Naht)."""
+    Moduswechsel wie einen Albumwechsel (wähleAlbum-Naht). TB-28 (#34)
+    verallgemeinert das Prädikat zu Quellen-Klassen via filterQuelle
+    (geloeschte / privat-backend / aktive Liste)."""
     block = _fenster(
         _lies(VIEWER_JS),
         "async function committiereEinstellungen",
         'ELEMENT["greif-einstellungen"]',
     )
     assert "moduswechsel" in block
-    assert "istGeloeschteModus()" in block
+    assert "filterQuelle(" in block
     assert "await wähleAlbum(album)" in block
 
 
