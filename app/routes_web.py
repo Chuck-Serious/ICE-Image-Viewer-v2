@@ -16,12 +16,14 @@ zu sehen ist unkritisch; ALLE Daten holt sich das Frontend über die
 from pathlib import Path
 from typing import Final
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.config import Settings, load_config
+from app.deps import get_connection
+from app.routes_auth import sitzung_aus_cookie
 
 
 def _settings_aus_app(request: Request) -> Settings:
@@ -79,7 +81,7 @@ def stelle_statisch_bereit(app) -> None:
             antwort.headers.setdefault(
                 "Cache-Control", "public, max-age=31536000, immutable"
             )
-        elif pfad == "/" or pfad.endswith(".html") or pfad in ("/impressum", "/diagnose", "/favicon.ico"):
+        elif pfad == "/" or pfad.endswith(".html") or pfad in ("/impressum", "/admin", "/diagnose", "/favicon.ico"):
             # HTML niemals heuristisch cachen – trägt die ?v=-Verweise.
             antwort.headers.setdefault("Cache-Control", "no-cache")
         elif pfad.startswith("/api/") or pfad in ("/auth/me",):
@@ -112,16 +114,26 @@ def stamm_logo(request: Request):
 
 
 @router.get("/", response_class=HTMLResponse)
-def viewer(request: Request):
+def viewer(request: Request, conn=Depends(get_connection)):
     """Haupt-UI: Filmstreifen mit Drei-Zonen-Layout (ADR-0005).
 
     Statische URLs tragen den Inhalts-Hash (?v=…), damit Browser nach
     jedem Deploy frisches JS/CSS laden (Cache-Breaking, ADR-0008-Betrieb).
+
+    TB-19a: panel_verfuegbar wird SERVERSEITIG aus der regulären Session
+    (Gerätetoken-Cookie) bestimmt — true genau bei gültiger Session mit
+    is_admin = 1. Nur dann rendert viewer.html den Panel-Button auf der
+    Anmeldemaske (conditional render, kein FE-JS-Trick, W0.4).
     """
+    sitzung = sitzung_aus_cookie(request, conn)
+    panel_verfuegbar = sitzung is not None and bool(sitzung["is_admin"])
     return vorlagen.TemplateResponse(
         request=request,
         name="viewer.html",
-        context={"statik_v": statik_version()},
+        context={
+            "statik_v": statik_version(),
+            "panel_verfuegbar": panel_verfuegbar,
+        },
     )
 
 

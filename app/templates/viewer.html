@@ -124,6 +124,12 @@
        style="max-width:min(320px,70vw);max-height:160px;display:block;margin:0 auto 12px;"
        onerror="this.hidden = true">
   <form id="dev-anmeldung" method="post" action="#" hidden>
+    {% if panel_verfuegbar %}
+    <!-- TB-19a: Panel-Button NUR bei gültiger Admin-Session — serverseitig
+         conditional gerendert (panel_verfuegbar aus der Session, kein
+         FE-JS-Trick, Wellen-Spec W0.4). TODO(i18n): key admin.nav.zum_panel -->
+    <a id="leerzustand-panel-link" href="/admin">Administration öffnen</a>
+    {% endif %}
     <p class="still">Entwicklungsanmeldung (Dev-Autologin):</p>
     <label>E-Mail <input type="email" id="dev-email" autocomplete="username" required></label>
     <button type="submit">Anmelden</button>

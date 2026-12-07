@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<!--
+  admin.html – Admin-Panel-Grundgerüst (TB-19a, Issue #19, Wellen-Spec W0.4).
+
+  Bewusst MINIMALER WIRT: Kopf 'Administration', Navigationsleiste mit
+  Platzhalter-Items für die Folge-Tickets (TB-19b Benutzerliste, TB-19e
+  Betriebsbereich, TB-19g Logo-Verwaltung) und leere Inhaltsslots mit
+  stabilen Element-IDs, an denen diese Tickets andocken. KEIN Blätter-/
+  Browse-Kontext (Verwaltungsfläche, W0.5).
+
+  Stil-Entscheid TB-19a: minimal INLINE-Styles statt eigenem admin.css und
+  statt viewer.css-Link — das Panel teilt mit dem Betrachter derzeit nur
+  den Server; ein geteiltes Stylesheet wäre ein gegenseitiges Vasallen-
+ Blob („kein Shared-Blob“). Braucht ein Folge-Ticket echte Fläche, zieht
+  ES ein eigenes admin.css nach (pro Arbeitsthema entschieden).
+-->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administration – ICE Bildbetrachter</title>
+<style>
+  /* Minimal-Skin des Wirts (TB-19a); kein Anspruch auf Finalität. */
+  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 60rem; padding: 1rem; color: #1c1c1e; background: #fafafa; }
+  header.admin-kopf { border-bottom: 1px solid #ccc; padding-bottom: .5rem; margin-bottom: 1rem; }
+  header.admin-kopf h1 { margin: 0; font-size: 1.4rem; }
+  nav.admin-nav { display: flex; gap: 1rem; margin-bottom: 1.5rem; }
+  /* TB-19b/19e/19g werden die Items aktivieren (disabled-Platzhalter). */
+  nav.admin-nav a { color: #999; text-decoration: none; padding: .25rem .5rem; border: 1px solid transparent; border-radius: 4px; cursor: not-allowed; }
+  nav.admin-nav a.aktiv { color: inherit; cursor: pointer; border-color: #ccc; }
+  section.slot { background: #fff; border: 1px dashed #ddd; border-radius: 6px; min-height: 3rem; margin-bottom: 1rem; padding: .75rem; }
+  .still { color: #777; font-size: .85rem; }
+</style>
+</head>
+<body>
+
+<header class="admin-kopf">
+  <!-- TODO(i18n): key admin.nav.titel -->
+  <h1>Administration</h1>
+</header>
+
+<nav class="admin-nav" aria-label="Verwaltungsbereiche">
+  <!-- TODO(i18n): key admin.nav.benutzer (TB-19b aktiviert das Item) -->
+  <a href="#" id="nav-benutzer" disabled aria-disabled="true" tabindex="-1">Benutzer</a>
+  <!-- TODO(i18n): key admin.nav.betrieb (TB-19e aktiviert das Item) -->
+  <a href="#" id="nav-betrieb" disabled aria-disabled="true" tabindex="-1">Betrieb</a>
+  <!-- TODO(i18n): key admin.nav.logo (TB-19g aktiviert das Item) -->
+  <a href="#" id="nav-logo" disabled aria-disabled="true" tabindex="-1">Logo</a>
+  <a href="/" class="aktiv" id="nav-zurueck">Zurück zum Betrachter</a>
+</nav>
+
+<main id="admin-inhalt">
+  <!-- Leere Inhaltsslots (TB-19a): Folge-Tickets füllen, IDs sind stabil. -->
+  <section id="slot-benutzer" class="slot" aria-label="Benutzerverwaltung (folgt TB-19b)"></section>
+  <section id="slot-betrieb" class="slot" aria-label="Betriebsbereich (folgt TB-19e)"></section>
+  <section id="slot-logo" class="slot" aria-label="Logo-Verwaltung (folgt TB-19g)"></section>
+  <p class="still">Verwaltungsbereiche folgen mit den Tickets TB-19b/19e/19g.</p>
+</main>
+
+</body>
+</html>
