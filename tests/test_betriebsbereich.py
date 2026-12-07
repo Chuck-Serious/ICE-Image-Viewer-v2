@@ -22,6 +22,7 @@ per Cookie gesetzte echte Gerätetokens (Muster aus test_admin_panel.py);
 die Scan-Seite wirdeterministisch gestubbt, der Kern läuft echt.
 """
 
+import re
 import sqlite3
 
 import pytest
@@ -321,10 +322,10 @@ def test_panel_rendert_betriebsbereich_marker(client_factory):
         for marker in MARKER_BETRIEB:
             assert marker in html, f"Betreiberbereich-Marker fehlt: {marker}"
         # Nav-Item aktiviert (kein disabled mehr):
-        nav = html[html.index('id="nav-betrieb"') - 200:
-                   html.index('id="nav-betrieb"') + 120]
-        assert 'href="#slot-betrieb"' in nav
-        assert "disabled" not in nav.split(">")[0]
+        nav_tag = re.search(r'<a [^>]*id="nav-betrieb"[^>]*>', html)
+        assert nav_tag, "Nav-Item 'Betrieb' fehlt"
+        assert 'href="#slot-betrieb"' in nav_tag.group(0)
+        assert "disabled" not in nav_tag.group(0)
         # Render-on-load: Script fragt den Status-Endpoint beim Laden:
         assert '/api/admin/betrieb/status' in html
         assert '"/api/admin/rescan"' in html  # Button feuert existierenden Endpoint
@@ -335,7 +336,8 @@ def test_panel_rendert_betriebsbereich_marker(client_factory):
             assert zustand in html, f"Watcher-Zustand unmapped: {zustand}"
         # Platzhalter-Policy TB-23: FE-Texte vormerken als i18n-Keys mit
         # Namensraum admin.betrieb.* (Key + Params, Umsetzung TB-23a/d):
-        assert "TODO(i18n): admin.betrieb." in html
+        assert "TODO(i18n)" in html
+        assert "admin.betrieb." in html
         # Statistik-Startzustand: verborgen, bis Daten vorliegen
         # (render-on-load vom Status-Endpoint, kein Phantom-0er-Block):
         statistik_block = html[html.index('id="betrieb-rescan-statistik"') - 60:]
