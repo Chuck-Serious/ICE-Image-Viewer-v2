@@ -36,6 +36,9 @@
     aktion_fehler: "Aktion fehlgeschlagen – bitte erneut versuchen.",
     privat_setzen_ok: "Bild als privat markiert.",
     privat_loesen_ok: "Privat-Markierung entfernt.",
+    // TODO(i18n): hardcoded DE — Favorit-Toasts ziehen mit TB-12 ins JSON-i18n.
+    favorit_an: "Favorit markiert.",
+    favorit_aus: "Favorit entfernt.",
     abgemeldet: "Abgemeldet.",
     ansicht_angewandt: "Ansicht angewendet – Streifen startet beim ersten Treffer.",
     album_gewechselt: "Album gewechselt – Streifen startet vorne.",
@@ -462,7 +465,11 @@
     zustand.geplantDatumsWert = null;
   }
 
-  ELEMENT["md-favorit"].addEventListener("change", async () => {
+  /* ── Favorit-Umschaltung (TB-6; TB-27a wiederverwendet) ──────────────────
+     GENAU EIN Ort der Favorit-Logik: Die Checkbox hört auf change; die
+     Tastatur ('f') setzt dieselbe Checkbox und fährt denselben Codepfad
+     (kein duplizierter POST, identisches optimistisches UI). */
+  async function schalteFavorit() {
     const item = aktuellerTreffer();
     if (!item) return;
     const vormals = ELEMENT["md-favorit"].checked;
@@ -475,11 +482,23 @@
         favorited: antwort.favorited,
       });
       ELEMENT["md-favorit"].checked = antwort.favorited;
+      // Rückmeldung auch, wenn die Metadaten-Zone gerade ZU ist (Tastatur):
+      zeigeToast(antwort.favorited ? TEXTE.favorit_an : TEXTE.favorit_aus);
     } catch (fehler) {
       if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
       ELEMENT["md-favorit"].checked = !vormals; // auf alten Bestand zurücksetzen
     }
-  });
+  }
+
+  ELEMENT["md-favorit"].addEventListener("change", schalteFavorit);
+
+  // Tastaturvariante ('f', TB-27a): Checkbox auf den Zielwert und die
+  // GEWERKTE Semantik der bestehenden Favorit-Aktion fahren lassen.
+  function schalteFavoritPerTastatur() {
+    if (!aktuellerTreffer()) return; // Leerzustand: kein Bild, kein Toggle
+    ELEMENT["md-favorit"].checked = !ELEMENT["md-favorit"].checked;
+    void schalteFavorit();
+  }
 
   ELEMENT["dreh-buttons"].addEventListener("click", async (ereignis) => {
     const knopf = ereignis.target.closest("button[data-dreh]");
@@ -593,6 +612,31 @@
     sicherstelleVorblick(zustand.index)
       .catch(() => {})
       .finally(() => darstelleStreifen(true, delta > 0 ? "vorwaerts" : "rueckwaerts"));
+  }
+
+  /* ── TB-27a: Tastatur-Sprünge Home/End (wrap-aware) ──────────────────────
+     Gleiche Vorkehrungen wie beim Blättern: offene Einstellungen committen
+     sich beim Bildwechsel, Lazy-Paging über sicherstelleVorblick. Schon am
+     Zielrand → KEIN Scheinsprung, sondern der jeweilige Wrap-/Randhinweis
+     (Home ⟶ TEXTE.wrap_am_anfang, End ⟶ TEXTE.wrap_am_ende, Belegplan #32). */
+  function springeZumRand(welcher, randHinweis) {
+    if (document.body.classList.contains("offen-einstellungen")) {
+      void schliesseZone("einstellungen");
+    }
+    const sichtbare = sichtbareItems();
+    if (!sichtbare.length) { darstelleStreifen(false); return; }
+    const laenge = sichtbare.length;
+    const zielPosition = welcher === "start" ? 0 : laenge - 1;
+    const jetzigPosition = wrapIndex(zustand.index, laenge);
+    if (jetzigPosition === zielPosition) {
+      zeigeToast(randHinweis); // schon dort → Wrap-/Randhinweis
+      return;
+    }
+    zustand.index = zielPosition;
+    sicherstelleVorblick(zustand.index)
+      .catch(() => {})
+      .finally(() => darstelleStreifen(
+        true, zielPosition < jetzigPosition ? "rueckwaerts" : "vorwaerts"));
   }
 
   /* ── Zonen öffnen/schließen + COMMIT beim Zuklappen (ADR-0005) ────────── */
@@ -728,11 +772,73 @@
     ELEMENT[id].addEventListener("load", beiBildLaden);
   }
 
+  /* ── TB-27a: Tastatur-Bedienung Home/End/f/i/e ─────────────────────────── */
+
+  // Animationsfenster (BESTEHENDER State: die rutsch-rein-Keyframe-Klassen
+  // der Mittelzelle, CSS .32s): Solange der Slide läuft, nimmt 'f' nicht
+  // entgegen — sonst toggle der Favorit aufs schon weggeschobene Bild.
+  // animationend räumt die Klassen ab und schliesst das Fenster wieder.
+  function bildwechselAnimationLaeuft() {
+    return ELEMENT["bild-img"].classList.contains("rutsch-rein-links")
+        || ELEMENT["bild-img"].classList.contains("rutsch-rein-rechts");
+  }
+  ELEMENT["bild-img"].addEventListener("animationend", () => {
+    ELEMENT["bild-img"].classList.remove("rutsch-rein-links", "rutsch-rein-rechts");
+  });
+
   document.addEventListener("keydown", (ereignis) => {
-    if (ereignis.key === "ArrowRight") blaettere(1);
-    else if (ereignis.key === "ArrowLeft") blaettere(-1);
-    else if (ereignis.key === "Enter"
-             && document.body.classList.contains("offen-einstellungen")
+    // Interlocks (TB-27a): das bestehende Enter-Interlock (Review
+    // 2026-12-07, Doppelausloesung) ist hier auf ALLE globalen Kurzbefehle
+    // verallgemeinert — Guards laufen VOR jedem Dispatch.
+    const fokusTag = document.activeElement?.tagName;
+    const imEingabefeld = ["INPUT", "TEXTAREA", "SELECT"].includes(fokusTag);
+
+    if (ereignis.key === "Escape") {
+      // Esc gilt bewusst AUCH aus Eingabefeldern (Zone zuklappen geht vor);
+      // bestehendes Verhalten, nur Struktur (kein neuer Esc-Zweig).
+      if (document.body.classList.contains("offen-einstellungen")) schliesseZone("einstellungen");
+      else if (document.body.classList.contains("offen-metadaten")) schliesseZone("metadaten");
+      return;
+    }
+    // (1) Fokus in INPUT/TEXTAREA/SELECT → KEINE globalen Kurzbefehle:
+    //     nativer Feldgebrauch (Pfeile/Home/End im Text, Select-Menü,
+    //     Enter in Feldern) geht immer vor.
+    if (imEingabefeld) return;
+    // (2) Anmeldescreen (body.vor-anmeldung): kein Streifen, kein Kontext —
+    //     keine Shortcuts.
+    if (document.body.classList.contains("vor-anmeldung")) return;
+    // (3) ctrl/meta/alt = Browser-/OS-Kurzbefehl: weiterreichen, nichts
+    //     klauen. Shift bleibt erlaubt (case-insensitive Buchstaben).
+    if (ereignis.ctrlKey || ereignis.metaKey || ereignis.altKey) return;
+
+    // Ein-Zeichen-Tasten case-insensitiv (f/F, i/I, e/E); Worttasten
+    // (Arrow*/Home/End/Enter) tragen ihre feste Schreibweise weiter.
+    const taste = ereignis.key.length === 1 ? ereignis.key.toLowerCase() : ereignis.key;
+
+    switch (taste) {
+      case "arrowright": blaettere(1); break;
+      case "arrowleft": blaettere(-1); break;
+      case "home": springeZumRand("start", TEXTE.wrap_am_anfang); break;
+      case "end": springeZumRand("ende", TEXTE.wrap_am_ende); break;
+      case "f":
+        // Favorit-Toggle (bestehende TB-6-Logik — nie dupliziert): wirkt bei
+        // OFFENER Metadaten-Zone genauso (kein Konflikt); nur während eines
+        // laufenden Bildwechsel-Slides nimmt er nicht entgegen.
+        if (!bildwechselAnimationLaeuft()) schalteFavoritPerTastatur();
+        break;
+      case "i":
+        // Metadaten-Zone toggle (wie der Greifer); Panel-Exklusivität und
+        // leer-gesehen-Guards leben zentral in oeffneZone (ADR-0005).
+        document.body.classList.contains("offen-metadaten")
+          ? schliesseZone("metadaten") : oeffneZone("metadaten");
+        break;
+      case "e":
+        // Einstellungs-Zone toggle (symmetrisch zu 'i').
+        document.body.classList.contains("offen-einstellungen")
+          ? schliesseZone("einstellungen") : oeffneZone("einstellungen");
+        break;
+      case "Enter":
+        if (document.body.classList.contains("offen-einstellungen")
              && !document.getElementById("zone-einstellungen").hidden
              // Review 2026-12-07 (Doppelausloesung): Hat ein interaktives
              // Element den Fokus, aktiviert Enter dieses NATIV — die Zone
@@ -740,12 +846,10 @@
              // Fall 'beide Zonen offen, Editieren in Metadaten'.
              && !["BUTTON", "SELECT", "INPUT", "TEXTAREA"]
                   .includes(document.activeElement?.tagName)) {
-      // Enter = Auswahl bestätigen (wie das Schliessen-Kreuz).
-      schliesseZone("einstellungen");
-    }
-    else if (ereignis.key === "Escape") {
-      if (document.body.classList.contains("offen-einstellungen")) schliesseZone("einstellungen");
-      else if (document.body.classList.contains("offen-metadaten")) schliesseZone("metadaten");
+          // Enter = Auswahl bestätigen (wie das Schliessen-Kreuz).
+          schliesseZone("einstellungen");
+        }
+        break;
     }
   });
 
