@@ -594,9 +594,11 @@ def test_quersicht_laedt_eigenen_endpoint_nicht_album_trick():
     assert "ungesehenQuersicht" not in js, (
         "Toter Zustand 'ungesehenQuersicht' lebt noch im viewer.js")
     # Committsemantik bleibt beim Zuklappen der Einstellungszone (Naht):
+    # der Commit delegiert an die Seam-Funktion wähleAlbum(), die den
+    # ALLE_ALBEN-Vergleich (Endpoint-Zweig UND body.quersicht-Toggle) trägt.
     commit = js.split("async function committiereEinstellungen")[1][:ALLE_ALBEN_TESTFENSTER]
-    assert "ALLE_ALBEN" in commit, (
-        "Album-/Quersichtwahl committet beim Zuklappen nicht über ALLE_ALBEN")
+    assert "await wähleAlbum(album)" in commit, (
+        "Album-/Quersichtwahl committet beim Zuklappen nicht über die Seam wähleAlbum()")
 
 
 def test_quersicht_nachbar_captions_album_prefix_ab_zweitem_album():
@@ -700,8 +702,9 @@ def test_caption_praefix_nur_bei_bekanntem_aktuellen_album():
     hilfsfenster = hilfs_match.group(1)[:ALLE_ALBEN_TESTFENSTER]
 
     # Negativ-Zweig: unbekanntes/leeres aktuelles Album → KEIN Präfix
-    # (property-verankert, nicht Fragment-Matching).
-    assert 'typeof albumDesAktuellen === "string"' in hilfsfenster, (
+    # (property-verankert, nicht Fragment-Matching; der Guard ist die
+    # NEGIERTE Typprüfung — alles außer non-empty-String fällt durch).
+    assert 'typeof albumDesAktuellen !== "string"' in hilfsfenster, (
         "Unbekanntes aktuelles Album (null/undefined) wird nicht abgefangen")
     assert "albumDesAktuellen" in hilfsfenster and "!albumDesAktuellen" in hilfsfenster, (
         "Leerer Album-String führt noch zum Präfix (Boot-/Ladezustand)")

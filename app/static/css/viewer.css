@@ -97,9 +97,16 @@ img { display: block; }
   bottom: 24px;
   font-size: 11px;
   color: var(--farbe-still);
-  /* TB-17 (bindender User-Entscheid): die Captions sind und bleiben
-     position:absolute; der Album-Präfix (Quersicht 'Alle Alben') darf die
-     Nachbarzelle deshalb nicht verbreitern — langer Text bricht hübsch. */
+}
+/* Remediation Finding B: die Präfix-Verhütung (Einrückung + Ellipsis)
+   gilt NUR im Quersicht-Zustand (body.quersicht, gesetzt nahtlos am
+   Album-Commit in wähleAlbum()) — der Einzelalbum-View rendert
+   unverändert (rendering-byte-identisch zu 888c60c). Die Captions sind
+   und bleiben position:absolute; der Album-Präfix (Quersicht 'Alle
+   Alben') darf die Nachbarzelle deshalb nicht verbreitern — langer Text
+   bricht hübsch. */
+body.quersicht .zelle.nachbar.links figcaption,
+body.quersicht .zelle.nachbar.rechts figcaption {
   left: 8px;
   max-width: calc(100% - 16px);
   overflow: hidden;

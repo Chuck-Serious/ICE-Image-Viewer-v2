@@ -40,7 +40,6 @@
     ansicht_angewandt: "Ansicht angewendet – Streifen startet beim ersten Treffer.",
     album_gewechselt: "Album gewechselt – Streifen startet vorne.",
     alle_alben: "Alle Alben",
-    quersicht_gewechselt: "Quersicht über alle Alben geladen – Streifen startet vorne.",
   });
 
   const TOOLTIP_FLAG = (flag) => `Keine Berechtigung: ${flag}`;
@@ -68,7 +67,6 @@
     geplantDatumsWert: null,   // Entwurf Aufnahmedatum (Commit beim Zuklappen)
     geschicktSeen: new Set(),  // paths, für die der seen-POST bereits lief
     privatGemerkte: new Set(), // in dieser Sitzung umgeschaltete Privatmarks
-    ungesehenQuersicht: null,  // TB-17: Server-Meta zum 1000er-Deckel der Quersicht
   };
 
   const ELEMENT = {};
@@ -219,7 +217,11 @@
     zustand.komplett = false;
     zustand.index = 0;
     zustand.geschicktSeen.clear();
-    zustand.ungesehenQuersicht = null; // TB-17: Deckel-Meta je Sicht neu
+    // Remediation Finding B: body.quersicht NAHTLOS am Albumwechsel
+    // (diese Funktion ist die Commit-Naht des Einstellungs-Zuklappens und
+    // wird gleichmäßig von Commits UND Boot bedient) — Quersicht-Zustand
+    // als Klassen-Scoping für die Präfix-Caption-Regeln im CSS.
+    document.body.classList.toggle("quersicht", name === ALLE_ALBEN);
     await ladeNaechsteSeite();
     await ladeNutzerzustand();
     darstelleStreifen(false);
@@ -228,15 +230,12 @@
   async function ladeNaechsteSeite() {
     if (zustand.komplett) return;
     // TB-17: Quersicht 'Alle Alben' betreibt ihren EIGENEN paginierten
-    // Endpoint (kein '%'-Album); Antwort-Meta traegt den 1000er-Deckel
-    // fuer ungegesehene Kandidaten (wird nur gemerkt, Filter bleibt clientseitig).
+    // Endpoint (kein '%'-Album); Server-Meta bleibt Server-Meta — das FE
+    // sammelt kein totes Feld (Remediation Finding C).
     const url = zustand.album === ALLE_ALBEN
       ? `/api/images/all?page=${zustand.naechsteSeite}&page_size=${SEITENGROESSE}`
       : `/api/albums/${encodeURIComponent(zustand.album)}/images?page=${zustand.naechsteSeite}&page_size=${SEITENGROESSE}`;
     const seite = await api(url);
-    if (seite.meta && seite.meta.ungesehen) {
-      zustand.ungesehenQuersicht = seite.meta.ungesehen;
-    }
     zustand.gesamt = seite.total;
     zustand.items.push(...seite.items);
     zustand.naechsteSeite += 1;
@@ -365,7 +364,15 @@
      Bild (erster Albumwechsel = 2. Album). Ausschliesslich die im CSS
      position:absolute gesetzten Captions der NACHBARZELLEN tragen ihn;
      die Mittenzelle bleibt beschriftungsfrei (kein figcaption vorhanden).
-     Der Grundtext ('Chronik'/'Nächstes') wird je Caption gemerkt. */
+     Der Grundtext ('Chronik'/'Nächstes') wird je Caption gemerkt.
+     Remediation Finding A: Präfix NUR bei BEKANNTEM aktuellen Album
+     (non-empty-String) — der Boot-/Ladezustand zeigt keinen Präfix. */
+  function brauchtAlbumPraefix(item, albumDesAktuellen) {
+    if (typeof albumDesAktuellen !== "string" || !albumDesAktuellen) return false;
+    if (!item || typeof item.album !== "string" || !item.album) return false;
+    return item.album !== albumDesAktuellen;
+  }
+
   function setzeNachbarCaption(bildElement, item, albumDesAktuellen) {
     const caption = bildElement.parentElement &&
       bildElement.parentElement.querySelector("figcaption");
@@ -373,7 +380,7 @@
     if (!caption.dataset.grundtext) {
       caption.dataset.grundtext = caption.textContent;
     }
-    const praefix = item && (albumDesAktuellen === null || item.album !== albumDesAktuellen)
+    const praefix = brauchtAlbumPraefix(item, albumDesAktuellen)
       ? `${item.album} · `
       : "";
     caption.textContent = `${praefix}${caption.dataset.grundtext}`;
@@ -632,7 +639,7 @@
     if (album !== zustand.album) {
       await wähleAlbum(album);
       zustand.index = 0; // Filterwechsel/Albumwechsel → erster Treffer
-      zeigeToast(album === ALLE_ALBEN ? TEXTE.quersicht_gewechselt : TEXTE.album_gewechselt);
+      zeigeToast(TEXTE.album_gewechselt);
       return;
     }
     zustand.index = 0; // Sprung zum ersten Treffer des neuen Filters
