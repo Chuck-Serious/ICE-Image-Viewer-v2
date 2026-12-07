@@ -50,6 +50,21 @@
         <option value="datum_auf">Älteste zuerst</option>
       </select>
     </label>
+    <!-- TB-23b (#27): Sprachauswahl. Labels ENDONYM und bewusst HARDCODED
+         (keine i18n-Keys — ein Sprachmenu übersetzt sich nicht selbst, und
+         der JSON-Schema-Test der vier Sprachdateien bleibt unberührt).
+         Initiale Auswahl serverseitig aus der RESOLVIERTEN Sprache
+         ({{ sprache }} = Resolver-Kette users.sprache > Accept-Language >
+         'de'). EIGENES Feld neben #auswahl-filter (TB-28-Lane bleibt
+         unangetastet — Merge-Disjunktheit per Ankertest genagelt). -->
+    <label class="feld">Sprache
+      <select id="auswahl-sprache" aria-label="Sprache">
+        <option value="de" {% if sprache == 'de' %}selected{% endif %}>Deutsch</option>
+        <option value="fr" {% if sprache == 'fr' %}selected{% endif %}>Français</option>
+        <option value="en" {% if sprache == 'en' %}selected{% endif %}>English</option>
+        <option value="de-ch" {% if sprache == 'de-ch' %}selected{% endif %}>Schwyzerdütsch</option>
+      </select>
+    </label>
     <hr>
     <label class="feld feld-switch"><span>Dunkles Farbschema</span>
       <input type="checkbox" id="schalter-darkmode">
