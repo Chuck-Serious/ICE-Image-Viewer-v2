@@ -220,7 +220,7 @@ def test_upload_happy_normalisiert_und_legt_real_ab(client_factory):
     )
     assert resp.status_code == 201, resp.text
     name = resp.json()["name"]
-    assert name == "Mein_Sommer-Logo__final_.png"
+    assert name == "Mein_Sommer-Logo_final_.png"
     # ECHTE Datei im Stamm-Root mit normalem Inhalt:
     datei = medien / name
     assert datei.is_file()

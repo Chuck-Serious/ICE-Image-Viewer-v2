@@ -25,6 +25,7 @@ import logging
 import os
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import NamedTuple
 
 from app.catalog import ensure_schema, ingest
@@ -162,3 +163,15 @@ def letzte_rescan_statistik() -> dict | None:
         if _LETZTE_STATISTIK is None:
             return None
         return dict(_LETZTE_STATISTIK)
+
+
+def medien_root(media_path: str) -> Path | None:
+    """Stamm-Resolution (TB-19g, Issue #25): DER Zugangspunkt zum
+    MEDIA_PATH für Verbraucher, die Dateien ABSEITS des Katalogs lesen
+    oder schreiben wollen (Logo-Pool). Liefert den Pfad nur, wenn der
+    Medienstamm ein echtes Verzeichnis ist, sonst ``None`` — dieselbe
+    isdir-Bindung wie ``guarded_rescan``, damit Konsumenten sauber auf
+    MEDINSTAMM_FEHLT (503) reagieren können, ohne selbst zu verketten.
+    """
+    pfad = Path(media_path)
+    return pfad if pfad.is_dir() else None
