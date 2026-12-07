@@ -225,3 +225,74 @@ def test_put_meine_sprache_normalisiert_marke(portal):
     assert portal.client.put(
         "/auth/me/sprache", json={"sprache": "de_ch"}
     ).json()["sprache"] == "de-ch"
+
+
+# ═══════════ PAIR 2: Accept-Language-INIT bei NEUANLAGE (Stufe 2 → 'de') ═══
+
+
+def _schreibe_pending(db_pfad, email):
+    conn = sqlite3.connect(db_pfad)
+    try:
+        conn.execute(
+            "INSERT INTO pending_requests (email, requested_at, status)"
+            " VALUES (?, datetime('now'), 'pending')", (email,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_neuanlage_admin_users_initialisiert_aus_accept_language(portal):
+    """POST /admin/users (Neuanlage mit Flags): users.sprache startet mit
+    dem Stufe-2-Match des Accept-Language-Headers ('fr-CH' → 'fr')."""
+    antwort = portal.client.post(
+        "/admin/users",
+        json={"email": "max@example.org", "is_admin": False},
+        headers={"X-Admin-Token": "test-admin-token",
+                 "Accept-Language": "fr-CH,fr;q=0.8,en;q=0.5"},
+    )
+    assert antwort.status_code == 201, antwort.text
+    assert users_sprache(portal.db_pfad, "max@example.org") == "fr"
+
+
+def test_neuanlage_ohne_header_faellt_auf_de(portal):
+    """Sonst-Klausel: fehlt der Kopf, gilt der Resolver-Fallback 'de'
+    (nicht NULL — die Initialisierung ist Teil der Neuanlage)."""
+    antwort = portal.client.post(
+        "/admin/users",
+        json={"email": "ohne@example.org", "is_admin": False},
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+    assert antwort.status_code == 201, antwort.text
+    assert users_sprache(portal.db_pfad, "ohne@example.org") == "de"
+
+
+def test_neuanlage_freigabe_kern_initialisiert_aus_accept_language(portal):
+    """Zweiter Neuanlage-Pfad: POST /admin/approve (freigabe_kern) erzeugt
+    den Benutzer — derselbe INIT-Vertrag mit dem requestseitigen Header."""
+    _schreibe_pending(portal.db_pfad, "frey@example.org")
+    antwort = portal.client.post(
+        "/admin/approve",
+        json={"email": "frey@example.org"},
+        headers={"X-Admin-Token": "test-admin-token",
+                 "Accept-Language": "en-US,en;q=0.9"},
+    )
+    assert antwort.status_code == 200, antwort.text
+    assert users_sprache(portal.db_pfad, "frey@example.org") == "en"
+
+
+def test_redeem_fillt_nur_null_rueckstaende(portal):
+    """Signup-/Einlöse-Pfad: Der EINLÖSENDE spricht mit eigenem Browser —
+    genau hier darf der INIT nachziehen, aber NUR für users.sprache NULL
+    (Vorschreib-/Altbestand-Fall). Eine getroffene Wahl bleibt unberührt."""
+    seed_benutzer_mit_code(portal.db_pfad, "code-null1", email="anna@example.org")
+    melde_an(portal.client, portal.db_pfad, "code-null1", email="anna@example.org",
+             accept_language="en-GB,en;q=0.9")
+    assert users_sprache(portal.db_pfad, "anna@example.org") == "en"
+
+    seed_benutzer_mit_code(portal.db_pfad, "code-vorr2", email="berta@example.org",
+                           sprache="fr")
+    melde_an(portal.client, portal.db_pfad, "code-vorr2", email="berta@example.org",
+             accept_language="en-GB,en;q=0.9")
+    assert users_sprache(portal.db_pfad, "berta@example.org") == "fr", (
+        "INIT darf keine bestehende Wahl überschreiben"
+    )
