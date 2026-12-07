@@ -148,13 +148,17 @@ def bilddatei(
     if not os.path.isfile(datei):
         # User-Entscheid 2026-12-07: Hit einer fehlenden Datei beim Blättern
         # markiert den Eintrag SOFORT weich geloescht (self-healing statt
-        # Holen der Leiche bei jedem Klick), solange der Medienstamm selbst
-        # da ist — ist ER verschwunden (LUKS ausgemountet), wird nicht
-        # massenweise geloescht, sondern ehrlich 404 geliefert.
+        # Holen der Leiche bei jedem Klick). Kosten der Prüfung: ein
+        # einzelnes os.path.isdir = ein stat-Syscall (µs-Ebene), vernachlässigbar
+        # gegen den Bild-Serve. Ist der MEDIENSTAMM verschwunden (LUKS
+        # ausgemountet), wird NICHT massenweise geloescht, sondern 503
+        # geliefert — der Client springt damit sofort in den Leerzustand.
         if os.path.isdir(settings.media_path):
             soft_delete_pfad(conn, path_rel)
+            raise HTTPException(
+                status_code=404, detail="Datei fehlt auf dem Datentraeger")
         raise HTTPException(
-            status_code=404, detail="Datei fehlt auf dem Datentraeger")
+            status_code=503, detail="Medienstamm nicht erreichbar")
 
     extension = os.path.splitext(path_rel)[1].lower()
     media_type = _MIME_BY_EXTENSION.get(extension, "application/octet-stream")

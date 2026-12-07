@@ -216,11 +216,13 @@ def test_images_hit_auf_fehlende_datei_loescht_weich_und_steigt_um(api_env):
     # Idempotenz: nochmaliges Hit bleibt 404, letzte Meldung gleich
     assert client.get("/api/images/Urlaub/u01.jpg").status_code == 404
 
-    # Fall 2: ganzer Medienstamm weg (Volume fehlt) -> 404 ohne Mutation
+    # Fall 2: ganzer Medienstamm weg (Volume fehlt) -> 503 OHNE Mutation
+    # (User-Entscheid 2026-12-07: 503 = 'Medienstamm weg', Client springt
+    # direkt in den Leerzustand; KEIN Massen-Soft-Delete).
     (root / "Urlaub" / "u00.jpg").rename(root.parent / "_wartung_u00.jpg")
     root.rename(root.parent / "_wartung_root")
     try:
-        assert client.get("/api/images/Urlaub/u00.jpg").status_code == 404
+        assert client.get("/api/images/Urlaub/u00.jpg").status_code == 503
     finally:
         # Medienstamm zurueck, BEVOR die Datei zurueckwandert
         if (root.parent / "_wartung_root").is_dir():

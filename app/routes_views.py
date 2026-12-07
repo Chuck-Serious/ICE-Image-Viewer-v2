@@ -108,10 +108,10 @@ def zustand_per_query(
     paths: str = Query(description="Komma-getrennte path_rel-Liste"),
     conn: Connection = Depends(_verbindung),
 ) -> dict:
-    """Zustand (seen/favorited/viewed_at) pro Pfad für den Cookie-Nutzer."""
+    """Zustand (seen/favorited/privat/viewed_at) pro Pfad für den Cookie-Nutzer."""
     sitzung = aktueller_nutzer_oder_401(request, conn)
     pfade = _pfade_validieren([p.strip() for p in paths.split(",")])
-    return nutzerzustand_bulk(conn, sitzung["id"], pfade)
+    return nutzerzustand_bulk(conn, sitzung["id"], pfade, ist_admin=bool(sitzung["is_admin"]))
 
 
 @router.post("/views/state")
@@ -123,4 +123,4 @@ def zustand_per_bulk(
     """Bulk-Variante mit JSON-Body (FE-Later); Deckel 500 → 422."""
     sitzung = aktueller_nutzer_oder_401(request, conn)
     pfade = _pfade_validieren([p.strip() for p in payload.paths])
-    return nutzerzustand_bulk(conn, sitzung["id"], pfade)
+    return nutzerzustand_bulk(conn, sitzung["id"], pfade, ist_admin=bool(sitzung["is_admin"]))

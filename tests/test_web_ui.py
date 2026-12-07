@@ -420,10 +420,9 @@ def test_paneele_schliessen_sich_gegenseitig():
 def test_fehlende_bilddatei_wird_beim_blaettern_uebersprungen():
     """User-Entscheid 2026-12-07: Hit 'Datei fehlt' beim Blättern → das
     Bild wird im Client sofort aus dem Streifen entfernt und der Streifen
-    neu aufgebaut (nächstes Bild erscheint nahtlos). Sicherheitsventil:
-    Massen-404 (LUKS ausgemountet) endet nach SCHUTZ_GRENZE Fehlern im
-    ehrlichen Leerzustand statt im stillen Loop. Serverseitig markiert
-    der Serve-Hit bereits weich (siehe test_catalog_api)."""
+    neu aufgebaut (nächstes Bild erscheint nahtlos). Medienstamm weg →
+    Server 503, Client geht SOFORT in den Leerzustand (kein 20er-Loop).
+    Serverseitig markiert der Serve-Hit bereits weich (siehe test_catalog_api)."""
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
     assert '"error", beiBildFehler' in js, "Fehler-Listener fehlt (Resilienz)"
     assert '"load", beiBildLaden' in js, "Erfolgs-Reset fehlt (Serienzaehler)"
@@ -431,9 +430,29 @@ def test_fehlende_bilddatei_wird_beim_blaettern_uebersprungen():
     fehl = js.split("function beiBildFehler")[1].split("function beiBildLaden")[0]
     assert "SCHUTZ_GRENZE" in fehl and "zeigeLeerzustand" in fehl, (
         "Schutzventil gegen Massen-404 fehlt (Loop-Gefahr bei Volume-Wegfall)")
+    assert "503" in fehl and "medien_weg" in fehl, (
+        "503-Probe (ganzer Medienstamm weg) fuehrt nicht sofort in den Leerzustand")
     entf = js.split("function entferneFehlendesUndBaueNeu")[1].split("function beiBildFehler")[0]
     assert "splice" in entf and "darstelleStreifen" in entf, (
         "Fehlbild wird nicht aus dem Streifen entfernt/neu aufgebaut")
+
+
+def test_privat_toggle_als_checkbox_in_metadaten():
+    """User-Entscheid 2026-12-07: 'Als privat' wandert aus der
+    Einstellungs-Knopfleiste in das Metadaten-Panel als Checkbox, neben
+    der bestehenden Favorit-Checkbox (beide bleiben erhalten).
+    Initialzustand kommt aus dem Bulk-State (wz.privat), Session-Set nur
+    als Rueckfall."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(encoding="utf-8")
+    assert 'id="md-privat"' in tpl, "Privat-Checkbox fehlt im Metadaten-Panel"
+    assert 'id="knopf-privat"' not in tpl, "Alter Privat-Knopf haengt noch in den Einstellungen"
+    assert 'id="md-favorit"' in tpl, "Favorit-Checkbox muss bestehen bleiben"
+    assert '"md-privat"' in js, "Checkbox ist nicht im ELEMENT-Register"
+    assert 'ELEMENT["md-privat"].addEventListener("change"' in js, (
+        "Privat-Checkbox hoert nicht auf change (Toggle-Handler fehlt)")
+    assert "wz.privat" in js, "Initialzustand kommt nicht aus dem Bulk-Zustand"
+    assert "knopf-privat" not in js, "Tot-Referenz auf entfernten Knopf vorhanden"
 
 
 def test_anmeldeseite_ruhig_und_badge_kopierbar():

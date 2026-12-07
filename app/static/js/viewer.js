@@ -31,6 +31,7 @@
     leer_anmeldung: "Bitte am Portal anmelden, um Bilder zu sehen.",
     wrap_am_ende: "Das war das letzte Bild – zurück zum Anfang.",
     wrap_am_anfang: "Wieder am Anfang der Übersicht – hier geht es zum letzten Bild.",
+    medien_weg: "Medienordner nicht erreichbar – Einbinden (LUKS) und Seite neu laden.",
     devlogin_aus: "Dev-Autologin ist nicht aktiviert (Umgebung DEV_AUTOLOGIN_EMAILS?).",
     aktion_fehler: "Aktion fehlgeschlagen – bitte erneut versuchen.",
     privat_setzen_ok: "Bild als privat markiert.",
@@ -68,9 +69,9 @@
     "filmstreifen", "streifen-spur", "bild-img", "bild-aktuell", "bild-links", "bild-rechts",
     "zone-einstellungen", "zone-metadaten", "greif-einstellungen", "greif-metadaten",
     "auswahl-album", "auswahl-filter", "auswahl-sortierung", "schalter-darkmode",
-    "knopf-profil", "knopf-abmelden", "knopf-privat", "knopf-download", "knopf-slideshow",
+    "knopf-profil", "knopf-abmelden", "knopf-download", "knopf-slideshow",
     "profil-info", "md-pfad", "md-album", "md-datum", "md-datum-edit", "md-orientierung",
-    "md-favorit", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
+    "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
     "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
   ]) {
     ELEMENT[id] = document.getElementById(id);
@@ -130,7 +131,7 @@
   function rechte_anwenden() {
     const flags = (zustand.benutzer && zustand.benutzer.flags) || {};
     // Schalter mit benötigtem Flag (Tooltip nennt das Fehlende, nicht Verstecken):
-    for (const [id, flag] of [["knopf-privat", "mark_private"], ["knopf-download", "download"]]) {
+    for (const [id, flag] of [["knopf-download", "download"]]) {
       const knopf = ELEMENT[id];
       if (!(flag in flags)) { knopf.disabled = true; knopf.title = "Nicht angemeldet"; continue; }
       knopf.disabled = !flags[flag];
@@ -142,6 +143,12 @@
       knopf.disabled = !hat;
       knopf.title = hat ? "" : TOOLTIP_FLAG("rotate");
     }
+    // Privat-Checkbox im Metadaten-Panel (User-Entscheid 2026-12-07,
+    // verschoben aus der Einstellungs-Knopfleiste): flag-abhängig sperren.
+    const mdPrivat = ELEMENT["md-privat"];
+    const hatPrivat = !!flags.mark_private;
+    mdPrivat.disabled = !hatPrivat;
+    mdPrivat.parentElement.title = hatPrivat ? "" : TOOLTIP_FLAG("mark_private");
     ELEMENT["md-beschreibung-speichern"].disabled = true; // Backend folgt TB-10
     ELEMENT["md-beschreibung-speichern"].title = "Backend-Speichern folgt mit Ticket TB-10";
   }
@@ -315,14 +322,26 @@
     const pfad = ereignis.target?.dataset?.pfad;
     if (!pfad) return;
     fehlBilderInFolge += 1;
-    if (fehlBilderInFolge > SCHUTZ_GRENZE) {
-      ELEMENT["bild-img"].hidden = true;
-      ELEMENT["bild-links"].hidden = true;
-      ELEMENT["bild-rechts"].hidden = true;
-      zeigeLeerzustand(TEXTE.leer_ansicht_leer);
-      return;
-    }
-    entferneFehlendesUndBaueNeu(pfad);
+    // Probe (HEAD) einmalig je Fehlerfall: Antwortet der Server 503, fehlt
+    // der GANZE Medienstamm (User-Entscheid 2026-12-07) → sofort ehrlicher
+    // Leerzustand statt 20 Einzelfallschritte weiterzublättern.
+    fetch(bildUrl(pfad), { method: "HEAD" }).then((probe) => {
+      if (probe.status === 503) {
+        ELEMENT["bild-img"].hidden = true;
+        ELEMENT["bild-links"].hidden = true;
+        ELEMENT["bild-rechts"].hidden = true;
+        zeigeLeerzustand(TEXTE.medien_weg);
+        return;
+      }
+      if (fehlBilderInFolge > SCHUTZ_GRENZE) {
+        ELEMENT["bild-img"].hidden = true;
+        ELEMENT["bild-links"].hidden = true;
+        ELEMENT["bild-rechts"].hidden = true;
+        zeigeLeerzustand(TEXTE.leer_ansicht_leer);
+        return;
+      }
+      entferneFehlendesUndBaueNeu(pfad);
+    }).catch(() => {});
   }
 
   function beiBildLaden() { fehlBilderInFolge = 0; }
@@ -354,6 +373,9 @@
       : "– (Aufnahmedatum folgt mit der Lese-API, TB-7-Readout)";
     const wz = zustand.zustandProPfad.get(item.path_rel) || {};
     ELEMENT["md-favorit"].checked = !!wz.favorited;
+    // Privat-Zustand: vom Bulk-Zustand (Initial), Rückfall: Sitzungs-Set.
+    ELEMENT["md-privat"].checked =
+      wz.privat !== undefined ? !!wz.privat : zustand.privatGemerkte.has(item.path_rel);
     ELEMENT["md-orientierung"].textContent = "wie gespeichert (Platzhalter)";
     ELEMENT["md-datum-edit"].hidden = true;
     ELEMENT["md-datum"].hidden = false;
@@ -657,19 +679,26 @@
       : "Nicht angemeldet.";
   });
 
-  ELEMENT["knopf-privat"].addEventListener("click", async () => {
+  // Privat-Toggle jetzt als Checkbox im Metadaten-Panel (User-Entscheid
+  // 2026-12-07); Pfad-Identität via Segment-Codierung wie beim Favoriten.
+  ELEMENT["md-privat"].addEventListener("change", async () => {
     const item = aktuellerTreffer();
-    if (!item) return;
-    const setzePrivat = !zustand.privatGemerkte.has(item.path_rel);
+    if (!item) { ELEMENT["md-privat"].checked = false; return; }
+    const setzePrivat = ELEMENT["md-privat"].checked;
+    const vormals = !setzePrivat;
     try {
       await api(`/api/images/${pfadSegmenteCodiert(item.path_rel)}/private`, {
         methode: setzePrivat ? "POST" : "DELETE",
       });
-      if (setzePrivat) zustand.privatGemerkte.add(item.path_rel);
-      else zustand.privatGemerkte.delete(item.path_rel);
+      zustand.privatGemerkte[setzePrivat ? "add" : "delete"](item.path_rel);
+      zustand.zustandProPfad.set(item.path_rel, {
+        ...(zustand.zustandProPfad.get(item.path_rel) || {}),
+        privat: setzePrivat,
+      });
       zeigeToast(setzePrivat ? TEXTE.privat_setzen_ok : TEXTE.privat_loesen_ok);
     } catch (fehler) {
       if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
+      ELEMENT["md-privat"].checked = vormals; // Bestand zurücksetzen
     }
   });
 

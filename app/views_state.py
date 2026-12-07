@@ -91,36 +91,45 @@ def schalte_favorit_um(
 
 
 def nutzerzustand_bulk(
-    conn: sqlite3.Connection, user_id: int, paths: Sequence[str]
+    conn: sqlite3.Connection, user_id: int, paths: Sequence[str],
+    *, ist_admin: bool = False,
 ) -> dict[str, dict]:
     """Zustands-Mapping für einen Nutzer über mehrere Pfade.
 
     Jeder angefragte Pfad kommt im Ergebnis vor; ohne eigene Zeilen mit
     neutralen Defaults (FE-Later kann direkt lesen). Daumenregel: Bilder,
     die nicht im aktiven Index sind, fallen ebenfalls auf die Defaults.
+
+    ``privat`` wird nur WAHRHEITSGETREU gemeldet, wenn der Rufende Admin
+    ist ODER der Bild-Markierer — für alle anderen bleibt er False,
+    damit private Bilder nicht durch Errate-Proben über diesen Endpoint
+    auffallen (ADR-0006: Existenz nicht ratbar; Serve liefert ihnen
+    ohnehin 404).
     """
     if not paths:
         return {}
     platzhalter = ",".join("?" * len(paths))
     zeilen = conn.execute(
         "SELECT i.path_rel AS path_rel, v.viewed_at AS viewed_at,"
-        " f.created_at AS favorited_at"
+        " f.created_at AS favorited_at, pm.marked_by AS privat_durch"
         " FROM images i"
-        f" LEFT JOIN image_views v ON v.image_id = i.id AND v.user_id = ?"
-        f" LEFT JOIN favorites f ON f.image_id = i.id AND f.user_id = ?"
+        " LEFT JOIN image_views v ON v.image_id = i.id AND v.user_id = ?"
+        " LEFT JOIN favorites f ON f.image_id = i.id AND f.user_id = ?"
+        " LEFT JOIN private_marks pm ON pm.image_id = i.id"
         f" WHERE i.deleted_at IS NULL AND i.path_rel IN ({platzhalter})"
         " ORDER BY i.path_rel",
         (user_id, user_id, *paths),
     ).fetchall()
 
     ergebnis = {
-        path: {"seen": False, "favorited": False, "viewed_at": None}
+        path: {"seen": False, "favorited": False, "privat": False, "viewed_at": None}
         for path in paths
     }
     for zeile in zeilen:
         ergebnis[zeile["path_rel"]] = {
             "seen": zeile["viewed_at"] is not None,
             "favorited": zeile["favorited_at"] is not None,
+            "privat": ist_admin or zeile["privat_durch"] == user_id,
             "viewed_at": zeile["viewed_at"],
         }
     return ergebnis

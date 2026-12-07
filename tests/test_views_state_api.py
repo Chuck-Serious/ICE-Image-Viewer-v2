@@ -184,6 +184,7 @@ def test_state_liefert_korrekte_booleans_pro_nutzer(views):
     assert koerper["Urlaub/u02.jpg"] == {
         "seen": False,
         "favorited": False,
+        "privat": False,
         "viewed_at": None,
     }
 
@@ -215,6 +216,7 @@ def test_nutzertrennung_annas_seen_taucht_nicht_in_bens_state_auf(views):
     assert zustand.json()[SEEN_PFAD] == {
         "seen": False,
         "favorited": False,
+        "privat": False,
         "viewed_at": None,
     }
 
@@ -260,6 +262,7 @@ def test_state_bulk_limit_500_paths(views):
     assert ok.json()[SEEN_PFAD.replace("u00", "p000")] == {
         "seen": False,
         "favorited": False,
+        "privat": False,
         "viewed_at": None,
     }  # nicht im Index → neutrale Defaults, kein 404 im Bulk
 
