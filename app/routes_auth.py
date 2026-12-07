@@ -31,16 +31,30 @@ def sitzung_aus_cookie(request: Request, conn):
 
     Verglichen wird ausschließlich über den SHA256-Hash; Klartext-Tokens
     tauchen nie in der Datenbank auf (ADR-0003).
+
+    TB-19b (Issue #20, bindend): ein GESPERRTER Benutzer (``users.gesperrt``)
+    hat ab hier KEINE Sitzung mehr — der zentrale Check lässt die laufende
+    Session beim NÄCHSTEN Request sterben (/auth/me → 401, Flags-Guards →
+    401, Panel → 303). Marks bleiben unberührt; das Entsperren stellt die
+    Geräteanbindung wieder her, ohne dass sich der Nutzer neu anmelden muss.
     """
     token = request.cookies.get(COOKIE_NAME)
     if not token:
         return None
-    return conn.execute(
+    sitzung = conn.execute(
         "SELECT u.*, d.id AS device_id, d.label AS device_label, d.last_seen_at"
         " FROM devices d JOIN users u ON u.id = d.user_id"
         " WHERE d.token_hash = ?",
         (hash_token(token),),
     ).fetchone()
+    if sitzung is not None and sitzung["gesperrt"]:
+        return None
+    return sitzung
+
+
+#: Fehlertext-Key für die Login-Abweisung gesperrter Benutzer (TB-19b,
+#: TB-23-Platzhalter-Policy: NUR Key + Platzhalter, nie ein Fertigsatz).
+KEY_GESPERRT = "anmeldung.gesperrt"
 
 
 class RedeemIn(BaseModel):
@@ -97,6 +111,18 @@ def redeem(payload: RedeemIn, response: Response, request: Request,
         raise HTTPException(status_code=401, detail="Unbekannter oder bereits benutzter Code")
     if datetime.fromisoformat(code_zeile["expires_at"]) <= datetime.now(timezone.utc):
         raise HTTPException(status_code=410, detail="Code abgelaufen")
+
+    # TB-19b (Issue #20): gesperrte Benutzer werden beim LOGIN abgewiesen —
+    # bevor ein Gerät entsteht. Vertrag TB-23 (Key + Platzhalter, kein Satz).
+    benutzer_zeile = conn.execute(
+        "SELECT email FROM users WHERE id = ? AND gesperrt = 1",
+        (code_zeile["user_id"],),
+    ).fetchone()
+    if benutzer_zeile is not None:
+        raise HTTPException(
+            status_code=403,
+            detail={"key": KEY_GESPERRT, "platzhalter": {"email": benutzer_zeile["email"]}},
+        )
 
     token = generate_device_token()
     moment = jetzt_iso()
