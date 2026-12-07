@@ -269,6 +269,10 @@ def test_restore_als_admin_id_erhaltend_marks_intakt(geloeschte_welt):
         nutzer_id = conn.execute(
             "SELECT id FROM users WHERE email = 'lieschen@example.org'"
         ).fetchone()["id"]
+        # Marks-Tabellen werden lazy angelegt (views_state.ensure_views_
+        # schema); der Test simuliert Nutzer Gebrauch (Favorit + Privat):
+        from app.views_state import ensure_views_schema
+        ensure_views_schema(conn)
         conn.execute(
             "INSERT INTO favorites (user_id, image_id, created_at)"
             " VALUES (?, ?, '2026-12-07T09:00:00+00:00')",
