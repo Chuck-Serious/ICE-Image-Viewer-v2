@@ -39,6 +39,12 @@
   #betrieb-rescan-statistik dt { float: left; clear: left; width: 9rem; color: #777; }
   #betrieb-rescan-statistik dd { margin: 0 0 .25rem 9.5rem; }
   #betrieb-rescan-fehler { color: #8a1f1f; font-size: .9rem; }
+  #benutzer-tabelle td.flags-implizit { color: #888; }
+  #benutzer-tabelle .flags-implizit-hinweis { font-size: .8rem; font-style: italic; }
+  tr.flag-editor-zeile > td { background: #f7f7fb; }
+  .flag-editor-formular { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; }
+  .flag-editor-formular label { white-space: nowrap; }
+  .flag-editor-formular fieldset { border: 0; margin: 0; padding: 0; }
 </style>
 </head>
 <body>
@@ -269,10 +275,21 @@
 
   /* Textbausteine deutsch hardcoded (TB-23a migriert später zu Keys): */
   const STATUS_TEXTE = { aktiv: "aktiv", gesperrt: "gesperrt", pending: "pending (Anfrage offen)" };
+  /* TB-19c (Issue #21): dynamische Flag-Liste AM SCRIPTKOPF — keine harte
+     Kopie irgendwo sonst; jedes Flag-Feature iteriert über diese Namen. */
+  const FLAG_NAMEN = Object.freeze([
+    "download", "upload", "rotate", "mark_private",
+    "edit_description", "edit_capture_date",
+  ]);
   const FLAG_TITEL = {
     download: "Download", upload: "Upload", rotate: "Drehen",
     mark_private: "Privat markieren", edit_description: "Beschreibung editieren",
     edit_capture_date: "Aufnahmedatum editieren",
+  };
+  /* Backend-Fehlerkeys (TB-23-Policy: Key + Platzhalter) → Baustein: */
+  const FEHLER_TEXTE = {
+    "admin.users.letzter_admin":
+      "{email} ist der letzte Administrator und kann sich nicht selbst degradieren.",
   };
 
   const pendingBlock = document.getElementById("benutzer-pending-block");
@@ -281,6 +298,17 @@
   const rueckmeldung = document.getElementById("benutzer-rueckmeldung");
 
   function melde(text) { rueckmeldung.textContent = text; }
+
+  function fehlermeldung(schluessel, platzhalter) {
+    /* Key + {platzhalter}-Ersetzung (TEXTE-Konvent); unbekannte Keys
+       fallen ehrlich durch: */
+    let wert = Object.prototype.hasOwnProperty.call(FEHLER_TEXTE, schluessel)
+      ? FEHLER_TEXTE[schluessel] : schluessel;
+    for (const [name, inhalt] of Object.entries(platzhalter || {})) {
+      wert = wert.split(`{${name}}`).join(inhalt);
+    }
+    return wert;
+  }
 
   function zelle(inhalt) {
     const td = document.createElement("td");
@@ -299,12 +327,28 @@
 
   function baueNutzerzeile(nutzer) {
     const zeile = document.createElement("tr");
+    zeile.dataset.benutzerId = String(nutzer.id);
     zeile.appendChild(zelle(nutzer.email));
-    zeile.appendChild(zelle(
-      Object.keys(nutzer.flags || {})
-        .filter((flag) => nutzer.flags[flag])
-        .map((flag) => FLAG_TITEL[flag] || flag)
-        .join(", ") || "–"));
+
+    /* TB-19c: Flags-Zelle — bei Admins ABGEBLENDET mit Bypass-Hinweis
+       (ADR-0003: is_admin impliziert alle Flags wirksam; Spalten wären
+       Sekundärinfo), bei Normalbenutzern die wirksamen Titel. */
+    const flagsCell = document.createElement("td");
+    const wirksameTitel = FLAG_NAMEN
+      .filter((flag) => nutzer.flags && nutzer.flags[flag])
+      .map((flag) => FLAG_TITEL[flag] || flag)
+      .join(", ") || "–";
+    if (nutzer.is_admin) {
+      flagsCell.className = "flags-implizit";
+      flagsCell.textContent = wirksameTitel;
+      const hinweis = document.createElement("span");
+      hinweis.className = "flags-implizit-hinweis";
+      hinweis.textContent = " (implizit alle)";
+      flagsCell.appendChild(hinweis);
+    } else {
+      flagsCell.textContent = wirksameTitel;
+    }
+    zeile.appendChild(flagsCell);
     zeile.appendChild(zelle(nutzer.is_admin ? "ja" : "nein"));
 
     const zustand = nutzer.pending ? "pending" : (nutzer.gesperrt ? "gesperrt" : "aktiv");
@@ -312,6 +356,7 @@
 
     const aktionen = document.createElement("td");
     if (nutzer.pending) aktionen.appendChild(aktionsknopf("Freigabe", "freigabe", nutzer.email));
+    aktionen.appendChild(aktionsknopf("Bearbeiten", "flags", nutzer.id));
     if (nutzer.gesperrt) {
       aktionen.appendChild(aktionsknopf("Entsperren", "sperren", nutzer.id));
     } else {
@@ -319,6 +364,105 @@
     }
     zeile.appendChild(aktionen);
     return zeile;
+  }
+
+  /* ═══ Flag-Editor (TB-19c, Issue #21): Inline-Zeile unter der ═══
+     Benutzerzeile; schickt den VOLLSTÄNDIGEN Flags-Satz (+ is_admin) an
+     PUT /admin/users/{id}/flags. Bei Admins sind die sechs Regler
+     abgeblendet/disabled (wirksam eh ALLE — ADR-0003); der is_admin-
+     Regler bleibt editierbar, das Backend hält den letzten Admin fest. */
+  let offenerEditor = null;
+
+  function schliesseEditor() {
+    if (offenerEditor) { offenerEditor.remove(); offenerEditor = null; }
+  }
+
+  function baueFlagEditorZeile(nutzer) {
+    const editorZeile = document.createElement("tr");
+    editorZeile.className = "flag-editor-zeile";
+
+    const zelle = document.createElement("td");
+    zelle.colSpan = 5;
+
+    const formular = document.createElement("fieldset");
+    formular.className = "flag-editor-formular";
+
+    const pruefkasten = {};
+    for (const flag of FLAG_NAMEN) {
+      const etikett = document.createElement("label");
+      const kasten = document.createElement("input");
+      kasten.type = "checkbox";
+      kasten.checked = !!(nutzer.flags && nutzer.flags[flag]);
+      kasten.disabled = !!nutzer.is_admin;
+      etikett.appendChild(kasten);
+      etikett.appendChild(document.createTextNode(
+        (FLAG_TITEL[flag] || flag) + (nutzer.is_admin ? " ✱" : "")));
+      formular.appendChild(etikett);
+      pruefkasten[flag] = kasten;
+    }
+
+    const adminEtikett = document.createElement("label");
+    const adminRegler = document.createElement("input");
+    adminRegler.type = "checkbox";
+    adminRegler.checked = !!nutzer.is_admin;
+    adminEtikett.appendChild(adminRegler);
+    adminEtikett.appendChild(document.createTextNode("Administrator"));
+    formular.appendChild(adminEtikett);
+
+    if (nutzer.is_admin) {
+      const bypassHinweis = document.createElement("span");
+      bypassHinweis.className = "still";
+      bypassHinweis.textContent = "✱ implizit alle (Admin-Bypass)";
+      formular.appendChild(bypassHinweis);
+    }
+
+    const speichern = document.createElement("button");
+    speichern.type = "button";
+    speichern.textContent = "Speichern";
+    const abbrechen = document.createElement("button");
+    abbrechen.type = "button";
+    abbrechen.textContent = "Abbrechen";
+    formular.appendChild(speichern);
+    formular.appendChild(abbrechen);
+
+    zelle.appendChild(formular);
+    editorZeile.appendChild(zelle);
+
+    abbrechen.addEventListener("click", schliesseEditor);
+    speichern.addEventListener("click", async () => {
+      const satz = {};
+      for (const flag of FLAG_NAMEN) satz[flag] = pruefkasten[flag].checked;
+      satz.is_admin = adminRegler.checked;
+      speichern.disabled = true;
+      try {
+        const antwort = await fetch("/admin/users/" + encodeURIComponent(nutzer.id) + "/flags", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(satz),
+        });
+        if (antwort.ok) {
+          melde("Flags gespeichert.");
+          schliesseEditor();
+          await ladeBenutzer();
+          return;
+        }
+        if (antwort.status === 409) {
+          const korpus = await antwort.json().catch(() => ({}));
+          const inhalt = (korpus.detail && typeof korpus.detail === "object")
+            ? fehlermeldung(korpus.detail.key, korpus.detail.platzhalter)
+            : "Aktion abgelehnt.";
+          melde(inhalt);
+          return;
+        }
+        melde("Flags konnten nicht gespeichert werden (" + antwort.status + ").");
+      } catch (fehler) {
+        melde("Netzwerkfehler beim Speichern der Flags.");
+      } finally {
+        speichern.disabled = false;
+      }
+    });
+
+    return editorZeile;
   }
 
   async function ladeBenutzer() {
@@ -343,8 +487,28 @@
     }
 
     tabellenKoerper.textContent = "";
-    for (const nutzer of daten.nutzer) tabellenKoerper.appendChild(baueNutzerzeile(nutzer));
+    NUTZER_NACH_ID.clear();
+    for (const nutzer of daten.nutzer) {
+      NUTZER_NACH_ID.set(nutzer.id, nutzer);
+      tabellenKoerper.appendChild(baueNutzerzeile(nutzer));
+    }
     melde("");
+  }
+
+  /* Nutzerverzeichnis für Aktionen (TB-19c: der Editor braucht den
+     GESAMTEN Zeileninhalt, nicht nur id/wert): */
+  const NUTZER_NACH_ID = new Map();
+
+  function zeigeFlagEditor(benutzerId) {
+    const nutzer = NUTZER_NACH_ID.get(Number(benutzerId));
+    if (!nutzer) return;
+    const benutzerzeile = Array.from(tabellenKoerper.children)
+      .find((zeile) => zeile.dataset &&
+            Number(zeile.dataset.benutzerId) === nutzer.id);
+    if (!benutzerzeile) return;
+    schliesseEditor();  // nur EIN Editor gleichzeitig offen
+    offenerEditor = baueFlagEditorZeile(nutzer);
+    benutzerzeile.after(offenerEditor);
   }
 
   async function schickeAktion(url, Optionen) {
@@ -371,6 +535,8 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: knopf.dataset.wert }),
       });
+    } else if (knopf.dataset.aktion === "flags") {
+      zeigeFlagEditor(knopf.dataset.wert);
     } else if (knopf.dataset.aktion === "sperren") {
       schickeAktion("/admin/sperren/" + encodeURIComponent(knopf.dataset.wert), {
         method: "POST",
