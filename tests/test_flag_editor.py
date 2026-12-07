@@ -308,3 +308,70 @@ def test_zwei_admins_einer_degriert_den_anderen_klappt(client):
     verzweifelt = put_flags(client, 1, flags_dict(is_admin=False))
     assert verzweifelt.status_code == 409
     assert verzweifelt.json()["detail"]["key"] == KEY_LETZTER_ADMIN
+
+
+# ══════════ Seam (4): Panel-Oberfläche (admin.html, bestehendes IIFE) ══════════
+
+
+def benutzer_script_block(html: str) -> str:
+    """Der SKRIPTBLOCK des TB-19b-Benutzerbereichs (erkenne am Tabellen-
+    körper); Assertion-Basis für 'kein zweites Script für denselben Bereich'."""
+    blöcke = html.split("<script")[1:]
+    treffende = [block for block in blöcke
+                 if "benutzer-tabellenkoerper" in block]
+    assert len(treffende) == 1, (
+        "Genau EIN Script-Block darf den Benutzerbereich bedienen "
+        f"(gefunden: {len(treffende)})")
+    return treffende[0]
+
+
+def test_panel_html_flageditor_lebt_im_bestehenden_benutzer_iife(client):
+    """Der Flag-Editor ist im BESTEHENDEN TB-19b-IIFE verdrahtet (KEIN
+    zweites Script für denselben Bereich): dynamische Flag-Liste als
+    Array am Scriptkopf (keine harte Kopie), Bearbeiten-Knopf je Zeile,
+    PUT des VOLLSTÄNDIGEN Satzes an /admin/users/{id}/flags und Lösung
+    des Backend-Keys admin.users.letzter_admin (TB-23-Policy)."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    html = client.get("/admin").text
+    block = benutzer_script_block(html)
+
+    # Dynamische Flag-Liste AM SCRIPTKOPF (Array, alle sechs Namen):
+    anker = block.index("FLAG_NAMEN")
+    kopfstück = block[anker:anker + 600]
+    for flag in FLAG_COLUMNS:
+        assert f'"{flag}"' in kopfstück, (
+            f"Flag {flag} fehlt in der dynamischen FLAG_NAMEN-Liste")
+
+    # Bearbeiten pro Zeile + PUT voller Satz (kein Delta):
+    assert "Bearbeiten" in block
+    assert 'aktion === "flags"' in block
+    assert "/admin/users/" in block and "/flags" in block
+    assert '"PUT"' in block
+
+    # Editor-Zeile wird ADJAZENT zur Benutzerzeile eingeschoben (inline):
+    assert ".after(" in block
+
+    # Backend-Key-Auflösung des Letzter-Admin-Schutzes:
+    assert KEY_LETZTER_ADMIN in block
+
+
+def test_panel_html_flageditor_admin_bypass_anzeige(client):
+    """ADR-0003-Admin-Bypass im UI: bei is_admin-Nutzern werden die
+    sechs Flag-Regler abgeblendet/disabled (wirksam sind sie ohnehin
+    ALLE) und mit dem Hinweis 'implizit alle' versehen; is_admin selbst
+    bleibt editierbar (Degradieren), das Backend hält den letzten Admin."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    html = client.get("/admin").text
+    block = benutzer_script_block(html)
+
+    assert "flags-implizit" in block, "Abblendungs-Klasse fehlt"
+    assert "implizit alle" in block, "Bypass-Hinweis fehlt"
+    assert ".disabled = !!nutzer.is_admin" in block, (
+        "Flag-Regler müssen bei Admins disabled sein")
+    # Der Admin-Regler selbst kennt KEINE disabled-Logik (sonst wäre
+    # Degradieren unmöglich — das Backend hält den letzten Admin fest):
+    assert "adminRegler.disabled" not in block
