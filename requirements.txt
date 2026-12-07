@@ -4,3 +4,5 @@ fastapi>=0.165,<0.166
 uvicorn[standard]>=0.55,<0.56
 # Template-Serving der Web-UI (TB-8, ADR-0008: Jinja + Vanilla JS)
 jinja2>=3.1,<4
+# Live-Erkennung neuer/geaenderter Medien via inotify (Ticket #13, ADR-0010)
+watchdog>=6,<7
