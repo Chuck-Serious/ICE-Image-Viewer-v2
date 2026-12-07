@@ -400,3 +400,134 @@ def test_upload_delete_rief_keinen_rescan(client_factory, monkeypatch):
     client.delete("/api/admin/logos/k.png")
     client.get("/api/admin/logos")
     assert aufgerufen == [], "Logo-Endpoints dürfen nicht selbst rescannen"
+
+
+# ─────── Seam (F): ÖFFENTLICHER Selector GET /media/login-logo ──────────────
+
+
+def test_selector_pickt_pool_bild_mit_etag_und_no_cache(client_factory):
+    """Public Endpoint (vorm Login, wie /media/logo.png zuvor): liefert
+    ein Pool-Bild mit starkem ETag und Cache-Control no-cache — Rotation
+    serverseitig, OHNE Cache-Buster-Query (bindender Entscheide)."""
+    client, medien = client_factory()
+    medien.joinpath("einz-logo.png").write_bytes(png_bytes(b"einz"))
+
+    resp = client.get("/media/login-logo")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("image/")
+    assert resp.headers["cache-control"] == "no-cache"
+    etag = resp.headers.get("etag")
+    assert etag and etag.startswith('"logo-')
+    assert resp.content == png_bytes(b"einz")
+
+
+def test_selector_conditional_get_304(client_factory):
+    """If-None-Match mit dem bekannten ETag → 304 (ohne Bildtransfer),
+    ebenfalls no-cache; ein ANDERER ETag → wieder volles 200."""
+    client, medien = client_factory()
+    medien.joinpath("einz-logo.png").write_bytes(JPG_BYTES)
+
+    erst = client.get("/media/login-logo")
+    etag = erst.headers["etag"]
+
+    bedingt = client.get("/media/login-logo",
+                         headers={"If-None-Match": etag})
+    assert bedingt.status_code == 304
+    assert bedingt.headers["cache-control"] == "no-cache"
+
+    anders = client.get("/media/login-logo",
+                        headers={"If-None-Match": '"logo-anders"'})
+    assert anders.status_code == 200
+    assert anders.content == JPG_BYTES
+
+
+def test_selector_leerer_pool_blank_fallback_public(client_factory):
+    """Leerer Pool (und auch fehlender Stamm): BLANK-Fallback — 200 mit
+    1×1-transparentem PNG, kein 404, kein zerbrochenes Icon. Ohne
+    Session-Cookie erreichbar (öffentlich vorm Login)."""
+    from app.logo_pool import BLANK_PNG
+
+    client, medien = client_factory()
+    resp = client.get("/media/login-logo")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/png"
+    assert resp.headers["cache-control"] == "no-cache"
+    assert resp.content == BLANK_PNG
+
+    fehlend, _ = client_factory(medienstamm_existiert=False)
+    assert fehlend.get("/media/login-logo").content == BLANK_PNG
+
+
+def test_selector_pick_bleibt_innerhalb_des_pools(client_factory):
+    """Rotationseinheit: mehrfache Picks liefern ausschließlich Magick-
+    valide Pool-Inhalte (niemals Nicht-Bilddateien oder Ordner)."""
+    from app.logo_pool import bild_mime, waehle_login_logo_daten
+
+    import tempfile
+    stamm = pathlib.Path(tempfile.mkdtemp())
+    _seed_pool(stamm)
+    for _ in range(12):
+        fund = waehle_login_logo_daten(str(stamm))
+        assert fund is not None
+        mime, daten = fund
+        assert mime in ("image/png", "image/jpeg", "image/webp")
+        assert bild_mime(daten) == mime  # Inhalt stimmt zum Typ
+
+
+# ──────── Seam (G): FE-Verdrahtung (viewer.html + admin.html) ───────────────
+
+
+TEMPLATES = pathlib.Path(__file__).resolve().parents[1] / "app" / "templates"
+
+
+def test_viewer_anmeldemaske_nutzt_pool_selector_mit_blur():
+    """Anmeldemaske (viewer.html, #leerzustand): Logo über dem Formular
+    kommt vom Pool-Selector /media/login-logo (OHNE ?v= Cache-Buster);
+    CSS-Blur DESSELBEN Bildes als Hintergrundsfläche; die /media/logo.png-
+    Verwendung ist superseded (Template verweist nirgends mehr darauf)."""
+    tpl = (TEMPLATES / "viewer.html").read_text(encoding="utf-8")
+    img = tpl[tpl.index('id="anmeldung-logo"') - 200:]
+    img = img[:img.index(">") + 400]
+    assert 'src="/media/login-logo"' in tpl
+    assert "media/logo.png" not in tpl.split('id="anmeldung-logo"')[1][:400], \
+        "Alte /media/logo.png-Verwendung im Anmelde-Element ist superseded"
+    assert "?v=" not in tpl.split('src="/media/login-logo"')[1][:30], \
+        "Selector-Rotation darf keinen Cache-Buster tragen"
+    # Blur-Hintergrund (dasselbe Bild): eigenes Element + JS-Sync der src
+    assert 'id="anmeldung-logo-blur"' in tpl
+    assert "filter" in tpl.split('id="anmeldung-logo-blur"')[1][:400]
+    sync = tpl.split('id="anmeldung-logo"')[1][:600]
+    assert "anmeldung-logo-blur" in sync, "Blur-Layer bekommt dasselbe Bild"
+
+
+def test_admin_panel_rendert_logo_verwaltung_marker(client_factory):
+    """admin.html: slot-logo gefüllt (TB-19a-Leerfall vorbei) — Upload-
+    Input/Button, Listing-Tabelle (Name/Größe/Datum), Rückmeldezeile;
+    EIGENES IIFE-Inline-Script: fetch GET /api/admin/logos, Upload per
+    FormData/multipart, Delete mit Confirm, danach Re-Fetch des Listings;
+    Nav-Item 'Logo' aktiviert."""
+    client, medien = client_factory()
+    als_angemeldet(client, "chefin@example.org", is_admin=True,
+                   token="tok-admin")
+    html = client.get("/admin").text
+
+    for marker in (
+        'id="logo-upload-datei"', 'id="logo-upload-button"',
+        'id="logo-tabelle"', 'id="logo-tabellenkoerper"',
+        'id="logo-rueckmeldung"',
+    ):
+        assert marker in html, f"Logo-Panel-Marker fehlt: {marker}"
+
+    nav_tag = re.search(r'<a [^>]*id="nav-logo"[^>]*>', html)
+    assert nav_tag, "Nav-Item 'Logo' fehlt"
+    assert 'href="#slot-logo"' in nav_tag.group(0)
+    assert "disabled" not in nav_tag.group(0) \
+        and "aria-disabled" not in nav_tag.group(0)
+
+    assert '"/api/admin/logos"' in html, "Listing-Endpoint wird benutzt"
+    assert "FormData" in html, "Upload läuft als multipart/form-data-Fetch"
+    assert "confirm(" in html, "Delete hat eine Bestimmungsabfrage"
+    # Kein Platzhaltertext mehr (TB-19a-Leerfall gefüllt):
+    assert "folgt mit TB-19g" not in html
+    # Grenzen dem Panel sichtbar erklärt (5 MB, png/jpg/webp):
+    assert "5 MB" in html and "png" in html.lower() and "webp" in html.lower()
