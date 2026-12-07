@@ -129,7 +129,10 @@ def nutzerzustand_bulk(
         ergebnis[zeile["path_rel"]] = {
             "seen": zeile["viewed_at"] is not None,
             "favorited": zeile["favorited_at"] is not None,
-            "privat": ist_admin or zeile["privat_durch"] == user_id,
+            "privat": (
+                (zeile["privat_durch"] is not None) if ist_admin
+                else zeile["privat_durch"] == user_id
+            ),
             "viewed_at": zeile["viewed_at"],
         }
     return ergebnis

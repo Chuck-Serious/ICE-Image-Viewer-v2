@@ -278,3 +278,42 @@ def test_state_get_ueber_query_limiter_auch_500(views):
     assert views.client.get("/api/views/state", params={"paths": komma}).status_code == 200
     zu_lang = ",".join(f"Urlaub/p{i:03d}.jpg" for i in range(501))
     assert views.client.get("/api/views/state", params={"paths": zu_lang}).status_code == 422
+
+
+def test_privat_bulk_wahrheitsgetreu_fuer_admin_und_marker(views):
+    """Regression (Admin-Bulk-Bug): 'privat' meldet den TATSÄCHlichen
+    Markierungszustand — für Admin UND Markierer. Ein Admin bekommt für
+    UNBELEGTE Bilder False (nicht pauschal True); Rollfremde bekommen
+    uneingeschränkt False (ADR-0006-Ratbarkeit)."""
+    db = views.db_pfad
+    seed_nutzer(db, "carla@example.org", "token-carla")
+    # Carla wird Admin; Anna erhält das Markierer-Flag:
+    for sql in (
+        "UPDATE users SET is_admin = 1 WHERE email = 'carla@example.org'",
+        "UPDATE users SET mark_private = 1 WHERE email = 'anna@example.org'",
+    ):
+        c = sqlite3.connect(db); c.execute(sql); c.commit(); c.close()
+
+    # Anna markiert u00 als privat (Marker-Weg, Flag-berechtigt):
+    views.als("anna")
+    assert views.client.post(f"/api/images/{SEEN_PFAD}/private").status_code == 200
+
+    views.als("anna")
+    anna = views.client.get("/api/views/state",
+                            params={"paths": f"{SEEN_PFAD},{ANDERER_PFAD}"}).json()
+    assert anna[SEEN_PFAD]["privat"] is True   # eigene Markierung → wahr
+    assert anna[ANDERER_PFAD]["privat"] is False
+
+    views.als("carla")
+    carla = views.client.get("/api/views/state",
+                             params={"paths": f"{SEEN_PFAD},{ANDERER_PFAD}"}).json()
+    assert carla[SEEN_PFAD]["privat"] is True    # Admin sieht die Wahrheit
+    assert carla[ANDERER_PFAD]["privat"] is False, (
+        "Admin-Bulk-Lüge: unbelegtes Bild darf NICHT privat=True melden"
+    )
+
+    views.als("ben")
+    ben = views.client.get("/api/views/state",
+                           params={"paths": f"{SEEN_PFAD},{ANDERER_PFAD}"}).json()
+    assert ben[SEEN_PFAD]["privat"] is False   # rollfremd: nie aufschlussreich
+    assert ben[ANDERER_PFAD]["privat"] is False
