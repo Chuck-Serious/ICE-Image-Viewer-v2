@@ -6,3 +6,4 @@ uvicorn[standard]>=0.55,<0.56
 jinja2>=3.1,<4
 # Live-Erkennung neuer/geaenderter Medien via inotify (Ticket #13, ADR-0010)
 watchdog>=6,<7
+python-multipart>=0.0.20
