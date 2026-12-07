@@ -117,3 +117,17 @@ def fehlertext(schluessel: str, platzhalter: dict[str, str] | None = None) -> di
     und ersetzt ``{name}``-Platzhalter — der Backend liefert niemals einen
     Fertigtext in einer bestimmten Sprache."""
     return {"key": schluessel, "platzhalter": dict(platzhalter or {})}
+
+
+def anfangssprache(accept_language: str | None) -> str:
+    """INIT einer NEUANGELEGTEN users-Zeile (TB-23b, Issue #27).
+
+    Stufe 2 der Resolver-Kette, bewusst OHNE Stufe 1: Es gibt (noch) keine
+    gespeicherte Wahl des Benutzers — matcht der Accept-Language-Kopf des
+    anlegenden Requests, bekommt die Zeile diesen Wert; ohne Kopf gilt der
+    Fallback 'de'. Für BESTEHENDE Zeilen (users.sprache gesetzt oder NULL)
+    greift diese Funktion nicht — NULL bewusst zu belassen ist die bessere
+    Wahl: der Renderer fällt dynamisch auf den Kopf des JEWEILIGEN Abrufs
+    zurück statt auf eine einmal geratene Konstante.
+    """
+    return loese_sprache(None, accept_language)

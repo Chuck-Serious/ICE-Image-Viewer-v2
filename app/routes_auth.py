@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app.deps import get_connection, get_settings
-from app.i18n import ANGEBOT_SPRAECHEN
+from app.i18n import ANGEBOT_SPRAECHEN, anfangssprache
 from app.security import (
     COOKIE_MAX_AGE_SECONDS,
     COOKIE_NAME,
@@ -123,6 +123,22 @@ def redeem(payload: RedeemIn, response: Response, request: Request,
         raise HTTPException(
             status_code=403,
             detail={"key": KEY_GESPERRT, "platzhalter": {"email": benutzer_zeile["email"]}},
+        )
+
+    # TB-23b (#27): Accept-Language-INIT im Signup-/Einlöse-Pfad — die
+    # EINlösende Person spricht hier zum ersten Mal mit eigenem Browser-
+    # Kopf. Griffe bewusst NUR bei users.sprache NULL (Vorschreib-/Alt-
+    # bestand, vor TB-23b erzeugt): Eine bereits getroffene Wahl bleibt
+    # unangetastet.
+    sprach_zeile = conn.execute(
+        "SELECT sprache FROM users WHERE id = ?",
+        (code_zeile["user_id"],),
+    ).fetchone()
+    if sprach_zeile["sprache"] is None:
+        conn.execute(
+            "UPDATE users SET sprache = ? WHERE id = ?",
+            (anfangssprache(request.headers.get("accept-language")),
+             code_zeile["user_id"]),
         )
 
     token = generate_device_token()
