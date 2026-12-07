@@ -1,0 +1,41 @@
+{
+  "leer": {
+    "keine_alben": "Es sind keine Alben für diesen Betrachter sichtbar.",
+    "album_leer": "Dieses Album enthält keine sichtbaren Bilder.",
+    "ansicht_leer": "Für diese Ansicht gibt es keine Treffer.",
+    "anmeldung": "Bitte am Portal anmelden, um Bilder zu sehen."
+  },
+  "filter": {
+    "alles_gesehen": "Alles gesehen – keine ungesehenen Bilder in diesem Album."
+  },
+  "anmeldung": {
+    "titel": "Anmeldung"
+  },
+  "blattern": {
+    "wrap_am_ende": "Das war das letzte Bild – zurück zum Anfang.",
+    "wrap_am_anfang": "Wieder am Anfang der Übersicht – hier geht es zum letzten Bild."
+  },
+  "fehler": {
+    "medien_weg": "Medienordner nicht erreichbar – Einbinden (LUKS) und Seite neu laden.",
+    "devlogin_aus": "Dev-Autologin ist nicht aktiviert (Umgebung DEV_AUTOLOGIN_EMAILS?).",
+    "aktion_fehler": "Aktion fehlgeschlagen – bitte erneut versuchen."
+  },
+  "privat": {
+    "setzen_ok": "Bild als privat markiert.",
+    "loesen_ok": "Privat-Markierung entfernt."
+  },
+  "favorit": {
+    "an": "Favorit markiert.",
+    "aus": "Favorit entfernt."
+  },
+  "sitzung": {
+    "abgemeldet": "Abgemeldet."
+  },
+  "ansicht": {
+    "angewandt": "Ansicht angewendet – Streifen startet beim ersten Treffer."
+  },
+  "album": {
+    "gewechselt": "Album gewechselt – Streifen startet vorne.",
+    "alle_alben": "Alle Alben"
+  }
+}
