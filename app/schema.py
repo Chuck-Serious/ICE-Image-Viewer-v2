@@ -1,7 +1,9 @@
 """SQLite-Schema des Benutzerportals (TB-2, ADR-0003/0006).
 
 Eine Tabellenfamilie, klein gehaltene Migration: Initiales DDL per
-CREATE TABLE IF NOT EXISTS, idempotent bei jedem Start.
+CREATE TABLE IF NOT EXISTS, idempotent bei jedem Start. Spalten, die
+Tickets später nachrüsten, kommen als ISOLIERTE ALTER-Blöcke (siehe
+unten) — datenerhaltend und idempotent per PRAGMA table_info.
 """
 
 from typing import Final
@@ -60,8 +62,40 @@ CREATE TABLE IF NOT EXISTS invite_codes (
 );
 """
 
+# ── Spalten-Nachrüstung (ALTER-Blöcke) ────────────────────────────────────
+#
+# Stil-Rubrik: JE Ticket sein EIGENER, ISOLIERTER Block (Parallellanen
+# rüsten ebenfalls Spalten nach, z.B. TB-19b) — bestehende Installationen
+# werden datenerhaltend nachgerüstet, die CREATE-Tabelle bleibt unberührt.
+# Idempotent per PRAGMA table_info: Vorhandenes wird nicht angefasst.
+
+
+#: TB-23a (#26): Spalten der users-Tabelle, die hier nachgerüstet werden.
+#: Format je Eintrag: (Spaltenname, SQL-Typdefinition).
+_SPRACHE_SPALTEN_USERS: Final[tuple[tuple[str, str], ...]] = (
+    ("sprache", "TEXT"),
+)
+
+
+def _rueste_users_spalten_nach(conn) -> None:
+    """TB-23a (#26): users.sprache datenerhaltend nachrüsten (idempotent).
+
+    NULL bedeutet 'keine eigene Wahl getroffen' — die Resolver-Kette
+    (app/i18n.loese_sprache) fällt dann auf Accept-Language/Fallback.
+    """
+    vorhandene = {
+        zeile[1] for zeile in conn.execute("PRAGMA table_info(users)")
+    }
+    for name, typdefinition in _SPRACHE_SPALTEN_USERS:
+        if name not in vorhandene:
+            conn.execute(
+                f"ALTER TABLE users ADD COLUMN {name} {typdefinition}"
+            )
+
 
 def init_database(conn) -> None:
-    """Legt das Portalschema an (idempotent) und schreibt die Transaktion fest."""
+    """Legt das Portalschema an (idempotent), rüstet Spalten nach und
+    schreibt die Transaktion fest."""
     conn.executescript(_PORTAL_SCHEMA)
+    _rueste_users_spalten_nach(conn)
     conn.commit()
