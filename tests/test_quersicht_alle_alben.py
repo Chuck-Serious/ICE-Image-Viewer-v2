@@ -322,3 +322,17 @@ def test_quersicht_medienstamm_weg_503_mit_logzeile(quersicht, caplog):
             (root.parent / "_wartung_root").rename(root)
     assert "MEDINSTAMM_FEHLT" in caplog.text
     assert "alle_alben" in caplog.text  # Albumfeld trägt die Quersicht
+
+
+# -------------------------------- Seam (7): page_size-Clamp (gemeinsam)
+
+def test_clamp_page_size_shared_helper_obere_grenze():
+    """Gemeinsamer Clamp-Helper fuer ALBE Listen-Endpoints (Album +
+    Quersicht): nur OBERGRENZE kappen (Untergrenze >= 1 sichert die
+    FastAPI-Query-Validation ge=1); Randwerte bleiben exakt erhalten."""
+    from app.routes_catalog import PAGE_SIZE_MAX, clamp_page_size
+    assert clamp_page_size(999) == 200
+    assert clamp_page_size(PAGE_SIZE_MAX) == PAGE_SIZE_MAX
+    assert clamp_page_size(PAGE_SIZE_MAX - 1) == PAGE_SIZE_MAX - 1
+    assert clamp_page_size(50) == 50
+    assert clamp_page_size(1) == 1

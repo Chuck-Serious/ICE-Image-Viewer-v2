@@ -14,3 +14,13 @@ def test_healthz_antwortet_200_mit_status_json():
     body = resp.json()
     assert isinstance(body.get("status"), str)
     assert body["status"] == "ok"
+
+
+def test_healthz_meldet_nur_die_vier_vorgesehenen_felder():
+    """Remediation 2026-12-07: /healthz meldet exakt status, service,
+    media_path, medien_watcher — die Watcher-Zaehler scanzaehler/
+    zuletzt_statistik sind entfernt; Op-Kanal ist allein das
+    RESCAN_STATISTIK-Log auf ice.resilienz."""
+    client = TestClient(create_app())
+    body = client.get("/healthz").json()
+    assert set(body) == {"status", "service", "media_path", "medien_watcher"}

@@ -29,7 +29,9 @@ from app.db import open_database
 from app.main import create_app
 from app.medien_watcher import (
     DEBOUNCE_SEKUNDEN_DEFAULT,
+    STATUS_AKTIV,
     STATUS_DEGRADIERT,
+    STATUS_GESTOPPT,
     STATUS_MEDIENSTAMM_FEHLT,
     MedienWatcher,
 )
@@ -335,3 +337,116 @@ def test_start_scan_zieht_verpasste_aenderungen_nach(medien_stamm, db_pfad):
         assert zeile is not None, "Start-Vollscan hat verpasste Aenderung ingesct"
     finally:
         watcher.stop()
+
+
+# ----------------------------------------------------------------------
+# Event-basierte Watcher-Recovery (Remediation 2026-12-07, ADR-0012)
+#
+# Defekt: Startete die App, waehrend MEDIA_PATH fehlte (LUKS entsperrt/
+# gemountet), verharrte der Watcher dauerhaft in 'medienstamm-fehlt' —
+# der Observer lief auf dem FEHLENDEN Pfad, kein Mount-Event konnte je
+# ankommen, kein Self-Heal. Neu: Der ELTERNPFAD (dirname von
+# MEDIA_PATH.rstrip('/')) wird als zweiter Observer-Watch belegt; kommt
+# dort ein Ereignis an und BEWEIST os.path.isdir(MEDIA_PATH), dass der
+# Stamm wieder ein Verzeichnis ist, geht der Watcher in 'aktiv' ueber,
+# registriert den Stamm-Observer und faehrt sofort einen Nachhol-Scan.
+# ----------------------------------------------------------------------
+
+@pytest.fixture()
+def luks_setup(tmp_path: Path) -> tuple[Path, Path]:
+    """Elternverzeichnis-Aufbau: eltern existiert, stamm darin FEHLT (unmountetes LUKS)."""
+    eltern = tmp_path / "mnt" / "Daten"
+    eltern.mkdir(parents=True)
+    stamm = eltern / "Pictures"
+    return stamm, eltern
+
+
+def _rechtes_probebild(stamm: Path) -> None:
+    """Legt den Nachhol-Scan-Nachweis ins (wieder)erschienene Stammverzeichnis."""
+    (stamm / "Urlaub").mkdir(parents=True)
+    (stamm / "Urlaub" / "nachhol.png").write_bytes(b"\x89PNG\r\nRecovery-TB13")
+
+
+def _status_warten(watcher, gewuenschter: str, limit_s: float = 6.0) -> bool:
+    """Pollt den Watcher-Status bis er den Gewuenschten erreicht."""
+    ende = time.monotonic() + limit_s
+    while time.monotonic() < ende:
+        if watcher.status == gewuenschter:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_recovery_stamm_fehlt_bei_start_dann_degrade(luks_setup, db_pfad):
+    """Stamm fehlt bei Start -> Watcher degrade 'medienstamm-fehlt', aber
+    er LEBT (kein Crash) und hat den Eltern-Observer zur Recovery aufgebaut."""
+    stamm, eltern = luks_setup
+    assert eltern.is_dir() and not stamm.exists()
+    watcher = MedienWatcher(str(stamm), db_pfad, debounce_sekunden=0.2)
+    watcher.start()
+    try:
+        assert watcher.status == STATUS_MEDIENSTAMM_FEHLT
+        assert watcher._eltern_observer is not None, (
+            "Eltern-Observer zur event-basierten Recovery fehlt")
+    finally:
+        watcher.stop()
+    assert watcher.status == STATUS_GESTOPPT
+
+
+def test_recovery_stamm_erscheint_aktiv_mit_nachhol_scan(luks_setup, db_pfad):
+    """Stamm erscheint (tmpdir-Aufbau im laufenden Betrieb): Eltern-Ereignis
+    -> Beweis via isdir -> Status 'aktiv' UND der Nachhol-Scan ingestet das
+    inzwischen im Stamm liegende Probebild in den Katalog."""
+    watcher = MedienWatcher(str(luks_setup[0]), db_pfad, debounce_sekunden=0.2)
+    watcher.start()
+    try:
+        assert watcher.status == STATUS_MEDIENSTAMM_FEHLT
+        # ... als ob jemand LUKS entsperrt und mounted:
+        _rechtes_probebild(luks_setup[0])
+
+        zeile = _aktiv_abwarten(db_pfad, "Urlaub/nachhol.png", limit_s=8.0)
+        assert zeile is not None, "Nachhol-Scan hat das Probebild nicht ingestet"
+        assert _status_warten(watcher, STATUS_AKTIV), watcher.status
+        assert watcher._eltern_observer is None, (
+            "Eltern-Observer wurde nach erfolgreicher Recovery nicht abgebaut")
+    finally:
+        watcher.stop()
+    assert watcher.status == STATUS_GESTOPPT
+
+
+def test_recovery_bleibt_degrade_wenn_auch_eltern_fehlt(tmp_path, db_pfad, caplog):
+    """Kante (ADR-0012): Stamm UND Elternverzeichnis fehlen -> Watcher bleibt
+    im Degrade 'medienstamm-fehlt' (Block-Warnlog); auch das spaetere
+    Wiedererscheiden HEILT NICHT mehr (Eltern-Observer fehlt sinnvoll),
+    Recovery erst beim naechsten Lifespan-Neustart."""
+    eltern = tmp_path / "mnt-nirgendwo"
+    stamm = eltern / "Pictures"
+    eltern.mkdir()
+    watcher = MedienWatcher(str(stamm), db_pfad, debounce_sekunden=0.2)
+    with caplog.at_level("WARNING"):
+        watcher.start()
+        try:
+            assert watcher.status == STATUS_MEDIENSTAMM_FEHLT
+            assert watcher._eltern_observer is None, (
+                "Ohne Elternverzeichnis darf kein Eltern-Observer stehen")
+        finally:
+            # Elternweg raeumen, dann beide zurueckholen — kommt trotzdem
+            # keine Recovery (denn niemand observiert dort).
+            pass
+        shutil.rmtree(eltern)
+        eltern.mkdir()
+        _rechtes_probebild(stamm)
+        time.sleep(1.0)  # reichlich Zeit, damit ein BLINDER Healer auffiele
+        assert watcher.status == STATUS_MEDIENSTAMM_FEHLT, (
+            "unerlaubte Recovery ohne Eltern-Observer")
+    assert any(
+        "WATCHER_RECOVERY_BLOCKIERT" in nachricht.message
+        for nachricht in caplog.records
+    ), "es fehlt die Block-Warnung (Eltern fehlt -> Recovery erst bei Restart)"
+    conn = _neue_verbindung(db_pfad)
+    try:
+        anzahl = conn.execute("SELECT COUNT(*) FROM images").fetchone()[0]
+    finally:
+        conn.close()
+    assert anzahl == 0, "Nachhol-Scan lief trotz fehlendem Eltern-Observer"
+    watcher.stop()
