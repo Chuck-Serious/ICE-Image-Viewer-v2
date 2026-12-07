@@ -408,20 +408,21 @@ def test_commit_naht_persistiert_per_put_auth_me_sprache():
     assert "bodyJson: { sprache:" in Fenster or "{ sprache:" in Fenster
 
 
-def test_commit_naht_kein_reload_bei_geanderter_sprache_reihenfolge():
-    """Sofort-Wirkung ohne Bilder-Rohrlast: Vor dem location.reload() (der
-    die serverseitig gerenderten statischen Labels nachzieht) wird die
-    neue Sprachdatei per I18N.wechsle bezogen — Dokumentations-Abwägung
-    steht als Kommentar unmittelbar an der Naht."""
+def test_commit_naht_wechsle_vor_seitenzug_in_ruecke_sprache_nach():
+    """Sofort-Wirkung: In rueckeSpracheNach wird die neue Sprachdatei
+    bezogen (window.I18N.wechsle — dynamische Texte ohne Bilder-Reload)
+    BEVOR der Seitenzug die serverseitig gerenderten statischen Labels
+    nachzieht; die dokumentierte Abwägung (ABWÄGUNG) steht an der Naht."""
     js = _viewer_js()
+    koerper = js.split("async function rueckeSpracheNach")[1][:700]
+    assert "window.I18N.wechsle(" in koerper
+    assert "location.reload();" in koerper
+    assert koerper.index("window.I18N.wechsle(") < koerper.index(
+        "location.reload();")
     anfang = js.index("async function committiereEinstellungen")
-    naht = js[anfang:]
-    assert "I18N.wechsle" in naht, "Neue Sprachdatei wird nicht bezogen"
-    assert "location.reload()" in naht, (
-        "Statische serverseitige Labels ziehen nicht nach (reload fehlt)"
+    assert "ABWÄGUNG" in js[anfang:], (
+        "Die Reload-Abwägung muss an der Commit-Naht dokumentiert sein"
     )
-    assert naht.index("I18N.wechsle") < naht.index("location.reload()")
-    assert "ABW" in naht.upper(), "Die Reload-Abwägung muss dokumentiert sein"
 
 
 def test_commit_naht_leeres_filter_album_bleibt_erstrebenswert_unveraendert():
@@ -431,7 +432,9 @@ def test_commit_naht_leeres_filter_album_bleibt_erstrebenswert_unveraendert():
     js = _viewer_js()
     anfang = js.index("async function committiereEinstellungen")
     Fenster = js[anfang:anfang + 2500]
-    assert "if (!geaendert)" in Fenster, "Früh-Return-Vertrag beschädigt"
+    assert "if (!geaendert && !spracheGespeichert) return;" in Fenster, (
+        "Früh-Return-Vertrag (nichts geändert, keine Sprachwahl) beschädigt"
+    )
 
 
 def test_i18n_js_bietet_wechsle_an_ohne_zweiten_fetch():

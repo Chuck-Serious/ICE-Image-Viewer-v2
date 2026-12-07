@@ -75,9 +75,22 @@
     return wert;
   }
 
+  /* TB-23b (#27): Sprachwechsel zur Laufzeit (Einstellungszone). Wechsel
+     = Laden der neuen Datei durch DENSELBEN lade()-Pfad: Das Nachladen
+     NUR der aktiven Sprache bleibt gewahrt (weiterhin GENAU EIN fetch-
+     Statement je Datei, Request-Count 1 je Sprache/Sitzung). In-memory
+     Cache je Sprache bleibt SINNVOLL erhalten — deployübergreifende
+     Frische liefert der ?v=Inhalts-Hash (statik_version), nicht eine
+     Laufzeit-Invalidierung im Browser. Rückgabe: die neuen texte. */
+  async function wechsle(spracheNeu) {
+    if (!spracheNeu || spracheNeu === spracheAktiv()) return texte;
+    return lade(spracheNeu);
+  }
+
   window.I18N = {
     t,
     lade,
+    wechsle,
     /* Startet das Nachladen der aktiven Sprache SOFORT (Script-Position
        vor viewer.js); boot hält darauf an. */
     bereit: lade(spracheAktiv()),

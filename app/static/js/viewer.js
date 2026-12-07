@@ -109,7 +109,9 @@
   for (const id of [
     "filmstreifen", "streifen-spur", "bild-img", "bild-aktuell", "bild-links", "bild-rechts",
     "zone-einstellungen", "zone-metadaten", "greif-einstellungen", "greif-metadaten",
-    "auswahl-album", "auswahl-filter", "auswahl-sortierung", "schalter-darkmode",
+    "auswahl-album", "auswahl-filter", "auswahl-sortierung",
+    "auswahl-sprache", /* TB-23b (#27): Sprachauswahl in der Zone */
+    "schalter-darkmode",
     "knopf-profil", "knopf-abmelden", "knopf-download", "knopf-slideshow",
     "profil-info", "md-pfad", "md-album", "md-datum", "md-datum-edit", "md-orientierung",
     "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
@@ -770,12 +772,49 @@
     else await committiereMetadaten();
   }
 
+  /* ── TB-23b (#27): ABWÄGUNG RELOAD, ausführliche Fassung ────────────────
+     Issue #27 fordert 'Sprachwechsel ohne Bilder-Reload'. Die sichtbaren
+     Zonen-, Knopf- und Dropdown-Labels sind SERVERSEITIG gerendert
+     (viewer.html); sie clientseitig umzukeysten wäre TB-23c-Umfang.
+     Gewählter Schnitt:
+     • Dynamische Texte (Toasts, Leerezustand, TEXTE-Proxy-Lookups) stehen
+       CLIENTSEITIG: window.I18N.wechsle bezieht die neue JSON durch
+       denselben lade()-Pfad und stellt sie SOFORT — ohne Bilder-Reload.
+     • Die statischen Labels ziehen via location.reload() nach. Die BILDER
+       laden dabei aus dem Browsercache (?cb= unverändert) wieder auf —
+       kein Rohdaten-Sturm, der Streifen bleibt optisch derselbe.
+     • Persistenzversager (401/Fehler) reloaden NICHT: Select zurück auf
+       die wirksame Sprache, Sitzung bleibt im Zustand.
+     • Kombinationsfall (Sprache + Filter/Album in einer Zone): die Entwürfe
+       werden WIE BISHER angewandt (wirksam vor dem Neuladen), der Seitenzug
+       folgt am Ende; der Boot wählt Album/Filter erneut frisch.
+     Kurzfassung an der Naht unten. */
+
   async function committiereEinstellungen() {
     // Speichern-beim-Zurückkehren: Entwürfe wirksam machen (ADR-0005).
     const vorherrschteGeloescchtModus = istGeloeschteModus();
     const filter = ELEMENT["auswahl-filter"].value;
     const sortierung = ELEMENT["auswahl-sortierung"].value;
     const album = ELEMENT["auswahl-album"].value;
+    // TB-23b (#27): Sprachwahl committet wie alle Einstellungen erst beim
+    // Zuklappen und persistiert SOFORT (ADDITIV zu Filter/Album; Naht-
+    // ABWÄGUNG RELOAD: ausführliche Fassung oberhalb dieser Funktion).
+    const langAlt = document.documentElement.getAttribute("lang") || "de";
+    const spracheWahl = ELEMENT["auswahl-sprache"]
+      ? ELEMENT["auswahl-sprache"].value
+      : langAlt;
+    let spracheGespeichert = false;
+    if (spracheWahl !== langAlt) {
+      try {
+        await api("/auth/me/sprache",
+          { methode: "PUT", bodyJson: { sprache: spracheWahl } });
+        spracheGespeichert = true;
+      } catch (fehler) {
+        if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
+        // Persistenz scheiterte → Select auf die wirksame Sprache zurück.
+        ELEMENT["auswahl-sprache"].value = langAlt;
+      }
+    }
     // TB-26b (#31): Wechsel in den/aus dem Geloeschte-Modus tauscht die
     // ITEM-QUELLE — genau dann (wie bei einem Albumwechsel) muss über die
     // wähleAlbum-Naht neu geladen werden, auch bei gleichem Album.
@@ -784,7 +823,8 @@
       filter !== zustand.ansichtsFilter ||
       sortierung !== zustand.sortierung ||
       album !== zustand.album;
-    if (!geaendert) return;
+
+    if (!geaendert && !spracheGespeichert) return;
 
     zustand.ansichtsFilter = filter;
     zustand.sortierung = sortierung;
@@ -793,11 +833,27 @@
       await wähleAlbum(album);
       zustand.index = 0; // Filterwechsel/Albumwechsel → erster Treffer
       zeigeToast(TEXTE.album_gewechselt);
-      return;
+    } else {
+      zustand.index = 0; // Sprung zum ersten Treffer des neuen Filters
+      darstelleStreifen(false);
+      zeigeToast(TEXTE.ansicht_angewandt);
     }
-    zustand.index = 0; // Sprung zum ersten Treffer des neuen Filters
-    darstelleStreifen(false);
-    zeigeToast(TEXTE.ansicht_angewandt);
+    // TB-23b: Der Seitenzug geschieht NACH der Anwendung der übrigen
+    // Entwürfe (kein Kartenhaus — Album/Filter sind vor dem Neuladen
+    // wirksam geworden; der Boot wählt sie erneut frisch).
+    if (spracheGespeichert) await rueckeSpracheNach(spracheWahl);
+  }
+
+  /* TB-23b (#27): Sofort-Wirkung — dynamische Texte OHNE Bilder-Reload
+     neu beziehen (I18N.wechsle), statische Labels via location.reload()
+     nachziehen (Abwägungskommentar committiereEinstellungen). */
+  async function rueckeSpracheNach(sprache) {
+    try {
+      await window.I18N.wechsle(sprache);
+    } catch (_) {
+      /* Fetch-Panne: Der Reload bezieht serverseitig ohnehin neu. */
+    }
+    location.reload();
   }
 
   ELEMENT["greif-einstellungen"].addEventListener("click", () => {
