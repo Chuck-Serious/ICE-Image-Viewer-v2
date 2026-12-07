@@ -30,6 +30,15 @@
   nav.admin-nav a.aktiv { color: inherit; cursor: pointer; border-color: #ccc; }
   section.slot { background: #fff; border: 1px dashed #ddd; border-radius: 6px; min-height: 3rem; margin-bottom: 1rem; padding: .75rem; }
   .still { color: #777; font-size: .85rem; }
+  /* TB-19e Betriebsbereich (minimaler Inline-Skin wie TB-19a): */
+  #slot-betrieb h2 { margin: 0 0 .5rem; font-size: 1.1rem; }
+  #betrieb-watcher-status[data-status="aktiv"] { color: #1a7f37; }
+  #betrieb-watcher-status[data-status="medienstamm-fehlt"],
+  #betrieb-watcher-status[data-status="degradiert-watchdog-fehlt"] { color: #b45309; }
+  #betrieb-watcher-status[data-status="gestoppt"] { color: #777; }
+  #betrieb-rescan-statistik dt { float: left; clear: left; width: 9rem; color: #777; }
+  #betrieb-rescan-statistik dd { margin: 0 0 .25rem 9.5rem; }
+  #betrieb-rescan-fehler { color: #8a1f1f; font-size: .9rem; }
 </style>
 </head>
 <body>
@@ -42,8 +51,8 @@
 <nav class="admin-nav" aria-label="Verwaltungsbereiche">
   <!-- TODO(i18n): key admin.nav.benutzer (TB-19b aktiviert das Item) -->
   <a href="#" id="nav-benutzer" disabled aria-disabled="true" tabindex="-1">Benutzer</a>
-  <!-- TODO(i18n): key admin.nav.betrieb (TB-19e aktiviert das Item) -->
-  <a href="#" id="nav-betrieb" disabled aria-disabled="true" tabindex="-1">Betrieb</a>
+  <!-- TODO(i18n): key admin.nav.betrieb (durch TB-19e aktiviert, Issue #23) -->
+  <a href="#slot-betrieb" id="nav-betrieb" class="aktiv">Betrieb</a>
   <!-- TODO(i18n): key admin.nav.logo (TB-19g aktiviert das Item) -->
   <a href="#" id="nav-logo" disabled aria-disabled="true" tabindex="-1">Logo</a>
   <a href="/" class="aktiv" id="nav-zurueck">Zurück zum Betrachter</a>
@@ -52,10 +61,178 @@
 <main id="admin-inhalt">
   <!-- Leere Inhaltsslots (TB-19a): Folge-Tickets füllen, IDs sind stabil. -->
   <section id="slot-benutzer" class="slot" aria-label="Benutzerverwaltung (folgt TB-19b)"></section>
-  <section id="slot-betrieb" class="slot" aria-label="Betriebsbereich (folgt TB-19e)"></section>
+  <!-- ════════ Betriebsbereich (TB-19e, Issue #23, W0.5) ════════
+       Eigene Element-IDs mit Praefix betrieb-, eigener Abschnitt —
+       absichtlich konfliktarm zum parallelen TB-19b (gleiche Datei).
+       Render-on-load via fetch /api/admin/betrieb/status; der Rescan-
+       Button feuert das EXISTIERENDE POST /api/admin/rescan (kein
+       zweiter Mutationspfad, ADR-0012). -->
+  <section id="slot-betrieb" class="slot" aria-label="Betriebsbereich">
+    <!-- TODO(i18n): key admin.betrieb.titel -->
+    <h2>Betrieb</h2>
+    <p>
+      <!-- TODO(i18n): key admin.betrieb.watcher.label -->
+      Medien-Watcher:
+      <strong id="betrieb-watcher-status" data-status="">…</strong>
+    </p>
+    <p>
+      <!-- TODO(i18n): key admin.betrieb.rescan.button -->
+      <button id="betrieb-rescan-button" type="button">Rescan starten</button>
+      <!-- TODO(i18n): key admin.betrieb.rescan.laeuft -->
+      <span id="betrieb-rescan-laeuft" class="still" hidden>Rescan läuft…</span>
+    </p>
+    <!-- Ergebnis-/Fehlerzeile (auch für den Erfolgsfall, role=status): -->
+    <p id="betrieb-rescan-fehler" role="status" hidden></p>
+    <dl id="betrieb-rescan-statistik" hidden>
+      <!-- TODO(i18n): keys admin.betrieb.statistik.* -->
+      <dt>Hinzugefügt</dt><dd id="betrieb-stat-added">0</dd>
+      <dt>Aktualisiert</dt><dd id="betrieb-stat-updated">0</dd>
+      <dt>Weich gelöscht</dt><dd id="betrieb-stat-deleted-soft">0</dd>
+      <dt>Herkunft</dt><dd id="betrieb-stat-herkunft">–</dd>
+      <dt>Zeitpunkt</dt><dd id="betrieb-stat-zeitpunkt">–</dd>
+    </dl>
+  </section>
   <section id="slot-logo" class="slot" aria-label="Logo-Verwaltung (folgt TB-19g)"></section>
-  <p class="still">Verwaltungsbereiche folgen mit den Tickets TB-19b/19e/19g.</p>
+  <p class="still">Weitere Verwaltungsbereiche folgen mit den Tickets TB-19b/19g.</p>
 </main>
+
+<script>
+/* ════════ TB-19e Betriebsbereich-Logik (Issue #23, W0.5) ════════
+   Bewusst INLINE wie der Skin des Wirts (TB-19a-Konvent: kein admin.css/
+   admin.js-Blob solange unnötig). FE-Texte gesammelt im TEXTE-Objekt mit
+   i18n-Key-Vormerkung — Platzhalter-Policy TB-23 (Key + Params statt
+   fertige Sätze), Extraktion/Ausspielung folgt TB-23a/d. */
+(() => {
+  "use strict";
+
+  // TODO(i18n): keys admin.betrieb.* (Namensraum, TB-23a zieht die Keys ein)
+  const BETRIEB_TEXTE = Object.freeze({
+    watcher_unbekannt: "Zustand unbekannt",
+    watcher_aktiv: "aktiv",
+    watcher_medienstamm_fehlt: "medienstamm-fehlt (wartet auf Rückkehr des Bildstamms)",
+    watcher_degradiert_watchdog_fehlt: "degradiert-watchdog-fehlt (manueller Rescan/Nacht-Rescan bleibt aktiv)",
+    watcher_gestoppt: "gestoppt",
+    status_laden_fehler: "Betriebsstatus konnte nicht geladen werden.",
+    rescan_erfolg: "Rescan abgeschlossen (Herkunft: {herkunft}).",
+    rescan_skip: "Rescan übersprungen: Bildstamm nicht erreichbar (nichts wurde geändert).",
+    rescan_fehler: "Rescan fehlgeschlagen (HTTP {status}).",
+    herkunft_serve: "Manuell (API/Panel)",
+    herkunft_watcher: "Medien-Watcher",
+    herkunft_cli: "Nacht-Rescan",
+  });
+
+  /* Objektmodell app/medien_watcher.py: die vier möglichen Zustände. */
+  const WATCHER_ZUSTAENDE = Object.freeze({
+    "aktiv": "watcher_aktiv",
+    "medienstamm-fehlt": "watcher_medienstamm_fehlt",
+    "degradiert-watchdog-fehlt": "watcher_degradiert_watchdog_fehlt",
+    "gestoppt": "watcher_gestoppt",
+  });
+
+  const ELEMENT = {};
+  for (const id of [
+    "betrieb-watcher-status", "betrieb-rescan-button",
+    "betrieb-rescan-laeuft", "betrieb-rescan-fehler",
+    "betrieb-rescan-statistik", "betrieb-stat-added",
+    "betrieb-stat-updated", "betrieb-stat-deleted-soft",
+    "betrieb-stat-herkunft", "betrieb-stat-zeitpunkt",
+  ]) {
+    ELEMENT[id] = document.getElementById(id);
+  }
+
+  /* TEXTE-Konvent (viewer.js): Key + {platzhalter}-Ersetzung. */
+  function text(schluessel, parameter = {}) {
+    let wert = Object.prototype.hasOwnProperty.call(BETRIEB_TEXTE, schluessel)
+      ? BETRIEB_TEXTE[schluessel] : schluessel;
+    for (const [name, inhalt] of Object.entries(parameter)) {
+      wert = wert.split(`{${name}}`).join(inhalt);
+    }
+    return wert;
+  }
+
+  function zeigeStatistik(statistik) {
+    if (!statistik) {
+      ELEMENT["betrieb-rescan-statistik"].hidden = true;
+      return;
+    }
+    ELEMENT["betrieb-stat-added"].textContent = String(statistik.added);
+    ELEMENT["betrieb-stat-updated"].textContent = String(statistik.updated);
+    ELEMENT["betrieb-stat-deleted-soft"].textContent =
+      String(statistik.deleted_soft);
+    /* Herkunft-Label: bekanntes Kürzel → TEXTE, sonst ehrlich "–"
+       (die /rescan-Antwort trägt ihr Kürzel erst im Status-Cache). */
+    ELEMENT["betrieb-stat-herkunft"].textContent = herkunftsLabel(
+      statistik.herkunft);
+    ELEMENT["betrieb-stat-zeitpunkt"].textContent = statistik.zeitpunkt ?? "–";
+    ELEMENT["betrieb-rescan-statistik"].hidden = false;
+  }
+
+  function herkunftsLabel(kuerzel) {
+    const schluessel = `herkunft_${kuerzel ?? ""}`;
+    return Object.prototype.hasOwnProperty.call(BETRIEB_TEXTE, schluessel)
+      ? BETRIEB_TEXTE[schluessel] : "–";
+  }
+
+  async function ladeBetriebsstatus() {
+    try {
+      const antwort = await fetch("/api/admin/betrieb/status");
+      if (!antwort.ok) throw new Error(String(antwort.status));
+      const zustand = await antwort.json();
+      const schluessel =
+        WATCHER_ZUSTAENDE[zustand.watcher_status] ?? "watcher_unbekannt";
+      ELEMENT["betrieb-watcher-status"].dataset.status =
+        zustand.watcher_status;
+      ELEMENT["betrieb-watcher-status"].textContent = text(schluessel);
+      zeigeStatistik(zustand.letztes_rescan);
+      return zustand;
+    } catch (fehler) {
+      ELEMENT["betrieb-rescan-fehler"].textContent =
+        text("status_laden_fehler");
+      ELEMENT["betrieb-rescan-fehler"].hidden = false;
+      return undefined;
+    }
+  }
+
+  ELEMENT["betrieb-rescan-button"].addEventListener("click", async () => {
+    ELEMENT["betrieb-rescan-button"].disabled = true;
+    ELEMENT["betrieb-rescan-fehler"].hidden = true;
+    ELEMENT["betrieb-rescan-laeuft"].hidden = false;
+    try {
+      /* Wiederverwendung (Issue #23): der EXISTIERENDE Rescan-Endpoint. */
+      const antwort = await fetch("/api/admin/rescan", { method: "POST" });
+      if (antwort.ok) {
+        const statistik = await antwort.json();
+        zeigeStatistik(statistik);
+        /* Herkunft aus dem aufgefrischten Status holen (die Rohantwort
+           des /rescan-Endpoints trägt nur added/updated/deleted_soft): */
+        const frisch = await ladeBetriebsstatus();
+        ELEMENT["betrieb-rescan-fehler"].textContent = text("rescan_erfolg", {
+          herkunft: herkunftsLabel(frisch?.letztes_rescan?.herkunft),
+        });
+        ELEMENT["betrieb-rescan-fehler"].hidden = false;
+      } else if (antwort.status === 500) {
+        /* guarded_rescan-Kern: Stamm fehlt → Skip, nichts mutiert. */
+        ELEMENT["betrieb-rescan-fehler"].textContent = text("rescan_skip");
+        ELEMENT["betrieb-rescan-fehler"].hidden = false;
+      } else {
+        ELEMENT["betrieb-rescan-fehler"].textContent =
+          text("rescan_fehler", { status: String(antwort.status) });
+        ELEMENT["betrieb-rescan-fehler"].hidden = false;
+      }
+    } catch (fehler) {
+      ELEMENT["betrieb-rescan-fehler"].textContent =
+        text("rescan_fehler", { status: "?" });
+      ELEMENT["betrieb-rescan-fehler"].hidden = false;
+    } finally {
+      ELEMENT["betrieb-rescan-laeuft"].hidden = true;
+      ELEMENT["betrieb-rescan-button"].disabled = false;
+    }
+  });
+
+  /* Render-on-load (AC #23); Auto-Refresh bewusst NICHT (Nice-to-have). */
+  void ladeBetriebsstatus();
+})();
+</script>
 
 </body>
 </html>
