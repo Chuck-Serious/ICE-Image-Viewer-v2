@@ -11,7 +11,15 @@ Die zwischen Reviewbeginn und Konsolidierung gelandeten Punkt-Fixes (User-Meldun
 |---|------|--------------------------------------|------------------------|--------|
 | 1 | P1 ✕ | **Build-Badge überdeckt Figcaption „Nächstes"** (z-60 fixed bottom-right vs. `bottom:6px; right:8px`); wegen `pointer-events:auto` frisst das Badge zusätzlich Klicks in der Ecke. Überhang-Bonusfund: Streifensumme 76% + 2×(12%−3px) + 2 Gaps ≈ 100%+6px → rechte Zelle dauerhaft angeschnitten. | `c20b639`/`75baff2` | ✅ erledigt `dd54550`+`4d6272c` (Captions bottom:24px, Streifensumme exakt 100%, Browser-messend + Screenshot verifiziert) |
 | 2 | P1 ✕ | **Enter-Doppelauslösung:** Globale Keydown-Behandlung schließt die Einstellungszone auch dann, wenn ein interaktives Element (Button/Select/Input) Fokus hält — natives Aktivieren UND `schliesseZone` feuern mit einem Tastendruck; betrifft auch Editieren in Metadaten bei gleichzeitig offener Einstellungen. Bestätigt im Browser: Enter auf „Profil" zeigte Profilinfo UND schloss die Zone. | `152980b` | ✅ erledigt `50b63f4`+`51da385` (Ausschluss erweitert; Runtime-Verifikation: Button-Fokus hält Zone offen, nacktes Enter schließt) |
-| 3 | P1 | **„Alles gesehen"-Übergang lässt offene Metadaten-Zone mit Altbestand über dem Overlay stehen** (`leer-gesehen`-Zweig räumt `offen-metadaten`/`dargestellterPfad` nicht ab; Zone z-56 > Overlay z-50). Entspricht Dossier-Backlog GUI-Pkt 1/2. | `152980b`/`3be6f2b` | ⏳ Strategy-Termin Zonen-Lebenszyklus (bewusst gebündelt, nicht als Einzelhotfix) |
+| 3 | P1 | **„Alles gesehen"-Übergang lässt offene Metadaten-Zone mit Altbestand über dem Overlay stehen** (`leer-gesehen`-Zweig räumt `offen-metadaten`/`dargestellterPfad` nicht ab; Zone z-56 > Overlay z-50). Entspricht Dossier-Backlog GUI-Pkt 1/2. | `152980b`/`3be6f2b` | ✅ erledigt `539e071`+`c3e8f53` — User-Entscheid 2026-12-07 (Mobile-Landscape-Screenshot): **Paneele schließen sich gegenseitig, nie beide offen** (auch Desktop); `oeffneZone()` awaietet `schliesseZone(Gegenzone)`, beide Leerzweige räumen `offen-metadaten` ab. Browser-verifiziert 756×574. |
+
+## Nachtrag 2026-12-07 (User-Befund Mobile Landscape, Build 5d6248f549)
+
+Screenshot-Befund „beide Paneele gestapelt, Sortierung abgeschnitten" = Befund #3, jetzt
+geschlossen. Damit sind die GUI-Backlog-Punkte 1 (Meta schließt beim Albumwechsel in
+alles-gesehen) und 2 (konditionelles Auto-Schließen) im Kern implementiert; der
+Strategy-Termin hat noch: Zustandsnamen/State-Matrix formalisieren, Fokus-Management
+beim Öffnen/Schließen (Schulde 2), `leer-gesehen`-Symmetrie bei leerem `favoriten`-Filter.
 
 ## Schulden (Union beider Prüfer, dedupliziert)
 
