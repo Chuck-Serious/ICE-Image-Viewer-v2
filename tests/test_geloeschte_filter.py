@@ -22,6 +22,7 @@ echte Temp-SQLite, Weichloeschung ueber den EINEN echten Ingest-Pfad
 (Datei entfernen + Rescan) — kein Mocking (ADR-0006).
 """
 
+import pathlib
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,6 +34,8 @@ from app.main import create_app
 from app.schema import FLAG_COLUMNS
 from app.security import hash_token
 from tests.catalog_testutil import JPG_BYTES, make_jpg
+
+WEB_DIR = pathlib.Path(__file__).resolve().parents[1] / "app" / "static"
 
 TOKEN_ADMIN = "tb26-token-admin"
 TOKEN_NORMAL = "tb26-token-normal"
@@ -206,3 +209,188 @@ def test_normale_liste_ohne_geloeschte_eintraege_und_ohne_deleted_at_field(
     assert [i["path_rel"] for i in koerper["items"]] == ["Urlaub/u01.jpg"]
     for eintrag in koerper["items"]:
         assert "deleted_at" not in eintrag
+
+
+# ------------- S5: datei_vorhanden-Flag im Geloeschte-Listing (#31, TB-26b)
+
+
+def test_geloeschte_listing_traegt_datei_vorhanden(geloeschte_welt):
+    """Grundlage für den FE-Restore-Knopf (#31): Enable-Entscheid braucht
+    die REALE Datei-Existenz. Bewusst als Listing-Flag statt HEAD-Probe
+    gegen /api/images — deren deleted_at-Rekord-Guard (#30) antwortet für
+    soft-gelöschte Einträge IMMER 404 (siehe S1), die Existenz der Datei
+    ist dort also nicht unterscheidbar (Serve-Guard als Bedrohung)."""
+    client = geloeschte_welt.client
+    _als(client, TOKEN_ADMIN)
+    # u00 physisch zurücklegen (real vorhanden), u02 bleibt weg:
+    (geloeschte_welt.root / "Urlaub" / "u00.jpg").write_bytes(JPG_BYTES)
+    koerper = client.get(
+        "/api/albums/Urlaub/images", params={"geloeschte": "1"}
+    ).json()
+    flag_map = {
+        eintrag["path_rel"]: eintrag["datei_vorhanden"]
+        for eintrag in koerper["items"]
+    }
+    assert flag_map["Urlaub/u00.jpg"] is True
+    assert flag_map["Urlaub/u02.jpg"] is False
+
+
+def test_datei_vorhanden_flag_fehlt_in_der_normalliste(geloeschte_welt):
+    """Das Flag gehört NUR zum Geloeschte-Modus — kein Creep-Feld in den
+    aktiven Listen (Friss-oder-Lass-Konvention von S4 bleibt unverändert)."""
+    client = geloeschte_welt.client
+    _als(client, TOKEN_ADMIN)
+    koerper = client.get("/api/albums/Urlaub/images").json()
+    for eintrag in koerper["items"]:
+        assert "datei_vorhanden" not in eintrag
+
+
+# ---------------------- S6: Restore-Endpoint, ID-erhaltend (#31, TB-26b)
+
+
+def _db_conn(geloeschte_welt):
+    conn = sqlite3.connect(geloeschte_welt.verzeichnis / "viewer.sqlite3")
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def test_restore_als_admin_id_erhaltend_marks_intakt(geloeschte_welt):
+    """Restore-Kern (#31 AC): deleted_at=NULL auf DERSELBEN Zeile (UPDATE,
+    kein Neuinsert) — images.id bleibt identisch und die an id gebundenen
+    Marks (favorites/private_marks/image_views) überleben den Restore."""
+    client = geloeschte_welt.client
+    _als(client, TOKEN_ADMIN)
+    (geloeschte_welt.root / "Urlaub" / "u00.jpg").write_bytes(JPG_BYTES)
+
+    conn = _db_conn(geloeschte_welt)
+    try:
+        zeile = conn.execute(
+            "SELECT id, deleted_at FROM images WHERE path_rel = 'Urlaub/u00.jpg'"
+        ).fetchone()
+        bild_id, deleted_vorher = zeile["id"], zeile["deleted_at"]
+        assert deleted_vorher is not None  # Voraussetzung: weich gelöscht
+        nutzer_id = conn.execute(
+            "SELECT id FROM users WHERE email = 'lieschen@example.org'"
+        ).fetchone()["id"]
+        # Marks-Tabellen werden lazy angelegt (views_state.ensure_views_
+        # schema); der Test simuliert Nutzer Gebrauch (Favorit + Privat):
+        from app.views_state import ensure_views_schema
+        ensure_views_schema(conn)
+        conn.execute(
+            "INSERT INTO favorites (user_id, image_id, created_at)"
+            " VALUES (?, ?, '2026-12-07T09:00:00+00:00')",
+            (nutzer_id, bild_id),
+        )
+        conn.execute(
+            "INSERT INTO private_marks (image_id, marked_by, marked_at)"
+            " VALUES (?, ?, '2026-12-07T09:00:00+00:00')",
+            (bild_id, nutzer_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    antwort = client.post("/api/albums/Urlaub/restore/Urlaub/u00.jpg")
+    assert antwort.status_code == 200
+    koerper = antwort.json()
+    assert koerper["restored"] is True
+    assert koerper["id"] == bild_id  # ID-ERHALT: dieselbe Zeile
+    assert koerper["path_rel"] == "Urlaub/u00.jpg"
+
+    conn = _db_conn(geloeschte_welt)
+    try:
+        zeile = conn.execute(
+            "SELECT id, deleted_at FROM images WHERE path_rel = 'Urlaub/u00.jpg'"
+        ).fetchone()
+        assert zeile["id"] == bild_id  # weiterhin dieselbe ID
+        assert zeile["deleted_at"] is None  # Kern: UPDATE, kein Neuinsert
+        assert conn.execute(
+            "SELECT COUNT(*) FROM favorites WHERE image_id = ?", (bild_id,)
+        ).fetchone()[0] == 1  # Favorit-Mark überlebt
+        assert conn.execute(
+            "SELECT COUNT(*) FROM private_marks WHERE image_id = ?", (bild_id,)
+        ).fetchone()[0] == 1  # Privat-Mark überlebt
+    finally:
+        conn.close()
+
+
+def test_restore_ueberlebt_serve_404_und_verlaesst_geloeschte_sicht(geloeschte_welt):
+    """#31 AC: nach Restore serviert das Bild wieder (Serve-Guard sieht
+    aktiven Eintrag) und die Geloeschte-Liste zeigt es nicht mehr."""
+    client = geloeschte_welt.client
+    _als(client, TOKEN_ADMIN)
+    (geloeschte_welt.root / "Urlaub" / "u00.jpg").write_bytes(JPG_BYTES)
+    assert client.get("/api/images/Urlaub/u00.jpg").status_code == 404  # Guard
+    assert client.post(
+        "/api/albums/Urlaub/restore/Urlaub/u00.jpg"
+    ).status_code == 200
+    assert client.get("/api/images/Urlaub/u00.jpg").status_code == 200
+    koerper = client.get(
+        "/api/albums/Urlaub/images", params={"geloeschte": "1"}
+    ).json()
+    assert [i["path_rel"] for i in koerper["items"]] == ["Urlaub/u02.jpg"]
+
+
+def test_restore_als_normaler_nutzer_404(geloeschte_welt):
+    """Wie geloeschte=1 (S3): Existenz nicht ratbar, 404 statt 403."""
+    client = geloeschte_welt.client
+    _als(client, TOKEN_NORMAL)
+    (geloeschte_welt.root / "Urlaub" / "u00.jpg").write_bytes(JPG_BYTES)
+    assert client.post(
+        "/api/albums/Urlaub/restore/Urlaub/u00.jpg"
+    ).status_code == 404
+
+
+def test_restore_anonym_404(geloeschte_welt):
+    assert geloeschte_welt.client.post(
+        "/api/albums/Urlaub/restore/Urlaub/u00.jpg"
+    ).status_code == 404
+
+
+def test_restore_aktiven_eintrags_und_unbekannten_pfads_404(geloeschte_welt):
+    """Restore zielt NUR auf weich gelöschte Zeilen: Aktive Einträge und
+    unbekannte Pfade sind 404 (idempotent-rein, kein Upsert-by-accident)."""
+    client = geloeschte_welt.client
+    _als(client, TOKEN_ADMIN)
+    assert client.post(
+        "/api/albums/Urlaub/restore/Urlaub/u01.jpg"  # aktiv, nie gelöscht
+    ).status_code == 404
+    assert client.post(
+        "/api/albums/Urlaub/restore/Urlaub/niemanda.jpg"
+    ).status_code == 404
+    assert client.post(
+        "/api/albums/Urlaub/restore/../etc/passwd"  # Pfadsicherheit
+    ).status_code == 404
+
+
+# ---------- S7: Ansicht-Dropdown-Option 'Nur Geloeschte', admin-conditional
+#            (serverseitiges Conditional-Render, TB-19a-panel_verfuegbar-
+#            Muster: kein FE-Leak, Nicht-Admins/anonym sehen die Option gar
+#            nicht erst im HTML).
+
+
+def _html_fuer(cookies_client, token):
+    cookies_client.cookies.set("device_token", token)
+    return cookies_client.get("/").text
+
+
+def test_ansichtsoption_geloeschte_nur_im_admin_html(geloeschte_welt):
+    html = _html_fuer(geloeschte_welt.client, TOKEN_ADMIN)
+    assert 'value="geloeschte"' in html
+
+
+def test_ansichtsoption_geloeschte_fehlt_beim_normalen_nutzer(geloeschte_welt):
+    html = _html_fuer(geloeschte_welt.client, TOKEN_NORMAL)
+    assert 'value="geloeschte"' not in html
+
+
+def test_ansichtsoption_geloeschte_fehlt_anonym(geloeschte_welt):
+    assert 'value="geloeschte"' not in geloeschte_welt.client.get("/").text
+
+
+def test_optionslabel_wird_per_i18n_zeichenkette_gesetzt():
+    """TB-23a-Mechanik: das Label ist KEIN hardcoded-DE-Literal im Template —
+    es wird nach dem i18n-Bootstrap aus TEXTE gesetzt (de.json-Key)."""
+    js = pathlib.Path(WEB_DIR / "js" / "viewer.js").read_text(encoding="utf-8")
+    assert 'option[value="geloeschte"]' in js
+    assert "TEXTE.filter_geloeschte" in js

@@ -136,6 +136,38 @@ def soft_delete_pfad(conn: sqlite3.Connection, path_rel: str) -> bool:
     return cursor.rowcount > 0
 
 
+def restore_eintrag(
+    conn: sqlite3.Connection,
+    album: str,
+    path_rel: str,
+) -> dict | None:
+    """Setzt deleted_at eines weich geloeschten Eintrags zurueck (#31, TB-26b).
+
+    ID-ERHALTEND (Bindung, Move-Semantik-Analogie): bewusst UPDATE auf der
+    BESTEHENDEN Zeile statt Neuinsert — favorites/private_marks/image_views
+    haengen an images.id, das unverändert bleibt; Marks ueberleben den
+    Restore anatomisch. Album-gebunden wie list_deleted_images; Aktiv-
+    Eintraege und unbekannte Pfade liefern None (Route daraus 404, Konven-
+    tion 'Existenz nicht ratbar'). Kein File-Access hier: die Route- Seite
+    bleibt rein Rekord-Ebene; eine inzwischen wirklich verschwundene Datei
+    stuft der erste Serve-Hit per bestehendem Self-Healing erneut weich.
+    """
+    ensure_schema(conn)
+    cursor = conn.execute(
+        "UPDATE images SET deleted_at = NULL"
+        " WHERE album = ? AND path_rel = ? AND deleted_at IS NOT NULL",
+        (album, path_rel),
+    )
+    conn.commit()
+    if cursor.rowcount == 0:
+        return None
+    zeile = conn.execute(
+        "SELECT id, path_rel, album FROM images WHERE album = ? AND path_rel = ?",
+        (album, path_rel),
+    ).fetchone()
+    return {"id": zeile[0], "path_rel": zeile[1], "album": zeile[2]}
+
+
 def list_albums(
     conn: sqlite3.Connection,
     *,

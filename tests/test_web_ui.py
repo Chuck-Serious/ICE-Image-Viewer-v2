@@ -553,7 +553,7 @@ def test_nachbar_captions_frei_von_badge_und_ueberhang():
 
 # ══════════════════════ TB-17: Quersicht 'Alle Alben' ══════════════════════
 
-ALLE_ALBEN_TESTFENSTER = 900  # großzügiges Fenster für Anker-Slices (>800)
+ALLE_ALBEN_TESTFENSTER = 1400  # großzügiges Fenster für Anker-Slices (>800); TB-26b (#31) ergänzte Moduswechsel-Logik in committiereEinstellungen
 
 
 def test_quersicht_dropdown_option_und_texte_key():

@@ -33,6 +33,14 @@
         <option value="ungesehen">Ungesehen</option>
         <option value="gesehen">Gesehene</option>
         <option value="favoriten">Favoriten</option>
+        {% if ist_admin %}
+        <!-- #31 (TB-26b): 'Nur Geloeschte' NUR für Admins — serverseitiges
+             Conditional-Render (wie panel_verfuegbar), damit die Option im
+             Nicht-Admin-HTML gar nicht erst auftaucht (kein FE-Leak).
+             Label bewusst LEER im Template: Beschriftung via i18n
+             (TEXTE.filter_geloeschte → geloeschte.option) im JS-Bootstrap. -->
+        <option value="geloeschte"></option>
+        {% endif %}
       </select>
     </label>
     <label class="feld">Sortierung
@@ -95,6 +103,18 @@
       <dd><label><input type="checkbox" id="md-favorit"> Als Favorit merken</label></dd>
       <dt>Privat</dt>
       <dd><label><input type="checkbox" id="md-privat"> Als privat merken</label></dd>
+      <!-- #31 (TB-26b): Restore-Aktion im Favorit/Privat-Muster (Bild-
+           aktionen leben in der Metadaten-Zone). Zeile nur im Geloeschte-
+           Modus sichtbar (viewer.js); Knopf-Enable folgt dem REAL-
+           Datei-Flag des geloeschte=1-Listings (datei_vorhanden — die
+           /api/images-HEAD-Probe wäre wegen des #30-Serve-Guards stets
+           404). Label via i18n (TEXTE.geloeschte_knopf), ebenso der
+           Hinweis bei fehlender Datei. -->
+      <dt id="md-restore-zeile" hidden>Wiederherstellen</dt>
+      <dd id="md-restore-feld" hidden>
+        <button type="button" id="md-restore" disabled></button>
+        <span id="md-restore-hinweis" class="still" hidden></span>
+      </dd>
       <dt>Beschreibung</dt>
       <dd>
         <textarea id="md-beschreibung" rows="3" placeholder="Beschreibung …"></textarea>

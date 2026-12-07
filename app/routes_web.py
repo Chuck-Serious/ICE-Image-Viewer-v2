@@ -173,6 +173,10 @@ def viewer(request: Request, conn=Depends(get_connection)):
     """
     sitzung = sitzung_aus_cookie(request, conn)
     panel_verfuegbar = sitzung is not None and bool(sitzung["is_admin"])
+    # TB-26b (#31): dieselbe Sitzungsrolle (Quelle identisch zu /auth/me,
+    # sitzung_aus_cookie-Join users.is_admin) steuert das Conditional-Render
+    # der Ansichtsoption 'Nur Geloeschte' — kein zweites Rollenmodell.
+    ist_admin = panel_verfuegbar
     # TB-23a: html lang = Ergebnis der Resolver-Kette (bindend, Issue #26):
     # users.sprache > Accept-Language (q-Werte) > Fallback 'de'. Das FE
     # leitet die NACHZULADENDE Sprachdatei aus genau diesem lang ab.
@@ -186,6 +190,7 @@ def viewer(request: Request, conn=Depends(get_connection)):
         context={
             "statik_v": statik_version(),
             "panel_verfuegbar": panel_verfuegbar,
+            "ist_admin": ist_admin,
             "sprache": sprache,
         },
     )

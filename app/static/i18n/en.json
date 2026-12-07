@@ -37,5 +37,12 @@
   "album": {
     "gewechselt": "Album changed – the strip restarts at the beginning.",
     "alle_alben": "All albums"
+  },
+  "geloeschte": {
+    "option": "Deleted only",
+    "knopf": "Restore",
+    "hinweis_datei_fehlt": "File is missing – will be dropped for good at the next rescan.",
+    "tooltip": "Deleted at {zeit}",
+    "wiederherstellen_ok": "Picture restored."
   }
 }

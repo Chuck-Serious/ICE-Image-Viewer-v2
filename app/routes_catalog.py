@@ -35,6 +35,7 @@ from app.catalog import (
     list_all_images_page,
     list_deleted_images,
     list_images_page,
+    restore_eintrag,
     soft_delete_pfad,
 )
 from app.config import Settings, load_config
@@ -179,6 +180,18 @@ def album_bilder(
             raise HTTPException(
                 status_code=404, detail="Nur Geloeschte: Admin-Vorbehalt")
         eintraege = list_deleted_images(conn, name)
+        # #31 (TB-26b): REALE Datei-Existenz je Eintrag — Entscheidungs-
+        # grundlage für den FE-Restore-Knopf ('Wiederherstellen' nur aktiv
+        # bei realer Datei). Bewusst HIER statt HEAD-Probe gegen /api/
+        # images: deren deleted_at-Rekord-Guard (#30) antwortet für soft-
+        # gelöschte Einträge immer 404 — Datei-Existenz ist dort nicht
+        # unterscheidbar (Serve-Guard als Bedrohung). Kosten: ein stat je
+        # Eintrag, gleiche µs-Ebenen-Begründung wie der isdir-Check im
+        # Serve. Der 503-Medienstamm-Fall ist VORHER (oben) abgefangen,
+        # d.h. das Flag wird nie gegen einen toten Stamm ausgewertet.
+        for eintrag in eintraege:
+            datei = os.path.join(settings.media_path, *eintrag["path_rel"].split("/"))
+            eintrag["datei_vorhanden"] = os.path.isfile(datei)
         return {
             "album": name,
             "geloeschte": True,
@@ -305,6 +318,46 @@ def _ist_pfadsicher(path_rel: str) -> bool:
     if any(t in ("", ".", "..") for t in teile):
         return False
     return True
+
+
+@router.post("/albums/{name}/restore/{path_rel:path}")
+def bild_wiederherstellen(
+    name: str,
+    path_rel: str,
+    request: Request,
+    conn: Connection = Depends(_connection),
+) -> dict:
+    """Weich geloeschten Eintrag ID-ERHALTEND wiederherstellen (#31, TB-26b).
+
+    Ort: Neben dem geloeschte=1-Endpoint (#30, TB-26a) im selben Router —
+    gleiche Zielgruppe (Admin), gleiche Loesch-Semantik.
+
+    Admin-Guard WIE DORT (S3): Nicht-Admins/anonyme Anfragen erhalten 404,
+    Konvention 'Existenz nicht ratbar' (ADR-0006) — nicht 403.
+
+    Rein Rekord-Ebene: catalog.restore_eintrag UPDATED deleted_at=NULL auf
+    der bestehenden Zeile (kein Neuinsert) — favorites/private_marks/
+    image_views haengen an images.id und ueberleben den Restore. KEIN
+    File-Access: ist die Datei wirklich fort, stuft der erste Serve-Hit
+    den Eintrag per bestehendem Self-Healing (bilddatei) erneut weich —
+    zweistufige Selbstheilung bleibt unangetastet. Danach serviert das
+    Bild wieder (AC 'Restore überlebt Serve-404').
+    """
+    betrachter_id, ist_admin = sichtkontext(request, conn)
+    if not ist_admin:
+        raise HTTPException(
+            status_code=404, detail="Restore: Admin-Vorbehalt")
+    if not _ist_pfadsicher(path_rel):
+        raise HTTPException(status_code=404, detail="Ungueltiger Pfad")
+    eintrag = restore_eintrag(conn, name, path_rel)
+    if eintrag is None:
+        raise HTTPException(
+            status_code=404, detail="Eintrag nicht im geloeschten Index")
+    logger.info(
+        "RESTORE Nutzer=%s Album=%r Pfad=%r (id=%s)",
+        _benutzer_name(request, conn), name, path_rel, eintrag["id"],
+    )
+    return {"restored": True, **eintrag}
 
 
 @router.post("/admin/rescan")

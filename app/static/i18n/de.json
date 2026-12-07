@@ -37,5 +37,12 @@
   "album": {
     "gewechselt": "Album gewechselt – Streifen startet vorne.",
     "alle_alben": "Alle Alben"
+  },
+  "geloeschte": {
+    "option": "Nur Gelöschte",
+    "knopf": "Wiederherstellen",
+    "hinweis_datei_fehlt": "Datei fehlt – fällt im nächsten Rescan endgültig.",
+    "tooltip": "Gelöscht am {zeit}",
+    "wiederherstellen_ok": "Bild wiederhergestellt."
   }
 }
