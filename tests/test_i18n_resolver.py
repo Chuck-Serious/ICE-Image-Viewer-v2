@@ -10,7 +10,7 @@ den gespeicherten Nutzerwert bzw. den ROHEN Accept-Language-Header als
 Parameter — kein DB- oder Request-Mocking nötig, der Aufrufer (Templates/
 API) zieht die Werte aus Sitzung bzw. Requestkopf. Zusätzlich genagelt:
 das Backend-Fehlertext-Format „NUR Key + Platzhalter-Dict“ (FE rendert,
-TB-23a-Mechanismus), damit spätereTickets (#29/#31) am Vertrag kleben.
+TB-23a-Mechanismus), damit spätere Tickets (#29/#31) am Vertrag kleben.
 """
 
 from app.i18n import (
