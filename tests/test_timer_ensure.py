@@ -465,3 +465,50 @@ def test_timer_nicht_admin_403(client_factory):
             "/api/admin/betrieb/timer/aktivieren").status_code == 403
         assert client.post(
             "/api/admin/betrieb/timer/deaktivieren").status_code == 403
+
+
+# ───────────── Seam (E): Panel-Markup — Timer-Tripel im Betriebsbereich ───
+
+
+MARKER_TIMER = (
+    'id="betrieb-timer-status"',
+    'id="betrieb-timer-aktivieren"',
+    'id="betrieb-timer-deaktivieren"',
+    'id="betrieb-timer-naechster-lauf"',
+    'id="betrieb-timer-fehler"',
+)
+
+
+def test_panel_rendert_timer_tripel(client_factory):
+    """Das Timer-Tripel lebt IN der bestehenden Betrieb-Section
+    (#slot-betrieb) — stabile Element-IDs, Render-on-load des
+    Timer-Status, BETRIEB_TEXTE mit i18n-Key-Vormerkung ergänzt
+    (Namensraum admin.betrieb.timer.*, TB-23-Policy)."""
+    with client_factory() as client:
+        als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+        html = client.get("/admin").text
+
+    for marker in MARKER_TIMER:
+        assert marker in html, f"Timer-Marker fehlt: {marker}"
+
+    # Kein neues IIFE: die Timer-Logik wohnt im GLEICHEN Scriptblock wie
+    # die TB-19e-Betriebslogik (Merge-Rücksicht auf parallele Lanes):
+    scriptbloecke = re.findall(r"<script>(.*?)</script>", html, re.S)
+    betrieb_bloecke = [b for b in scriptbloecke if "ladeBetriebsstatus" in b]
+    assert len(betrieb_bloecke) == 1, \
+        "Betriebslogik hat mehr als einen Scriptblock (neues IIFE?)"
+    block = betrieb_bloecke[0]
+    for anker in ('"betrieb-timer-aktivieren"', '"betrieb-timer-deaktivieren"',
+                  '"/api/admin/betrieb/timer"'):
+        assert anker in block, f"Timer-Logik fehlt im Betriebs-IIFE: {anker}"
+
+    # Triol-Aktionen feuern die beiden neuen Endpoints:
+    assert '"/api/admin/betrieb/timer/aktivieren"' in block
+    assert '"/api/admin/betrieb/timer/deaktivieren"' in block
+
+    # BETRIEB_TEXTE-/FE-Texte mit i18n-Key-Vormerkung (admin.betrieb.timer.*):
+    for zustand in ("timer_status_aktiv", "timer_status_inaktiv",
+                    "timer_status_nicht_installiert"):
+        assert zustand in block, f"Timer-Zustand unmapped: {zustand}"
+    assert "admin.betrieb.timer." in block
+    assert "TODO(i18n)" in block or "TODO(i18n)" in html
