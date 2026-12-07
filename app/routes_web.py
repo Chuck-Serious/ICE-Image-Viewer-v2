@@ -16,10 +16,19 @@ zu sehen ist unkritisch; ALLE Daten holt sich das Frontend über die
 from pathlib import Path
 from typing import Final
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+
+from app.config import Settings, load_config
+
+
+def _settings_aus_app(request: Request) -> Settings:
+    """Settings aus der App-Instanz (create_app hinterlegt sie dort) —
+    gleiche Mechanik wie routes_catalog.get_settings."""
+    settings = getattr(request.app.state, "settings", None)
+    return settings if settings is not None else load_config()
 
 router = APIRouter(include_in_schema=False, tags=["Web-UI"])
 
@@ -86,6 +95,20 @@ def stelle_statisch_bereit(app) -> None:
     def favicon() -> FileResponse:
         """Browser-Standardanfrage; verhindert 404-Rauschen in den DevTools."""
         return FileResponse(STATIC_VERZEICHNIS / "favicon.ico")
+
+
+@router.get("/media/logo.png")
+def stamm_logo(request: Request):
+    """Logo der Anmeldeseite: MEDIA_PATH/Logo.png (User-Entscheid 2026-12-07).
+
+    Öffentlich (vor der Anmeldung; es ist ein Logo, keine Medienliste).
+    Fehlt die Datei, bleibt es bei 404 — das FE-Element blendet sich
+    dann per onerror selbst aus (kein zerbrochenes Icon).
+    """
+    datei = Path(_settings_aus_app(request).media_path) / "Logo.png"
+    if not datei.is_file():
+        raise HTTPException(status_code=404, detail="Kein Logo hinterlegt")
+    return FileResponse(datei)
 
 
 @router.get("/", response_class=HTMLResponse)

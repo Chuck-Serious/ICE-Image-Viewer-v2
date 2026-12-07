@@ -476,6 +476,27 @@ def test_medien_weg_dialog_mit_ok_bestätigung():
         "Nachfolgende Leerzustande können den Medien-Dialog überschreiben")
 
 
+def test_root_album_bleibt_aus_dem_dropdown_weg():
+    """User-Entscheid 2026-12-07 (neue Situation): '#root' ist kein
+    anwählbares Album mehr — der Stammordner ist Technik (Logo.png),
+    Nutzer wählen echte Alben. Der API-Endpunkt liefert '#root' weiter
+    (Paging/Stabilität), nur das Dropdown filtert vor."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    lade = js.split("async function ladeAlben")[1].split("return true;")[0]
+    assert "ROOT_PSEUDOALBUM" in lade and "!== ROOT_PSEUDOALBUM" in lade, (
+        "Dropdown nimmt '#root' noch mit (User kann Technikalbum wählen)")
+
+
+def test_startalbum_waehlt_album_mit_bildern():
+    """User-Befund 'hakelige Anmeldung': Auswahl aus alter Sitzung zeigte
+    ein leeres Album. Beim Boot wird das ERSTE ALBUM MIT BILDERN gewählt,
+    nicht das erste Element der Liste."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    boot = js.split("const gewuenschteAlbum")[1][:600]
+    assert "image_count > 0" in boot, (
+        "Boot nimmt blind das erste Album (kann leer/geleert sein)")
+
+
 def test_anmeldeseite_ruhig_und_badge_kopierbar():
     """User-Reports 2026-12-06 (Build 285314b24c ist ein Schritt zurück):
     1) Anmeldeseite: KEIN Rand-Hotspot öffnet Zonen (oeffneZone-Guard).

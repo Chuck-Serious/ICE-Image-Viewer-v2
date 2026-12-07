@@ -236,6 +236,29 @@ def test_images_hit_auf_fehlende_datei_loescht_weich_und_steigt_um(api_env):
         "(Massen-Loeschung bei ausgemountetem LUKS wäre verheerend)")
 
 
+def test_logo_endpoint_serviert_stamm_logo(api_env, tmp_path):
+    """User-Entscheid 2026-12-07: MEDIA_PATH/Logo.png dient als Logo und
+    erscheint auf der Anmeldeseite OBERHALB der Anmeldungselemente.
+    Öffentlicher Endpoint (vor der Anmeldung; es ist ein Logo), fehlt die
+    Datei -> 404, und das Bild-Element blendet sich selbst aus (onerror)."""
+    client, root = api_env
+    (root / "Logo.png").write_bytes(JPG_BYTES)
+    resp = client.get("/media/logo.png")
+    assert resp.status_code == 200, "Logo.png im Stamm wird nicht serviert"
+    assert resp.headers["content-type"].startswith("image/")
+    # und weggeräumt -> 404
+    (root / "Logo.png").rename(root.parent / "Logo_weg.png")
+    try:
+        assert client.get("/media/logo.png").status_code == 404
+    finally:
+        (root.parent / "Logo_weg.png").rename(root / "Logo.png")
+    tpl = (Path(__file__).resolve().parents[1] / "app" / "templates" /
+           "viewer.html").read_text(encoding="utf-8")
+    assert 'id="anmeldung-logo"' in tpl, "Logo-Element fehlt im Anmeldebereich"
+    assert "onerror" in tpl.split('id="anmeldung-logo"')[1][:200], (
+        "Fehlendes Logo hinterlaesst ein zerbrochenes Bild-Icon")
+
+
 def test_medienstamm_weg_503_vor_dropdown_und_log(api_env, caplog):
     """User-Entscheid 2026-12-07 (2./3. Punkt): Bereits DER Albumabruf
     (das Dropdown frisst hiervon) antwortet 503, wenn der Medienstamm

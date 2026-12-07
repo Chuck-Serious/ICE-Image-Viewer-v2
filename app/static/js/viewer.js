@@ -182,8 +182,14 @@
   async function ladeAlben() {
     zustand.alben = await api("/api/albums");
     ELEMENT["auswahl-album"].innerHTML = "";
-    if (!zustand.alben.length) { zeigeLeerzustand(TEXTE.leer_keine_alben); return false; }
-    for (const album of zustand.alben) {
+    // User-Entscheid 2026-12-07: '#root' ist kein anwählbares Album mehr —
+    // der Stammordner ist Technik (Logo.png). API liefert ihn weiter
+    // (Paging-Stabilität), nur das Dropdown filtert vor.
+    const ROOT_PSEUDOALBUM = "#root";
+    const waehlbar = zustand.alben.filter(a => a.album !== ROOT_PSEUDOALBUM);
+    if (!waehlbar.length) { zeigeLeerzustand(TEXTE.leer_keine_alben); return false; }
+    zustand.alben = waehlbar;
+    for (const album of waehlbar) {
       const eintrag = document.createElement("option");
       eintrag.value = album.album;
       eintrag.textContent = `${album.album} (${album.image_count})`;
@@ -796,9 +802,15 @@
       rechte_anwenden();
       if (!(await ladeAlben())) return;
       const gewuenschteAlbum = new URLSearchParams(location.search).get("album");
-      const startAlbum = zustand.alben.some(a => a.album === gewuenschteAlbum)
+      // User-Befund 'hakelige Anmeldung': Auswahl aus alter Sitzung konnte
+      // auf ein inzwischen LEERES Album zeigen. Boot wählt daher das erste
+      // Album MIT Bildern; gewünschtes Album nur, wenn es nicht leer ist.
+      const ersteMitBilder = zustand.alben.find(a => a.image_count > 0);
+      const basisAlbum = (ersteMitBilder || zustand.alben[0]).album;
+      const startAlbum = zustand.alben.some(
+        a => a.album === gewuenschteAlbum && a.image_count > 0)
         ? gewuenschteAlbum
-        : zustand.alben[0].album;
+        : basisAlbum;
       ELEMENT["auswahl-album"].value = startAlbum;
       ELEMENT["auswahl-filter"].value = zustand.ansichtsFilter;
       ELEMENT["auswahl-sortierung"].value = zustand.sortierung;
