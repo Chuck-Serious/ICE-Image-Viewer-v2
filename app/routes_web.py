@@ -177,6 +177,12 @@ def viewer(request: Request, conn=Depends(get_connection)):
     # sitzung_aus_cookie-Join users.is_admin) steuert das Conditional-Render
     # der Ansichtsoption 'Nur Geloeschte' — kein zweites Rollenmodell.
     ist_admin = panel_verfuegbar
+    # TB-28 (#34): dieselbe Sitzungsquelle steuert auch die Option
+    # 'Nur private' — sichtbar für is_admin ODER Flag mark_private
+    # (Admin-Bypass implizit, guards.py-Regel). Conditional-Render wie
+    # TB-26b: rollfremde/anonyme Browser sehen die Option nie im HTML.
+    filter_privat_verfuegbar = ist_admin or bool(
+        sitzung is not None and sitzung["mark_private"])
     # TB-23a: html lang = Ergebnis der Resolver-Kette (bindend, Issue #26):
     # users.sprache > Accept-Language (q-Werte) > Fallback 'de'. Das FE
     # leitet die NACHZULADENDE Sprachdatei aus genau diesem lang ab.
@@ -191,6 +197,7 @@ def viewer(request: Request, conn=Depends(get_connection)):
             "statik_v": statik_version(),
             "panel_verfuegbar": panel_verfuegbar,
             "ist_admin": ist_admin,
+            "filter_privat_verfuegbar": filter_privat_verfuegbar,
             "sprache": sprache,
         },
     )

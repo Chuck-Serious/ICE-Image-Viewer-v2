@@ -130,26 +130,30 @@ def test_option_privat_im_admin_html_sechs_optionen(options_welt):
     assert len(werte) == 6  # 4 Basis + geloeschte + privat
 
 
-def test_option_privat_beim_markerin_sechs_optionen(options_welt):
-    """Flag mark_private OHNE is_admin reicht — ebenfalls 6 Optionen;
-    'geloeschte' bleibt davon UNBERÜHRT admin-only (TB-26b)."""
+def test_option_privat_beim_markerin(options_welt):
+    """Flag mark_private OHNE is_admin reicht — die Option ist da
+    (global sechster Wert im Dropdown); 'geloeschte' bleibt davon
+    UNBERÜHRT admin-only (bindender TB-26b-Kontrakt, Endpoint 404-
+    guarded): der Markierer erhält die Optionen alle/ungesehen/gesehen/
+    favoriten + privat (5 dargestellte), NICHT ein geloeschte, dessen
+    Backend ihm 404en würde."""
     werte = _filter_optionen(options_welt.html_fuer(TOKEN_MARKERIN))
     assert "privat" in werte
     assert "geloeschte" not in werte
-    assert len(werte) == 6
+    assert len(werte) == 5
 
 
 def test_kein_fe_leak_rollfremd_und_anonym(options_welt):
-    """Rollfremde (3+2=5 Optionen wie bisher, ohne privat) und anonyme
-    Browser sehen die Option NICHT im HTML — Conditional-Render, kein
+    """Rollfremde sehen GENAU den bisherigen Satz (ohne privat, ohne
+    geloeschte) und anonyme Browser ebenso — Conditional-Render, kein
     FE-Leak."""
     werte = _filter_optionen(options_welt.html_fuer(TOKEN_NORMAL))
     assert "privat" not in werte
-    assert len(werte) == 5
+    assert werte == ["alle", "ungesehen", "gesehen", "favoriten"]
     anonym = _filter_optionen(options_welt.html_fuer(None))
     assert "privat" not in anonym
     assert "geloeschte" not in anonym
-    assert len(anonym) == 5
+    assert anonym == ["alle", "ungesehen", "gesehen", "favoriten"]
 
 
 # ─────────────────────────── F1/F2: viewer.js-Naht (property-verankert)
@@ -163,17 +167,20 @@ def test_texte_key_filter_privat_verweist_auf_privat_option():
 def test_lade_naht_verichtet_filter_privat_auf_beide_endpoints():
     """Im Privat-Modus versehen BEIDE Listen-URLs (Einzelalbum wie
     Quersicht) den bestehenden Aufruf mit &filter=privat — an EINER
-    Stelle (filterZusatz), kein zweiter Ladepfad."""
+    Stelle (filterZusatz, der auf istPrivatModus() hört), kein zweiter
+    Ladepfad."""
     js = _lies(VIEWER_JS)
     block = _fenster(
         js,
         "async function ladeNaechsteSeite",
         "async function sicherstelleVorblick",
     )
-    assert "istPrivatModus()" in block
     assert "filterZusatz()" in block
     assert "`/api/images/all?page=" in block
     assert "`/api/albums/" in block
+    zusatz = _fenster(
+        js, "function filterZusatz", "/* ── Zustand", min_laenge=300)
+    assert "istPrivatModus()" in zusatz
     assert '"&filter=privat"' in js  # der einzige Filterzusatz im JS
 
 

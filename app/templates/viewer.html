@@ -41,6 +41,15 @@
              (TEXTE.filter_geloeschte → geloeschte.option) im JS-Bootstrap. -->
         <option value="geloeschte"></option>
         {% endif %}
+        {% if filter_privat_verfuegbar %}
+        <!-- #34 (TB-28): 'Nur private' für is_admin ODER Flag mark_private
+             (dieselbe Sitzungsquelle wie oben, TB-26b-Muster) — serverseitiges
+             Conditional-Render, KEIN FE-Leak für rollfremde. Label LEER:
+             Beschriftung via i18n (TEXTE.filter_privat → privat.option).
+             Die MENGE filtert das BACKEND (filter=privat an beiden
+             Listen-Endpoints), das FE filtert nichts nach. -->
+        <option value="privat"></option>
+        {% endif %}
       </select>
     </label>
     <label class="feld">Sortierung

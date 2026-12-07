@@ -22,7 +22,8 @@
   },
   "privat": {
     "setzen_ok": "Picture marked as private.",
-    "loesen_ok": "Private marking removed."
+    "loesen_ok": "Private marking removed.",
+    "option": "Private only"
   },
   "favorit": {
     "an": "Added to favorites.",

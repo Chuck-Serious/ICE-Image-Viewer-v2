@@ -22,7 +22,8 @@
   },
   "privat": {
     "setzen_ok": "Bild as privat markiert.",
-    "loesen_ok": "Privat-Markierig entfernt."
+    "loesen_ok": "Privat-Markierig entfernt.",
+    "option": "Nur Privati"
   },
   "favorit": {
     "an": "Als Favorit markiert.",
