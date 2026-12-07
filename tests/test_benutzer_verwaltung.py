@@ -107,9 +107,21 @@ def test_bestehende_users_tabelle_wird_migriert(tmp_path):
         assert zeile["gesperrt"] == 0, "Bestandszeilen müssen auf 0 (nicht gesperrt) stehen"
 
         # Idempotenz: erneuter Lauf darf NICHTS kaputt machen (kein Fehler,
-        # Spalte bleibt genau einmal vorhanden).
+        # jede Spalte bleibt genau einmal vorhanden). Die Spaltenzahl selbst
+        # wird nicht hart festgenagelt: Parallellanen rüsten eigene Spalten nach
+        # (TB-23a: users.sprache) — gezählt wird die Stabilität zwischen
+        # zwei Läufen plus Einmaligkeit der migratierten Spalten.
+        spalten_vor_zweitlauf = sum(
+            1 for _ in conn.execute("PRAGMA table_info(users)")
+        )
         init_database(conn)
-        assert sum(1 for _ in conn.execute("PRAGMA table_info(users)")) == 11
+        namen_nach_zweitlauf = [
+            zeile[1] for zeile in conn.execute("PRAGMA table_info(users)")
+        ]
+        assert sum(1 for _ in namen_nach_zweitlauf) == spalten_vor_zweitlauf
+        assert len(namen_nach_zweitlauf) == len(set(namen_nach_zweitlauf)), (
+            "Migration erzeugte ein Dublikat einer Spalte"
+        )
     finally:
         conn.close()
 
