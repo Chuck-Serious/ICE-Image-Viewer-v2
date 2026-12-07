@@ -190,6 +190,33 @@ def panel_freigabe(payload: EmailIn, conn=Depends(get_connection)) -> dict:
     return freigabe_kern(conn, payload.email)
 
 
+@panel_api_router.post("/admin/sperren/{benutzer_id}")
+def sperre_um(benutzer_id: int, conn=Depends(get_connection)) -> dict:
+    """TOGGLE Sperren/Entsperren für EINEN Benutzer (TB-19b, Issue #20).
+
+    Semantik (bindend, Issue #20): Sperren = Spalte ``users.gesperrt``.
+    Gesperrte Benutzer werden beim LOGIN abgewiesen (Antwort nur Key +
+    Platzhalter, TB-23-Platzhalter-Policy) und ihre laufenden Sessions
+    sterben beim nächsten Request (zentraler Check im Sitzungs-Resolver).
+    Marks (gesehen/Favorit/privat) bleiben unberührt — KEIN Hartlöschen
+    (= TB-19d). Wieder Entsperren ist jederzeit möglich.
+
+    404 'Not Found' für unbekannte IDs sowie ohne Nicht-Admin-Session
+    (Router-Dependency erfordere_panel_admin; Ratbarkeit ADR-0006).
+    """
+    zeile = conn.execute(
+        "SELECT gesperrt FROM users WHERE id = ?", (benutzer_id,)
+    ).fetchone()
+    if zeile is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    neuer_wert = 0 if zeile["gesperrt"] else 1
+    conn.execute(
+        "UPDATE users SET gesperrt = ? WHERE id = ?", (neuer_wert, benutzer_id)
+    )
+    conn.commit()
+    return {"id": benutzer_id, "gesperrt": bool(neuer_wert)}
+
+
 @panel_router.get("/admin", response_class=HTMLResponse)
 def panel_grundgeruest(request: Request, conn=Depends(get_connection)):
     """Admin-Panel als leerer Wirt (TB-19a): Kopf, Navigation, Slots.
