@@ -22,3 +22,5 @@ Fachbegriffe des Projekts. Neue Begriffe sofort ergänzen (Consumer-Regeln: `doc
 | **Privat** | Globaler Bildstatus: sichtbar nur für Markierer und Admin; Ersatz fürs Löschen (ADR-0006). |
 | **Ungesehen** | Pro-Benutzer-Status (automatisch beim Anzeigen); Basis des Default-Filters „neueste ungesehene“ (ADR-0006). |
 | **Wrap-around** | Blättern über die Filtergrenze: letztes → erstes Bild (und zurück) mit Hinweis (ADR-0005). |
+| **Medien-Watcher** | Live-Erkennung neuer/geänderter/gelöschter Medien via inotify (`watchdog`); läuft im FastAPI-Lifespan, löst nach einer Quiet-Periode denselben idempotenten Ingest aus wie der manuelle Rescan (Ticket #13, ADR-0010). |
+| **Debounce (Quiet-Periode)** | Zeitfenster (Default 3 s, `WATCHER_DEBOUNCE_SEKUNDEN`), nach dessen Ablauf ohne weitere FS-Ereignisse genau ein Katalog-Abgleich feuert — schubsweise Dateiströme erzeugen einen, nicht viele Scans (ADR-0010). |
