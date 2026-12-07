@@ -254,8 +254,43 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
 
 #: Technikordner-Pseudoalbum (User-Entscheid 2026-12-07): '#root' bleibt
 #: aus jeder Quersicht draussen – der Stamm ist Technik (Logo.png), die
-#: API-Einzelalbum-Adresse bleibt davon unangetastet.
-QUERSICHT_ROOT_AUSGESCHLOSSEN = "#root"
+#: API-Einzelalbum-Adresse bleibt davon unangetastet. Semantik: PSEUDO-
+#: ALBUM des Stammverzeichnisses (kein echtes Benutzer-Album).
+ROOT_PSEUDOALBUM = "#root"
+
+#: Bausteine der Quersicht-Queries (TB-17): EIN gemeinsames WHERE-Fragment
+#: (aktiv, nicht '#root', Sichtbarkeit) + optionales image_views-JOIN —
+#: alle vier Statements (Count, Page, Kandidaten anon/JOIN) leiten sich
+#: aus EINER Form ab (Remediation 2026-12-07: dedupliziert).
+_QUERSICHT_WHERE = " WHERE i.deleted_at IS NULL AND i.album != ?"
+_QUERSICHT_VIEWS_JOIN = " LEFT JOIN image_views v ON v.image_id = i.id AND v.user_id = ?"
+
+
+def _quersicht_anfrage(
+    spalten: str,
+    filter_sql: str,
+    *,
+    mit_views_join: bool = False,
+    abschluss: str = "",
+) -> str:
+    """Baut ALLE Quersicht-Statements aus EINER Form (Finding: Dedupe).
+
+    ``mit_views_join`` (ungegsehene Kandidaten/Kopfzahl pro Nutzer) haengt
+    den image_views-JOIN an und nimmt 'nur ungegesehen'
+    (``v.image_id IS NULL``) in die WHERE-Seite auf — damit fallen Bilder
+    MIT Views-Zeile heraus, Bilder OHNE bleiben (gebrauchte Seiten der
+    LEFT-JOIN-Semantik in der WHERE, nicht in der ON-Klausel). Ansonsten
+    ist die Form IDENTISCH bis auf Spalten, Sichtbarkeits-Fragment und
+    Abschluss (ORDER BY/LIMIT/OFFSET): die anonyme Variante und die
+    JOIN-Variante unterscheiden sich bis auf den Join nicht.
+    """
+    sql = f"SELECT {spalten} FROM images i"
+    where = _QUERSICHT_WHERE
+    if mit_views_join:
+        sql += _QUERSICHT_VIEWS_JOIN
+        where += " AND v.image_id IS NULL"
+    return sql + where + filter_sql + abschluss
+
 
 #: Deckel fuer ungegesehene Kandidaten der Quersicht (TB-17, 1:1 wie die
 #: clientseitige 'ungesehen'-Bedeutung im Einzelalbum): Der Server uebergibt
@@ -294,17 +329,18 @@ def list_all_images_page(
     filter_sql, filter_params = _sichtbarkeits_filter(betrachter_id, ist_admin)
 
     gesamt = conn.execute(
-        "SELECT COUNT(*) FROM images i"
-        " WHERE i.deleted_at IS NULL AND i.album != ?" + filter_sql,
-        (QUERSICHT_ROOT_AUSGESCHLOSSEN, *filter_params),
+        _quersicht_anfrage("COUNT(*)", filter_sql),
+        (ROOT_PSEUDOALBUM, *filter_params),
     ).fetchone()[0]
 
     offset = (page - 1) * page_size
     zeilen = conn.execute(
-        "SELECT i.path_rel, i.album, i.taken_at FROM images i"
-        " WHERE i.deleted_at IS NULL AND i.album != ?" + filter_sql +
-        " ORDER BY i.album, i.path_rel LIMIT ? OFFSET ?",
-        (QUERSICHT_ROOT_AUSGESCHLOSSEN, *filter_params, page_size, offset),
+        _quersicht_anfrage(
+            "i.path_rel, i.album, i.taken_at",
+            filter_sql,
+            abschluss=" ORDER BY i.album, i.path_rel LIMIT ? OFFSET ?",
+        ),
+        (ROOT_PSEUDOALBUM, *filter_params, page_size, offset),
     ).fetchall()
 
     # 1000er-Deckel: ungegesehene Kandidaten serverseitig begrenzt liefern.
@@ -312,28 +348,27 @@ def list_all_images_page(
         # Kein Nutzerzustand => alles Sichtbare ist ungegesehen.
         ungegesehen_gesamt = gesamt
         kandidaten_zeilen = conn.execute(
-            "SELECT i.path_rel FROM images i"
-            " WHERE i.deleted_at IS NULL AND i.album != ?" + filter_sql +
-            " ORDER BY i.album, i.path_rel LIMIT ?",
-            (QUERSICHT_ROOT_AUSGESCHLOSSEN, *filter_params,
-             UNGESEHEN_KANDIDATEN_DECKEL),
+            _quersicht_anfrage(
+                "i.path_rel",
+                filter_sql,
+                abschluss=" ORDER BY i.album, i.path_rel LIMIT ?",
+            ),
+            (ROOT_PSEUDOALBUM, *filter_params, UNGESEHEN_KANDIDATEN_DECKEL),
         ).fetchall()
     else:
         join_param: tuple = (betrachter_id,)
         ungegesehen_gesamt = conn.execute(
-            "SELECT COUNT(*) FROM images i"
-            " LEFT JOIN image_views v ON v.image_id = i.id AND v.user_id = ?"
-            " WHERE i.deleted_at IS NULL AND i.album != ?"
-            " AND v.image_id IS NULL" + filter_sql,
-            (*join_param, QUERSICHT_ROOT_AUSGESCHLOSSEN, *filter_params),
+            _quersicht_anfrage("COUNT(*)", filter_sql, mit_views_join=True),
+            (*join_param, ROOT_PSEUDOALBUM, *filter_params),
         ).fetchone()[0]
         kandidaten_zeilen = conn.execute(
-            "SELECT i.path_rel FROM images i"
-            " LEFT JOIN image_views v ON v.image_id = i.id AND v.user_id = ?"
-            " WHERE i.deleted_at IS NULL AND i.album != ?"
-            " AND v.image_id IS NULL" + filter_sql +
-            " ORDER BY i.album, i.path_rel LIMIT ?",
-            (*join_param, QUERSICHT_ROOT_AUSGESCHLOSSEN, *filter_params,
+            _quersicht_anfrage(
+                "i.path_rel",
+                filter_sql,
+                mit_views_join=True,
+                abschluss=" ORDER BY i.album, i.path_rel LIMIT ?",
+            ),
+            (*join_param, ROOT_PSEUDOALBUM, *filter_params,
              UNGESEHEN_KANDIDATEN_DECKEL),
         ).fetchall()
     kandidaten = [zeile[0] for zeile in kandidaten_zeilen]

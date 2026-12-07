@@ -2,10 +2,10 @@
 
 Der Lauf gleicht den SQLite-Katalog endgültig mit dem Dateisystem ab
 (added/updated/deleted_soft) – ergänzend zur Selbstheilung beim Bildserve,
-die nur getroffene Bilder korrigiert. Er ruft ausschließlich die
-BESTEHENDE Logik auf (scan_images + ingest aus app/media_scan bzw.
-app/catalog, identisch zum /api/admin/rescan-Endpunkt) und dupliziert
-nichts.
+die nur getroffene Bilder korrigiert. Die gesamt Mutations-/Skip-Logik
+liegt im guarded_rescan-Kern (app.medienstamm, ADR-0012) — identisch zum
+/api/admin/rescan-Endpunkt und zum Medien-Watcher; hier wird nur der
+CLI-Mantel (Logging, Env, Exit-Code) darum gelegt.
 
 Betrieb (ADR-0011):
 
@@ -29,37 +29,13 @@ Aufruf::
 
 import argparse
 import logging
-import os
 import sys
 
-from app.catalog import ensure_schema, ingest
 from app.config import load_config
-from app.db import open_database
-from app.media_scan import scan_images
+from app.medienstamm import Medienziele, guarded_rescan
 
 #: Logger wie die Serve-Resilienz (journalctl --user -u … | grep MEDINSTAMM).
 LOGGER = logging.getLogger("ice.resilienz")
-
-
-class _DynamicStderrHandler(logging.StreamHandler):
-    """StreamHandler, der sys.stderr LAZY bei jedem Emit auflöst.
-
-    Notwendig, damit der (prozeseweit einmalige) Handler nicht den
-    sys.stderr des ersten Aufrufs einfriert – pytest-Parameter wie
-    capsys tauschen sys.stderr zwischen Tests aus.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-
-    @property
-    def stream(self):  # noqa: D401 – Logging-Protokoll
-        return sys.stderr
-
-    @stream.setter
-    def stream(self, value) -> None:
-        # Zuweisung aus StreamHandler.__init__ bewusst ignorieren.
-        del value
 
 
 #: Exit-Code "alles gut" – auch im SKIP-Fall (ADR-0011: bewusst NICHT
@@ -69,53 +45,35 @@ EXIT_OK = 0
 
 def naechtlicher_rescan(
     *,
-    media_path: str,
-    db_path: str,
+    medienziele: Medienziele,
     stat_melder=None,
 ) -> int:
     """Ein kompletter Rescan-Lauf. Rückgabe: Prozess-Exit-Code (immer 0).
 
-    ``stat_melder`` (optional, Tests): wird bei erfolgreichem Ingest mit
-    der Statistik-Dict ({added, updated, deleted_soft}) aufgerufen.
+    Sämtliche Mutations-/Skip-/Statistik-Logik liegt im guarded_rescan-
+    Kern (app.medienstamm, ADR-0012): fehlt der Medienstamm, liefert
+    der Kern None samt RESKIP-Warnung (MEDINSTAMM_FEHLT … LUKS …) und
+    MUTET NICHTS — dieser Wrapper münzt das nur auf den Exit-Code.
+    ``stat_melder`` (optional, Tests): wird bei erfolgreichem Ingest
+    mit der Statistik ({added, updated, deleted_soft}) aufgerufen.
     """
     LOGGER.setLevel(logging.INFO)
-    # Handler-Setup idempotent halten: unter systemd/journal reicht der
-    # StreamHandler, damit 'journalctl --user -u ice-viewer-rescan' alles sieht.
+    # Normale Logging-Konfiguration (Remediation: der Dynamic-stderr-
+    # Trick diente nur pytest-capsys): StreamHandler auf stderr reicht,
+    # damit 'journalctl --user -u ice-viewer-rescan' alles sieht.
     if not LOGGER.handlers:
-        handler = _DynamicStderrHandler()
+        handler = logging.StreamHandler()  # sys.stderr
         handler.setFormatter(
             logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         LOGGER.addHandler(handler)
 
-    if not os.path.isdir(media_path):
-        # SKIP-Regel (bindend, ADR-0011): sauber abkürzen, kein Crash, kein
-        # Massenlauf, KEINE Soft-Deletes (Zeilen bleiben unangetastet).
-        LOGGER.warning(
-            "MEDINSTAMM_FEHLT RESKIP Nacht-Rescan abgekürzt:"
-            " Medienpfad=%s ist kein Verzeichnis"
-            " (LUKS unmontiert?) – keine DB-Mutation, exit=0",
-            media_path,
-        )
+    statistik = guarded_rescan(medienziele, "cli")
+    if statistik is None:
+        # SKIP (bindend, ADR-0011): sauber abkürzen, Exit 0, keine
+        # DB-Mutation – die Warnung kam bereits vom Kern.
         return EXIT_OK
-
-    conn = open_database(db_path)
-    try:
-        ensure_schema(conn)
-        scan = scan_images(media_path)
-        statistik = ingest(scan, conn, root=media_path)
-        conn.commit()
-        LOGGER.info(
-            "RESCAN_STATISTIK Nacht-Rescan fertig:"
-            " added=%d updated=%d deleted_soft=%d Medienpfad=%s",
-            statistik["added"],
-            statistik["updated"],
-            statistik["deleted_soft"],
-            media_path,
-        )
-        if stat_melder is not None:
-            stat_melder(statistik)
-    finally:
-        conn.close()
+    if stat_melder is not None:
+        stat_melder(statistik)
     return EXIT_OK
 
 
@@ -138,8 +96,10 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = load_config()
     return naechtlicher_rescan(
-        media_path=args.media_path or settings.media_path,
-        db_path=args.db_path or settings.db_path,
+        medienziele=Medienziele(
+            media_path=args.media_path or settings.media_path,
+            db_path=args.db_path or settings.db_path,
+        ),
     )
 
 

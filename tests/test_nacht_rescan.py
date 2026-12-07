@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from app.catalog import ensure_schema
+from app.medienstamm import Medienziele
 from app.rescan_cli import naechtlicher_rescan
 from app.db import open_database
 
@@ -57,7 +58,8 @@ def test_skip_medienstamm_fehlt_kein_mut_exit0(caplog, muster_db):
 
     with caplog.at_level(logging.WARNING, logger="ice.resilienz"):
         exit_code = naechtlicher_rescan(
-            media_path=fehlender_stamm, db_path=str(db_path))
+            medienziele=Medienziele(media_path=fehlender_stamm,
+                                    db_path=str(db_path)))
 
     assert exit_code == 0
     treffer = [r for r in caplog.records
@@ -77,7 +79,8 @@ def test_skip_medienstamm_fehlt_kein_mut_exit0(caplog, muster_db):
 def test_skip_erzeugt_keine_neue_row(muster_db):
     db_path, _ = muster_db
     naechtlicher_rescan(
-        media_path="/nirgendwo/nicht_da", db_path=str(db_path))
+        medienziele=Medienziele(media_path="/nirgendwo/nicht_da",
+                                db_path=str(db_path)))
     conn = open_database(str(db_path))
     zeilen = list(conn.execute("SELECT COUNT(*) FROM images"))[0][0]
     geloescht = list(conn.execute("SELECT COUNT(*) FROM images WHERE deleted_at IS NOT NULL"))[0][0]
@@ -91,7 +94,8 @@ def test_kleinscan_ingestet_statistik_und_idempotent(bilde_fixture, capsys):
 
     stats_runs: list[dict] = []
     exit1 = naechtlicher_rescan(
-        media_path=str(media_root), db_path=str(db_path),
+        medienziele=Medienziele(media_path=str(media_root),
+                                db_path=str(db_path)),
         stat_melder=stats_runs.append)
     assert exit1 == 0
     assert stats_runs == [{"added": 3, "updated": 0, "deleted_soft": 0}]
@@ -103,18 +107,27 @@ def test_kleinscan_ingestet_statistik_und_idempotent(bilde_fixture, capsys):
 
     # Idempotenter Zweitlauf (auch robust ggü. Doppel-Abgleich mit Watcher).
     exit2 = naechtlicher_rescan(
-        media_path=str(media_root), db_path=str(db_path),
+        medienziele=Medienziele(media_path=str(media_root),
+                                db_path=str(db_path)),
         stat_melder=stats_runs.append)
     assert exit2 == 0
     assert stats_runs[-1] == {"added": 0, "updated": 0, "deleted_soft": 0}
 
 
-def test_statistik_im_log_rescan(capsys, bilde_fixture):
+def test_statistik_im_log_rescan(caplog, bilde_fixture):
+    """Statistik erscheint journalctl-freundlich als RESCAN_STATISTIK;
+    geprueft ueber caplog (Remediation: kein Dynamic-stderr-Handler mehr,
+    klassisches caplog-Muster statt capsys-Trickery)."""
     media_root, _, db_path = bilde_fixture
-    naechtlicher_rescan(media_path=str(media_root), db_path=str(db_path))
-    err = capsys.readouterr().err
-    assert "RESCAN_STATISTIK" in err
-    assert "added=3" in err and "updated=0" in err and "deleted_soft=0" in err
+    with caplog.at_level(logging.INFO, logger="ice.resilienz"):
+        naechtlicher_rescan(
+            medienziele=Medienziele(media_path=str(media_root),
+                                    db_path=str(db_path)))
+    texte = [r.getMessage() for r in caplog.records
+             if "RESCAN_STATISTIK" in r.getMessage()]
+    assert texte, "RESCAN_STATISTIK-Logzeile fehlt"
+    zeile = texte[0]
+    assert "added=3" in zeile and "updated=0" in zeile and "deleted_soft=0" in zeile
 
 
 def test_unit_service_oneshot_envfile():

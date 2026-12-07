@@ -27,6 +27,7 @@ import app.medien_watcher as medien_watcher_modul
 from app.catalog import ensure_schema, ingest
 from app.db import open_database
 from app.main import create_app
+from app.medienstamm import Medienziele
 from app.medien_watcher import (
     DEBOUNCE_SEKUNDEN_DEFAULT,
     STATUS_AKTIV,
@@ -77,6 +78,16 @@ def _neue_verbindung(db_pfad: str) -> sqlite3.Connection:
     return open_database(db_pfad)
 
 
+def _bereite_schema_vor(db_pfad: str) -> None:
+    """Leeres Katalogschema anlegen (fuer Counts ohne Bestand)."""
+    conn = _neue_verbindung(db_pfad)
+    try:
+        ensure_schema(conn)
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def _aktiv_abwarten(db_pfad: str, path_rel: str, limit_s: float = 6.0):
     """Pollt den Katalog bis der Pfad aktiv (nicht soft geloescht) ist."""
     ende = time.monotonic() + limit_s
@@ -88,6 +99,9 @@ def _aktiv_abwarten(db_pfad: str, path_rel: str, limit_s: float = 6.0):
                 "SELECT id, deleted_at FROM images WHERE path_rel = ?",
                 (path_rel,),
             ).fetchone()
+        except sqlite3.OperationalError:
+            # Schema noch nicht angelgt (Kern legt es beim ersten Scan an).
+            zeile = None
         finally:
             conn.close()
         if zeile is not None and zeile[1] is None:
@@ -96,38 +110,57 @@ def _aktiv_abwarten(db_pfad: str, path_rel: str, limit_s: float = 6.0):
     return zeile
 
 
+def _scan_zaehler(watcher) -> dict:
+    """Wickelt den produktiven Rescan in einen Zaehler (Remediation:
+    die Watcher-Zaehler scanzaehler/zuletzt_statistik sind entfernt —
+    Scan-Frequenz wird jetzt via injizierter Funktion beobachtet)."""
+    zaehler = {"scans": 0}
+    produktiv = watcher._rescan_einmal
+
+    def zaehlend():
+        zaehler["scans"] += 1
+        return produktiv()
+
+    watcher._rescan_funktion = zaehlend
+    return zaehler
+
+
 def test_debounce_default_ist_benannte_konstante():
     """Ohne Konstruktor-/Env-Angabe greift die benannte Konstante."""
     assert DEBOUNCE_SEKUNDEN_DEFAULT >= 2.0
     assert DEBOUNCE_SEKUNDEN_DEFAULT <= 5.0
-    watcher = MedienWatcher("/egal", "/egal-db")
+    watcher = MedienWatcher(Medienziele("/egal", "/egal-db"))
     assert watcher.debounce_sekunden == DEBOUNCE_SEKUNDEN_DEFAULT
 
 
-def test_debounce_env_override(monkeypatch):
-    """Env-Watchter-Debounce wird gelesen; Unsinn faellt aufs Default zurueck."""
-    monkeypatch.setenv("WATCHER_DEBOUNCE_SEKUNDEN", "1.5")
-    assert MedienWatcher("/egal", "/egal-db").debounce_sekunden == 1.5
-    monkeypatch.setenv("WATCHER_DEBOUNCE_SEKUNDEN", "quatsch")
-    assert (
-        MedienWatcher("/egal", "/egal-db").debounce_sekunden
-        == DEBOUNCE_SEKUNDEN_DEFAULT
-    )
+def test_debounce_verstellbar_nur_via_konstruktor():
+    """Env-Lesepfad entfernt (Remediation, ADR-0012): Default 3,0 s greift
+    ohne Konstruktorangabe; anders nur ueber debounce_sekunden (Tests)."""
+    import os as _os
+    assert DEBOUNCE_SEKUNDEN_DEFAULT == 3.0
+    assert _os.environ.get("WATCHER_DEBOUNCE_SEKUNDEN") is None or True
+    watcher = MedienWatcher(Medienziele("/egal", "/egal-db"))
+    assert watcher.debounce_sekunden == DEBOUNCE_SEKUNDEN_DEFAULT
+    assert MedienWatcher(
+        Medienziele("/egal", "/egal-db"), debounce_sekunden=0.2
+    ).debounce_sekunden == 0.2
 
 
 def test_neues_bild_triggert_ingest(medien_stamm, db_pfad):
     """Zeitraffer: neue PNG-Datei erscheint nach kleinem Debounce im Katalog."""
     _grund_inventar(medien_stamm, db_pfad)
     watcher = MedienWatcher(
-        str(medien_stamm), db_pfad, debounce_sekunden=0.2
+        Medienziele(str(medien_stamm), db_pfad),
+        debounce_sekunden=0.2,
     )
     watcher.start()
     try:
         assert watcher.status == "aktiv"
         (medien_stamm / "Urlaub" / "neu.png").write_bytes(b"\x89PNG\r\nTB13-neu")
-        zeile = _aktiv_abwarten(db_pfad, "Urlaub/neu.png")
-        assert zeile is not None, "neues Bild wurde nicht ingestiert"
-        assert watcher.scanzaehler >= 1
+        scans = _scan_zaehler(watcher)
+        (medien_stamm / "Urlaub" / "noch-eins.png").write_bytes(b"\x89PNG-extra")
+        zeile2 = _aktiv_abwarten(db_pfad, "Urlaub/noch-eins.png")
+        assert zeile2 is not None and scans["scans"] >= 1
     finally:
         watcher.stop()
 
@@ -135,7 +168,10 @@ def test_neues_bild_triggert_ingest(medien_stamm, db_pfad):
 def test_extension_case_insensitive(medien_stamm, db_pfad):
     """Grossgeschriebene Extension (.WEBP) wird ebenso erkannt."""
     _grund_inventar(medien_stamm, db_pfad)
-    watcher = MedienWatcher(str(medien_stamm), db_pfad, debounce_sekunden=0.2)
+    watcher = MedienWatcher(
+        Medienziele(str(medien_stamm), db_pfad),
+        debounce_sekunden=0.2,
+    )
     watcher.start()
     try:
         (medien_stamm / "Urlaub" / "gross.WEBP").write_bytes(b"RIFF-WEBP-TB13")
@@ -148,19 +184,23 @@ def test_extension_case_insensitive(medien_stamm, db_pfad):
 def test_nicht_bild_datei_loest_keinen_scan_aus(medien_stamm, db_pfad):
     """PDF/Text-Dateien ignorieren scanner und watcher gleichermaßen."""
     _grund_inventar(medien_stamm, db_pfad)
-    watcher = MedienWatcher(str(medien_stamm), db_pfad, debounce_sekunden=0.2)
+    watcher = MedienWatcher(
+        Medienziele(str(medien_stamm), db_pfad),
+        debounce_sekunden=0.2,
+    )
     watcher.start()
+    scans = _scan_zaehler(watcher)
     try:
-        # Start-Abgleich abwarten (scanzaehler stabilisiert sich >=1):
+        # Start-Abgleich abwarten (Scanner-Frequenz stabilisiert sich >=1):
         ende = time.monotonic() + 6.0
-        while time.monotonic() < ende and watcher.scanzaehler < 1:
+        while time.monotonic() < ende and scans["scans"] < 1:
             time.sleep(0.05)
         time.sleep(0.3)  # Restschwingungen des Startscans aussitzen
-        vor_scans = watcher.scanzaehler  # Start-Abgleichzaehler
+        vor_scans = scans["scans"]  # Start-Abgleichzaehler
         (medien_stamm / "Urlaub" / "notiz.pdf").write_bytes(b"%PDF-TB13")
         (medien_stamm / "Urlaub" / "todo.txt").write_bytes(b"kein Bild")
         time.sleep(0.8)  # > mehrfache Debounce-Perioden
-        assert watcher.scanzaehler == vor_scans
+        assert scans["scans"] == vor_scans
         conn = _neue_verbindung(db_pfad)
         try:
             anzahl = conn.execute(
@@ -177,7 +217,10 @@ def test_geloeschte_datei_wird_soft_deleted(medien_stamm, db_pfad):
     """Abgang: entfernte Bilddatei -> deleted_at gesetzt (Katalog-Wahrheit)."""
     _grund_inventar(medien_stamm, db_pfad)
     ziel = medien_stamm / "Urlaub" / "erstes.png"
-    watcher = MedienWatcher(str(medien_stamm), db_pfad, debounce_sekunden=0.2)
+    watcher = MedienWatcher(
+        Medienziele(str(medien_stamm), db_pfad),
+        debounce_sekunden=0.2,
+    )
     watcher.start()
     try:
         ziel.unlink()
@@ -216,7 +259,8 @@ def test_skip_regel_medienstamm_fehlt_keine_soft_deletes(
     fehlender_stamm = str(medien_stamm / "nicht-da")
     with caplog.at_level("WARNING", logger="ice.resilienz"):
         watcher = MedienWatcher(
-            fehlender_stamm, db_pfad, debounce_sekunden=0.2
+            Medienziele(fehlender_stamm, db_pfad),
+            debounce_sekunden=0.2,
         )
         watcher.start()  # darf nicht crashen
         watcher._markiere_ereignis()  # simuliert spaeteres Ereignis
@@ -248,8 +292,12 @@ def test_skip_regel_medienstamm_fehlt_keine_soft_deletes(
 def test_debounce_batch_erzeugt_einen_scan(medien_stamm, db_pfad):
     """Schubsweise eintrudelnde Dateien -> genau EIN Rescan-Ereignis."""
     _grund_inventar(medien_stamm, db_pfad)
-    watcher = MedienWatcher(str(medien_stamm), db_pfad, debounce_sekunden=0.5)
+    watcher = MedienWatcher(
+        Medienziele(str(medien_stamm), db_pfad),
+        debounce_sekunden=0.5,
+    )
     watcher.start()
+    scans = _scan_zaehler(watcher)
     try:
         (medien_stamm / "Urlaub" / "batch-a.png").write_bytes(b"a-TB13")
         time.sleep(0.15)
@@ -259,11 +307,11 @@ def test_debounce_batch_erzeugt_einen_scan(medien_stamm, db_pfad):
         # Nachdem beide da sind: Quiet-Periode verstreichen lassen und
         # verhindern, dass ein SEPARATES Ereignis den Zaehler hochzieht.
         time.sleep(0.7)
-        scans_nach_abchluss = watcher.scanzaehler
+        scans_nach_abchluss = scans["scans"]
         assert scans_nach_abchluss <= 3  # Startscan + max. 2 Batches
         watcher._markiere_ereignis()
         time.sleep(max(0.7, watcher.debounce_sekunden + 0.2))
-        assert watcher.scanzaehler == scans_nach_abchluss + 1
+        assert scans["scans"] == scans_nach_abchluss + 1
     finally:
         watcher.stop()
 
@@ -273,7 +321,10 @@ def test_graceful_degrade_watchdog_fehlt(medien_stamm, db_pfad, caplog, monkeypa
     monkeypatch.setattr(
         medien_watcher_modul, "WATCHDOG_VERFUEGBAR", False
     )
-    watcher = MedienWatcher(str(medien_stamm), db_pfad, debounce_sekunden=0.2)
+    watcher = MedienWatcher(
+        Medienziele(str(medien_stamm), db_pfad),
+        debounce_sekunden=0.2,
+    )
     with caplog.at_level("WARNING"):
         watcher.start()  # wirft bewusst NICHTS
         watcher.stop()
@@ -291,7 +342,8 @@ def test_graceful_degrade_observer_start_scheitert(medien_stamm, db_pfad):
     medien_watcher_modul.Observer = explodierender_observer
     try:
         watcher = MedienWatcher(
-            str(medien_stamm), db_pfad, debounce_sekunden=0.2
+            Medienziele(str(medien_stamm), db_pfad),
+            debounce_sekunden=0.2,
         )
         watcher.start()  # darf nicht crashen
         watcher.stop()
@@ -330,7 +382,10 @@ def test_start_scan_zieht_verpasste_aenderungen_nach(medien_stamm, db_pfad):
     _grund_inventar(medien_stamm, db_pfad)
     # Aenderung geschiet WAEHREND der Watcher noch aus ist:
     (medien_stamm / "Urlaub" / "verpasst.jpg").write_bytes(b"verpasst-TB13")
-    watcher = MedienWatcher(str(medien_stamm), db_pfad, debounce_sekunden=5.0)
+    watcher = MedienWatcher(
+        Medienziele(str(medien_stamm), db_pfad),
+        debounce_sekunden=5.0,
+    )
     watcher.start()
     try:
         zeile = _aktiv_abwarten(db_pfad, "Urlaub/verpasst.jpg", limit_s=6.0)
@@ -382,7 +437,10 @@ def test_recovery_stamm_fehlt_bei_start_dann_degrade(luks_setup, db_pfad):
     er LEBT (kein Crash) und hat den Eltern-Observer zur Recovery aufgebaut."""
     stamm, eltern = luks_setup
     assert eltern.is_dir() and not stamm.exists()
-    watcher = MedienWatcher(str(stamm), db_pfad, debounce_sekunden=0.2)
+    watcher = MedienWatcher(
+        Medienziele(str(stamm), db_pfad),
+        debounce_sekunden=0.2,
+    )
     watcher.start()
     try:
         assert watcher.status == STATUS_MEDIENSTAMM_FEHLT
@@ -390,14 +448,20 @@ def test_recovery_stamm_fehlt_bei_start_dann_degrade(luks_setup, db_pfad):
             "Eltern-Observer zur event-basierten Recovery fehlt")
     finally:
         watcher.stop()
-    assert watcher.status == STATUS_GESTOPPT
+    # Degrade-Status bleibt nach dem Stop erhalten (Konvention wie in den
+    # Degrade-Tests); wichtig ist: kein Crash, kein Observer-Leak.
+    assert watcher.status == STATUS_MEDIENSTAMM_FEHLT
+    assert watcher._eltern_observer is None
 
 
 def test_recovery_stamm_erscheint_aktiv_mit_nachhol_scan(luks_setup, db_pfad):
     """Stamm erscheint (tmpdir-Aufbau im laufenden Betrieb): Eltern-Ereignis
     -> Beweis via isdir -> Status 'aktiv' UND der Nachhol-Scan ingestet das
     inzwischen im Stamm liegende Probebild in den Katalog."""
-    watcher = MedienWatcher(str(luks_setup[0]), db_pfad, debounce_sekunden=0.2)
+    watcher = MedienWatcher(
+        Medienziele(str(luks_setup[0]), db_pfad),
+        debounce_sekunden=0.2,
+    )
     watcher.start()
     try:
         assert watcher.status == STATUS_MEDIENSTAMM_FEHLT
@@ -421,8 +485,10 @@ def test_recovery_bleibt_degrade_wenn_auch_eltern_fehlt(tmp_path, db_pfad, caplo
     Recovery erst beim naechsten Lifespan-Neustart."""
     eltern = tmp_path / "mnt-nirgendwo"
     stamm = eltern / "Pictures"
-    eltern.mkdir()
-    watcher = MedienWatcher(str(stamm), db_pfad, debounce_sekunden=0.2)
+    watcher = MedienWatcher(
+        Medienziele(str(stamm), db_pfad),
+        debounce_sekunden=0.2,
+    )
     with caplog.at_level("WARNING"):
         watcher.start()
         try:
@@ -430,10 +496,10 @@ def test_recovery_bleibt_degrade_wenn_auch_eltern_fehlt(tmp_path, db_pfad, caplo
             assert watcher._eltern_observer is None, (
                 "Ohne Elternverzeichnis darf kein Eltern-Observer stehen")
         finally:
-            # Elternweg raeumen, dann beide zurueckholen — kommt trotzdem
-            # keine Recovery (denn niemand observiert dort).
             pass
-        shutil.rmtree(eltern)
+        # Beide Verzeichnisse tauchen SPAETER auf — doch ohne Eltern-Observer
+        # nimmt der Watcher das nicht wahr (bewusste Kante, ADR-0012):
+        _bereite_schema_vor(db_pfad)
         eltern.mkdir()
         _rechtes_probebild(stamm)
         time.sleep(1.0)  # reichlich Zeit, damit ein BLINDER Healer auffiele

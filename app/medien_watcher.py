@@ -4,22 +4,30 @@ Der Medien-Watcher beobachtet den Bildstamm (MEDIA_PATH) mit watchdog
 (inotify-Backend unter Linux) und stoesst nach einer Quiet-Periode
 (Debounce) einen inkrementellen Abgleich des SQLite-Katalogs an.
 
-Zentrale Designprinzipien (ADR-0010):
+Zentrale Designprinzipien (ADR-0010, ergaenzt um ADR-0012):
 
 - **Katalog als einzige Wahrheit:** Der Watcher fuehrt KEINE eigene
   Dateisystem-Buchhaltung. Jede Ereignisbatch loest denselben
-  idempotenten Ingest-Pfad aus, den auch der manuelle Rescan nutzt
-  (``app.media_scan.scan_images`` + ``app.catalog.ingest``) — Zuwaechs-
-  und Abgaenge (auch Umbenennungen) erscheinen einheitlich als
-  added/updated/deleted_soft. Die Scanner-/Ingest-Logik wird hier
-  bewusst NICHT dupliziert.
-- **Skip-Regel (bindend, gleicher Guard wie Serve/Gate):** Ist
-  MEDIA_PATH selbst KEIN Verzeichnis (LUKS nicht entschlüsselt/
-  gemountet), findet KEIN Rescan statt — insbesondere kein
-  Massen-Soft-Delete der Gesamtbestands (der KV-Ingest stuft alles
-  fehlende weich geloescht). Es wird nur eine journalctl-freundliche
-  WARNING im Stil der Resilienz-Logs geschrieben (``MEDINSTAMM_FEHLT``,
-  Logger ``ice.resilienz``).
+  idempotenten Ingest-Pfad aus, den auch der manuelle Rescan nutzt —
+  konkret den guarded_rescan-Kern aus ``app.medienstamm`` (der alleinige
+  Mutationspfad, ADR-0012). Zuwaechs- und Abgaenge (auch Umbenennungen)
+  erscheinen einheitlich als added/updated/deleted_soft.
+- **Skip-Regel (bindend, im Kern gebuendelt):** Ist MEDIA_PATH selbst
+  KEIN Verzeichnis (LUKS nicht entschlüsselt/gemountet), findet KEIN
+  Rescan statt — insbesondere kein Massen-Soft-Delete des Gesamtbestands
+  (der KV-Ingest stuft alles fehlende weich geloescht). Es wird nur
+  eine journalctl-freundliche WARNING ``MEDINSTAMM_FEHLT`` auf
+  ``ice.resilienz`` geschrieben (durch den Kern, Platzhalter herkunft).
+- **Event-basierte Recovery (ADR-0012):** Fehlt der Medienstamm beim
+  Start, beobachtet ein ZWEITER watchdog-Observer das ELTERNVERZEICHNIS
+  von MEDIA_PATH. Fuehrt dort ein Ereignis — bewiesen NUR durch
+  ``os.path.isdir(MEDIA_PATH)``, unabhaengig vom Ereignistyp — dazu,
+  dass der Stamm wieder existiert, geht der Watcher in ``aktiv`` ueber,
+  registriert den Stamm-Observer und faehrt sofort einen Nachhol-Scan
+  (gleicher Pfad wie der Start-Abgleich) aus. KEIN Polling, keine
+  sleep-Schleife. Existiert auch das Elternverzeichnis nicht, bleibt
+  der Degrade mit Warnlog stehen — Recovery erst beim naechsten
+  Lifespan-Neustart (bewusst, siehe ADR-0012).
 - **Graceful Degrade:** Fehlende watchdog-Bibliothek oder Ausfaelle
   beim Start kuendigen den Watcher nur mit WARN-Log an ("degradiert"),
   crashen aber niemals den App-Start (Lifespan-Hook in app/main.py).
@@ -36,15 +44,12 @@ import os
 import threading
 import time
 
-from app.catalog import ensure_schema, ingest
-from app.db import open_database
-from app.media_scan import _IMAGE_EXTENSIONS, scan_images
+from app.medienstamm import Medienziele, guarded_rescan
+from app.media_scan import _IMAGE_EXTENSIONS
 
-#: Resilienz-Logger wie in app/routes_catalog.py (journalctl-freundlich,
-#: Grossbuchstaben-Keywords MEDINSTAMM_FEHLT / WATCHER_RESCAN).
-RESILIENZ_LOGGER = logging.getLogger("ice.resilienz")
-
-#: Eigener Lebenszyklus-Logger des Watchers (Start/Stop/Degrade).
+#: Resilienz-Warnungen stammen aus dem guarded_rescan-Kern
+#: (app/medienstamm.py, Logger ice.resilienz); hier nur noch der
+#: Lebenszyklus-Logger des Watchers (Start/Stop/Degrade/Recovery).
 LOGGER = logging.getLogger("ice.watcher")
 
 #: watchdog optional halten: Fehlt die Bibliothek, degradiert der
@@ -62,32 +67,16 @@ except ImportError:  # pragma: no cover - offensichtlich nicht abgedeckt
 
 #: Quiet-Periode (Debounce) in Sekunden: Schubsweise eintrudelnde
 #: Dateien sollen EINEN gemeinsamen Rescan ausloesen, nicht einen
-#: Rescan pro Datei. Konstante ist bewusst benannt und im Test via
-#: Konstruktorparameter ansprechbar (kleiner Stub-Wert).
+#: Rescan pro Datei. Default 3,0 s bewusst ABWEICHEND vom Issue-Wunsch
+#: '~1-2 s' (weniger Scans bei Schubsverkehr; Config ohne Env, ADR-0012).
+#: Verstellbar ausschliesslich via Konstruktorparameter (Tests).
 DEBOUNCE_SEKUNDEN_DEFAULT = 3.0
-
-#: Env-Override fuer den Default (ohne Aenderung an app/config.py im
-#: Ticketbudget #13); leeres/env-loses Setting faellt auf den Default
-#: zurueck.
-ENV_DEBOUNCE_SEKUNDEN = "WATCHER_DEBOUNCE_SEKUNDEN"
 
 #: Watcher-Zustaende fuer /healthz (Issues #13 AC "Watcher-Status").
 STATUS_AKTIV = "aktiv"
 STATUS_DEGRADIERT = "degradiert-watchdog-fehlt"
 STATUS_MEDIENSTAMM_FEHLT = "medienstamm-fehlt"
 STATUS_GESTOPPT = "gestoppt"
-
-
-def debounce_default_aus_umgebung() -> float:
-    """Debounce-Sekunden aus Env lesen; ungueltig -> benannter Default."""
-    roh = os.environ.get(ENV_DEBOUNCE_SEKUNDEN, "")
-    try:
-        wert = float(roh)
-    except ValueError:
-        return DEBOUNCE_SEKUNDEN_DEFAULT
-    if wert <= 0:
-        return DEBOUNCE_SEKUNDEN_DEFAULT
-    return wert
 
 
 class _EreignisSammler(FileSystemEventHandler):
@@ -114,12 +103,32 @@ class _EreignisSammler(FileSystemEventHandler):
         self._bei_ereignis()
 
 
+class _ElternStammWaechter(FileSystemEventHandler):
+    """Beobachtet das ELTERNVERZEICHNIS des Medienstamms (ADR-0012).
+
+    Feuert bei JEDEM Ereignis dort einen Callback; die Entscheidung
+    'Ist der Medienstamm wieder da?' trifft ausschliesslich
+    ``os.path.isdir(MEDIA_PATH)`` — kein Vertrauen in Ereignistypen
+    (Created/Moved/sonstwas), denn Mounts koennen als beliebige
+    create/move/raw-Ereignisse eintrudeln. Verzeichnis-Ereignisse sind
+    hier BEWUSST NICHT gefiltert: genau sie zeigen das Erscheinen
+    des Stammverzeichnisses an.
+    """
+
+    def __init__(self, bei_moeglicher_rueckkehr) -> None:
+        super().__init__()
+        self._bei_moeglicher_rueckkehr = bei_moeglicher_rueckkehr
+
+    def on_any_event(self, event: "FileSystemEvent") -> None:
+        self._bei_moeglicher_rueckkehr()
+
+
 class MedienWatcher:
     """Beobachtet den Bildstamm und ingesct Ereignisbatches debounced.
 
     Auslegung fuer Tests: ``debounce_sekunden`` ist ein direkter
-    Konstruktorparameter (Zeitraffer-Tests setzen ihn klein); None
-    liest ENV_DEBOUNCE_SEKUNDEN bzw. den benannten Default.
+    Konstruktorparameter (Zeitraffer-Tests setzen ihn klein); es gibt
+    KEINEN Env-Override mehr (Remediation 2026-12-07, ADR-0012).
     ``rescan_funktion`` ist injizierbar, um im Unit-Test die Scann-
     Seite zu stubben (die produktive Implementierung ist
     ``_rescan_einmal``).
@@ -127,32 +136,26 @@ class MedienWatcher:
 
     def __init__(
         self,
-        media_path: str,
-        db_path: str,
-        debounce_sekunden: float | None = None,
+        medienziele: Medienziele,
+        debounce_sekunden: float = DEBOUNCE_SEKUNDEN_DEFAULT,
         rescan_funktion=None,
     ) -> None:
-        self.media_path = media_path
-        self.db_path = db_path
-        self.debounce_sekunden = (
-            debounce_default_aus_umgebung()
-            if debounce_sekunden is None
-            else float(debounce_sekunden)
-        )
+        self.ziele = medienziele
+        self.debounce_sekunden = float(debounce_sekunden)
         self._rescan_funktion = (
             rescan_funktion if rescan_funktion is not None else self._rescan_einmal
         )
 
         self.status: str = STATUS_GESTOPPT
-        self.scanzaehler: int = 0
-        self.zuletzt_statistik: dict[str, int] | None = None
         self._observer = None
+        self._eltern_observer = None
         self._arbeiter: threading.Thread | None = None
         self._gestartet = False
         self._stopp = threading.Event()
         self._aufgewacht = threading.Event()
         self._sperre = threading.Lock()
         self._letztes_ereignis: float | None = None
+        self._wiederkehr_behandelt = False
 
     # ------------------------------------------------------------------
     # Lebenszyklus
@@ -169,18 +172,30 @@ class MedienWatcher:
             return
         self._stopp.clear()
         self._aufgewacht.clear()
+        self._wiederkehr_behandelt = False
 
         # Skip-Regel (bindend): Medienstamm-Pruefung VOR allem anderen —
         # weder Watcher noch irgendein Scan laufen gegen einen fehlenden
         # Stamm, folglich kann dabei auch nichts als deleted_soft
-        # eingestuft werden.
-        if not os.path.isdir(self.media_path):
+        # eingestuft werden. Stattdessen: event-basierte Recovery
+        # (ADR-0012) — Eltern-Observer aufbauen, um das Wiederauftauchen
+        # des Stamms zu bemerken (kein Polling!).
+        if not os.path.isdir(self.ziele.media_path):
             self.status = STATUS_MEDIENSTAMM_FEHLT
-            RESILIENZ_LOGGER.warning(
+            # EINE Situations-Warnung des Start-Falls (der RESCAN-Fall
+            # warnt im Kern, app.medienstamm) — kein doppelter Block
+            # mehr im Watcher-Modul (Remediation 2026-12-07, ADR-0012):
+            logging.getLogger("ice.resilienz").warning(
                 "MEDINSTAMM_FEHLT Nutzer=watcher Album='-' Medienpfad=%s"
                 " (Watcher-Skip, kein Scan, kein Soft-Delete)",
-                self.media_path,
+                self.ziele.media_path,
             )
+            LOGGER.info(
+                "WATCHER_WARTET_AUF_STAMM Medienpfad=%s (Recovery via"
+                " Eltern-Observer, kein Polling — ADR-0012)",
+                self.ziele.media_path,
+            )
+            self._installiere_eltern_observer()
             return
 
         if not WATCHDOG_VERFUEGBAR:
@@ -188,15 +203,22 @@ class MedienWatcher:
             LOGGER.warning(
                 "WATCHER_DEGRADIERT Grund=watchdog-fehlt Medienpfad=%s"
                 " (manueller/naechtlicher Rescan bleibt aktiv)",
-                self.media_path,
+                self.ziele.media_path,
             )
             return
 
+        self._aktivieren()
+
+    def _aktivieren(self) -> None:
+        """Montiert Stamm-Observer + Worker und setzt den Start-/Nachhol-
+        Abgleich auf. GEMEINSAMER Pfad von start() UND Recovery — nur
+        rufen, wenn der Medienstamm bewusst als Verzeichnis existiert.
+        """
         try:
             self._observer = Observer()
             self._observer.schedule(
                 _EreignisSammler(self._markiere_ereignis),
-                self.media_path,
+                self.ziele.media_path,
                 recursive=True,
             )
             self._observer.start()
@@ -204,13 +226,13 @@ class MedienWatcher:
             self.status = STATUS_DEGRADIERT
             LOGGER.exception(
                 "WATCHER_DEGRADIERT Grund=start-fehlgeschlagen Medienpfad=%s",
-                self.media_path,
+                self.ziele.media_path,
             )
             return
 
-        # Neustartsicherheit (Issue #13): verpasste Aenderungen beim
-        # Start durch einmaligen Voll-Abgleich nachziehen — einfach ein
-        # syntetisches Ereignis setzen; der Worker behandelt es wie
+        # Neustartsicherheit (Issue #13) UND Recovery-Nachhol-Scan
+        # (ADR-0012): verpasste Aenderungen durch einmaligen Voll-Abgleich
+        # nachziehen — synthetisches Ereignis; der Worker behandelt es wie
         # jedes andere (und der Ingest ist idempotent).
         self._markiere_ereignis()
 
@@ -224,12 +246,13 @@ class MedienWatcher:
         self.status = STATUS_AKTIV
         LOGGER.info(
             "WATCHER_AKTIV Medienpfad=%s Debounce=%.2fs",
-            self.media_path,
+            self.ziele.media_path,
             self.debounce_sekunden,
         )
 
     def stop(self) -> None:
-        """Faehrt Observer + Worker sauber herunter (kein Thread-Leak)."""
+        """Faehrt Observer + Eltern-Observer + Worker sauber herunter."""
+        self._beende_eltern_observer()
         if not self._gestartet:
             # Auch nach degrade/skip moegliche Rest-Observer entsorgen.
             if self._observer is not None:
@@ -254,7 +277,89 @@ class MedienWatcher:
             self._observer = None
         self._gestartet = False
         self.status = STATUS_GESTOPPT
-        LOGGER.info("WATCHER_GESTOPPT Medienpfad=%s", self.media_path)
+        LOGGER.info("WATCHER_GESTOPPT Medienpfad=%s", self.ziele.media_path)
+
+    # ------------------------------------------------------------------
+    # Event-basierte Recovery (ADR-0012)
+    # ------------------------------------------------------------------
+
+    def _installiere_eltern_observer(self) -> None:
+        """Belegt das ELTERNVERZEICHNIS des Medienstamms mit einem zweiten
+        Watch. Kante (ADR-0012, bewusst dokumentiert): Existiert auch das
+        Elternverzeichnis nicht, bleibt der Degrade mit Warnlog — Recovery
+        erst beim naechsten Lifespan-Neustart.
+        """
+        if not WATCHDOG_VERFUEGBAR:
+            LOGGER.warning(
+                "WATCHER_RECOVERY_BLOCKIERT Grund=watchdog-fehlt"
+                " Medienpfad=%s (Eltern-Observer unmoeglich; Recovery"
+                " erst beim naechsten Lifespan-Neustart, ADR-0012)",
+                self.ziele.media_path,
+            )
+            return
+        eltern = os.path.dirname(self.ziele.media_path.rstrip("/"))
+        if not eltern or not os.path.isdir(eltern):
+            LOGGER.warning(
+                "WATCHER_RECOVERY_BLOCKIERT Grund=eltern-fehlt"
+                " Elternpfad=%s Medienpfad=%s (Eltern-Observer unmoeglich;"
+                " Recovery erst beim naechsten Lifespan-Neustart, ADR-0012)",
+                eltern or "-",
+                self.ziele.media_path,
+            )
+            return
+        try:
+            self._eltern_observer = Observer()
+            self._eltern_observer.schedule(
+                _ElternStammWaechter(self._pruefe_medienstamm_rueckkehr),
+                eltern,
+                recursive=False,
+            )
+            self._eltern_observer.start()
+        except Exception:
+            self._eltern_observer = None
+            LOGGER.exception(
+                "WATCHER_RECOVERY_BLOCKIERT Grund=eltern-observer-fehlgeschlagen"
+                " Elternpfad=%s (Recovery erst beim naechsten"
+                " Lifespan-Neustart, ADR-0012)",
+                eltern,
+            )
+
+    def _pruefe_medienstamm_rueckkehr(self) -> None:
+        """Callback des Eltern-Observers: KONDITIONAL, nicht blind.
+
+        Greift nur, wenn der Medienstamm zuvor fehlte (Status
+        'medienstamm-fehlt'); der Rueckkehr-Beweis ist AUSCHLIESSLICH
+        ``os.path.isdir(MEDIA_PATH)`` — egal, ob Created/Moved/etc.
+        das Ereignis war. Danach: einmalig (!) Stamm-Observer wieder
+        registrieren + Nachhol-Abgleich und den Eltern-Observer abbauen.
+        """
+        if self.status != STATUS_MEDIENSTAMM_FEHLT:
+            return  # aktiv/degradiert/gestoppt: kein Blind-Rescan
+        if not os.path.isdir(self.ziele.media_path):
+            return  # Ereignis beweist nichts — Beweis ist isdir
+        with self._sperre:
+            if self._wiederkehr_behandelt:
+                return
+            self._wiederkehr_behandelt = True
+        LOGGER.info(
+            "WATCHER_RECOVERY Medienpfad=%s wieder verfuegbar —"
+            " Stamm-Observer (re-)registriert, Nachhol-Abgleich folgt"
+            " (ADR-0012)",
+            self.ziele.media_path,
+        )
+        self._beende_eltern_observer()
+        self._aktivieren()
+
+    def _beende_eltern_observer(self) -> None:
+        """Baut den Eltern-Observer ab (nach Recovery/beim Stop)."""
+        if self._eltern_observer is None:
+            return
+        try:
+            self._eltern_observer.stop()
+            self._eltern_observer.join(timeout=5)
+        except Exception:
+            LOGGER.debug("WATCHER_STOP Eltern-Observer bereits weg")
+        self._eltern_observer = None
 
     # ------------------------------------------------------------------
     # Ereignis- & Worker-Mechanik (Debounce/Batching)
@@ -297,45 +402,27 @@ class MedienWatcher:
                 # Ein gescheiterter Rescan darf den Worker nicht
                 # beenden — naechstes Ereignis versucht erneut.
                 LOGGER.exception(
-                    "WATCHER_RESCAN_FEHLGESCHLAGEN Medienpfad=%s", self.media_path
+                    "WATCHER_RESCAN_FEHLGESCHLAGEN Medienpfad=%s",
+                    self.ziele.media_path,
                 )
 
     # ------------------------------------------------------------------
-    # Produktiver Rescan (nutzt die BESTEHENDE Scanner-/Ingest-Logik)
+    # Produktiver Rescan (allein via guarded_rescan-Kern, ADR-0012)
     # ------------------------------------------------------------------
 
     def _rescan_einmal(self) -> dict[str, int]:
-        """Fuehrt einen Vollscan + idempotenten Ingest aus.
+        """Fuehrt einen Vollscan + idempotenten Ingest aus — komplett
+        ueber den Kern (isdir-Guard bindend, Statistik-Log
+        RESCAN_STATISTIK auf ice.resilienz, Warnung MEDINSTAMM_FEHLT
+        Platzhalter-getrieben).
 
-        Skip-Regel (bindend): Die isdir-Pruefung laeuft VOR jeder
-        Aktion — gegen einen fehlenden Medienstamm (LUKS unmountet)
-        wird weder gescannt noch etwas als deleted_soft eingestuft;
-        der Scan wäre sonst ein "scheinbar leerer" Durchlauf, der den
-        ganzen Bestand weich loescht (Mount-vorher-Regel, cf. 988625b).
+        Skip (Rueckgabe {}): gegen einen fehlenden Medienstamm (LUKS
+        unmountet) wird weder gescannt noch etwas als deleted_soft
+        eingestuft (Mount-vorher-Regel, cf. 988625b); zusaetzlich kehrt
+        der Watcher in den Degrade mit wartendem Eltern-Observer zurueck.
         """
-        if not os.path.isdir(self.media_path):
+        statistik = guarded_rescan(self.ziele, "watcher")
+        if statistik is None:
             self.status = STATUS_MEDIENSTAMM_FEHLT
-            RESILIENZ_LOGGER.warning(
-                "MEDINSTAMM_FEHLT Nutzer=watcher Album='-' Medienpfad=%s"
-                " (Rescan-Skip, kein Scan, kein Soft-Delete)",
-                self.media_path,
-            )
             return {}
-        conn = open_database(self.db_path)
-        try:
-            ensure_schema(conn)
-            gescannt = scan_images(self.media_path)
-            statistik = ingest(gescannt, conn, root=self.media_path)
-            conn.commit()
-        finally:
-            conn.close()
-        self.scanzaehler += 1
-        self.zuletzt_statistik = statistik
-        RESILIENZ_LOGGER.info(
-            "WATCHER_RESCAN Medienpfad=%s added=%d updated=%d deleted_soft=%d",
-            self.media_path,
-            statistik["added"],
-            statistik["updated"],
-            statistik["deleted_soft"],
-        )
         return statistik

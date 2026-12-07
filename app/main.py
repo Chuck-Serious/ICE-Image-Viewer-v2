@@ -22,13 +22,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """
     cfg = settings if settings is not None else load_config()
 
-    # Medien-Watcher (Ticket #13, ADR-0010): Instanz entsteht bei der
+    # Medien-Watcher (Ticket #13, ADR-0010/0012): Instanz entsteht bei der
     # App-Erzeugung (Status fuer /healthz jederzeit ablesbar), der
     # Start/Stop passiert im Lifespan-Hook. start() crasht niemals
-    # (Graceful Degrade, siehe app/medien_watcher.py).
+    # (Graceful Degrade, siehe app/medien_watcher.py); fehlt der
+    # Medienstamm, wartet die event-basierte Recovery (Eltern-Observer).
     from app.medien_watcher import MedienWatcher
+    from app.medienstamm import Medienziele
 
-    medien_watcher = MedienWatcher(cfg.media_path, cfg.db_path)
+    medien_watcher = MedienWatcher(
+        Medienziele(media_path=cfg.media_path, db_path=cfg.db_path))
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
