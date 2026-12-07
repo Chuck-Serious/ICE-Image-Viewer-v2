@@ -465,10 +465,19 @@
     zustand.geplantDatumsWert = null;
   }
 
-  /* ── Favorit-Umschaltung (TB-6; TB-27a wiederverwendet) ──────────────────
-     GENAU EIN Ort der Favorit-Logik: Die Checkbox hört auf change; die
-     Tastatur ('f') setzt dieselbe Checkbox und fährt denselben Codepfad
-     (kein duplizierter POST, identisches optimistisches UI). */
+  /* ── Favorit-Umschaltung (TB-6; wiederverwendet von TB-27a und TB-27b) ────
+     GENAU EIN Ort der Favorit-Logik: schalteFavorit postet /favorite
+     (optimistisches UI, Rollback bei Fehler). Die Bedien-Brücke darunter
+     flippt die Checkbox und feuert deren change-Event — der Handler
+     läuft dadurch für Checkbox, Taste 'f' UND Maus-Doppelklick. */
+  function schalteFavoritPerTastatur() {
+    if (!aktuellerTreffer()) return; // Leerzustand: kein Blind-Toggle
+    ELEMENT["md-favorit"].checked = !ELEMENT["md-favorit"].checked;
+    ELEMENT["md-favorit"].dispatchEvent(new Event("change"));
+  }
+
+  ELEMENT["md-favorit"].addEventListener("change", schalteFavorit);
+
   async function schalteFavorit() {
     const item = aktuellerTreffer();
     if (!item) return;
@@ -482,22 +491,11 @@
         favorited: antwort.favorited,
       });
       ELEMENT["md-favorit"].checked = antwort.favorited;
-      // Rückmeldung auch, wenn die Metadaten-Zone gerade ZU ist (Tastatur):
       zeigeToast(antwort.favorited ? TEXTE.favorit_an : TEXTE.favorit_aus);
     } catch (fehler) {
       if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
-      ELEMENT["md-favorit"].checked = !vormals; // auf alten Bestand zurücksetzen
+      ELEMENT["md-favorit"].checked = !vormals;
     }
-  }
-
-  ELEMENT["md-favorit"].addEventListener("change", schalteFavorit);
-
-  // Tastaturvariante ('f', TB-27a): Checkbox auf den Zielwert und die
-  // GEWERKTE Semantik der bestehenden Favorit-Aktion fahren lassen.
-  function schalteFavoritPerTastatur() {
-    if (!aktuellerTreffer()) return; // Leerzustand: kein Bild, kein Toggle
-    ELEMENT["md-favorit"].checked = !ELEMENT["md-favorit"].checked;
-    void schalteFavorit();
   }
 
   ELEMENT["dreh-buttons"].addEventListener("click", async (ereignis) => {
@@ -813,20 +811,16 @@
     ELEMENT["bild-aktuell"].addEventListener(art, () => { ziehLetztposition = null; });
   }
 
-  // Favorit-Toggle: WEITERLEITUNG an die TB-6-Aktion (locate & call,
-  // NIE duplicate) — Checkbox flippen, change-Event lässt den bestehenden
-  // Optimistic-Update/Rollback-Handler laufen.
-  function schalteFavorit() {
-    if (!aktuellerTreffer()) return; // Leerzustand: kein Blind-Toggle
-    ELEMENT["md-favorit"].checked = !ELEMENT["md-favorit"].checked;
-    ELEMENT["md-favorit"].dispatchEvent(new Event("change"));
-  }
-
+  // Favorit-Toggle per Doppelklick: WEITERLEITUNG an DIE TB-6-Aktion —
+  // die Brücken-function schalteFavoritPerTastatur (siehe Favorit-Block
+  // oben) flippt ELEMENT["md-favorit"] und feuert change; Optimistic-Update
+  // und Rollback bleiben allein im change-Handler (locate & call, NIE
+  // duplicate POST).
   function beiDoppelklick() {
     // Burst-während-Drag: Summe der Zwischenbewegungen über der
     // Schwelle → das war ein Ziehen, kein Klick-Paar (wie existing threshold).
     if (ziehStrecke > PDMOVE) return;
-    schalteFavorit();
+    schalteFavoritPerTastatur();
   }
   ELEMENT["bild-aktuell"].addEventListener("dblclick", beiDoppelklick);
 
