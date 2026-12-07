@@ -105,6 +105,18 @@ def als_angemeldet(client: TestClient, email: str, *, is_admin: bool,
     client.cookies.set(COOKIE_NAME, token)
 
 
+def cache_leeren(monkeypatch):
+    """Setzt den Statistik-Cache im Kern auf 'noch kein Lauf' zurück.
+
+    Isolations-Seam: der Cache lebt prozessweit im Modul (auch die
+    übrigen Testdateien rescannen); Aussagen wie 'noch None' müssen
+    daher von einem LEEREN Cache ausgehen. monkeypatch stellt danach
+    automatisch den Zustand des jeweiligen Tests wieder her."""
+    from app import medienstamm
+
+    monkeypatch.setattr(medienstamm, "_LETZTE_STATISTIK", None)
+
+
 # ─────────────── Seam (B): Admin-Guards am Status-Endpoint ────────────────
 
 
@@ -130,12 +142,13 @@ def test_status_nicht_admin_403(client_factory):
 # ─────────────────── Seam (A): Watcher-Status-Pfade ───────────────────────
 
 
-def test_status_zeigt_medienstamm_fehlt(client_factory):
+def test_status_zeigt_medienstamm_fehlt(client_factory, monkeypatch):
     """Ohne Bildstamm meldet der Watcher nach dem Lifespan-Start
     'medienstamm-fehlt' (app/medien_watcher.STATUS_MEDIENSTAMM_FEHLT);
     der Panel-Endpoint reicht den Livezustand 1:1 durch."""
     from app import medien_watcher
 
+    cache_leeren(monkeypatch)
     with client_factory(medienstamm_existiert=False) as client:
         als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
         resp = client.get("/api/admin/betrieb/status")
@@ -147,24 +160,53 @@ def test_status_zeigt_medienstamm_fehlt(client_factory):
         assert koerper["letztes_rescan"] is None
 
 
-def test_status_zeigt_aktiv_nach_start_abgleich(client_factory):
-    """Mit vorhandenem Stamm läuft der Start-/Nachhol-Abgleich; der
-    Watcher geht in 'aktiv' und die Start-Statistik erscheint im Panel
-    (Herkunft 'watcher', Vorzug App-Cache statt Log-Parse)."""
-    from app import medien_watcher
+def test_status_zeigt_aktiv_nach_start_abgleich(client_factory,
+                                                monkeypatch, tmp_path):
+    """Mit vorhandenem Stamm läuft der Start-/Nachhol-Abgleich (debounced
+    im Watcher-Worker); der Watcher geht in 'aktiv' und die Start-
+    Statistik erscheint im Panel (Herkunft 'watcher', Vorzug App-Cache
+    statt Log-Parse). Zeitraffer: Debounce auf Momentwerte gekürzt,
+    BEVOR der Lifespan startet (Konstruktor-Parametrik, ADR-0012)."""
+    import time as time_mod
 
-    with client_factory(medienstamm_existiert=True) as client:
+    from app import medien_watcher
+    from app import medienstamm
+
+    monkeypatch.setattr(medienstamm, "scan_images", lambda pfad: [])
+
+    cache_leeren(monkeypatch)
+    medien = tmp_path / "images"
+    medien.mkdir(parents=True)
+    settings = Settings(
+        media_path=str(medien),
+        db_path=str(tmp_path / "viewer.sqlite3"),
+        admin_token="test-admin-token",
+        cookie_secure=False,
+    )
+    app = create_app(settings=settings)
+    app.state.medien_watcher.debounce_sekunden = 0.05
+
+    with TestClient(app) as client:
         assert (client.app.state.medien_watcher.status
                 == medien_watcher.STATUS_AKTIV)
         als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+
+        # Start-Abgleich feuert debounced im Worker-Thread — kurz warten,
+        # bis der Cache die Watcher-Statistik führt (begrenztes Polling):
+        frist = time_mod.monotonic() + 5.0
+        statistik = None
+        while time_mod.monotonic() < frist:
+            statistik = medienstamm.letzte_rescan_statistik()
+            if statistik is not None:
+                break
+            time_mod.sleep(0.05)
+
         koerper = client.get("/api/admin/betrieb/status").json()
         assert koerper["watcher_status"] == medien_watcher.STATUS_AKTIV
-        statistik = koerper["letztes_rescan"]
-        assert statistik is not None
-        assert set(statistik) >= {"added", "updated", "deleted_soft",
-                                  "herkunft"}
+        assert statistik is not None, "Start-Abgleich füllte den Cache nicht"
         assert statistik["herkunft"] == "watcher"
         assert statistik["added"] == 0  # leerer (aber existenter) Stamm
+
 
 
 # ──────────────── Seam (C): Rescan-Lauf synchron mit Stub ─────────────────

@@ -23,6 +23,8 @@ geloescht). Die isdir-Pruefung laeuft VOR jeder Aktion.
 
 import logging
 import os
+import threading
+from datetime import datetime, timezone
 from typing import NamedTuple
 
 from app.catalog import ensure_schema, ingest
@@ -120,4 +122,43 @@ def guarded_rescan(ziele: Medienziele, herkunft: str) -> dict[str, int] | None:
         statistik["deleted_soft"],
         ziele.media_path,
     )
+    _merke_statistik(statistik, herkunft)
     return statistik
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Statistik-Cache (TB-19e, Issue #23): die letzte RESCAN_STATISTIK als
+# App-naher Prozess-Cache — bewusst HIER im Kern statt Log-Parse, denn
+# guarded_rescan ist DER alleinige Mutationspfad aller drei Herkünfte
+# (serve/watcher/cli, ADR-0012); CLI/Watcher laufen außerhalb der App, ein
+# Cache an der Mutationsstelle erfasst alle Läufe einheitlich. Mutex-
+# geschützt (Watcher-Thread vs. Serve-Request) und als Snapshot (Kopie +
+# Herkunft + Zeitpunkt) gehalten, damit die Rückgabe von guarded_rescan
+# ihr reines {added, updated, deleted_soft}-Contract behält.
+# ──────────────────────────────────────────────────────────────────────────
+
+_STATISTIK_SPERRE = threading.Lock()
+_LETZTE_STATISTIK: dict | None = None
+
+
+def _merke_statistik(statistik: dict[str, int], herkunft: str) -> None:
+    """Snapshots die RESCAN_STATISTIK in den Prozess-Cache (siehe oben)."""
+    global _LETZTE_STATISTIK
+    snapshot = {
+        "added": statistik["added"],
+        "updated": statistik["updated"],
+        "deleted_soft": statistik["deleted_soft"],
+        "herkunft": herkunft,
+        "zeitpunkt": datetime.now(timezone.utc).isoformat(),
+    }
+    with _STATISTIK_SPERRE:
+        _LETZTE_STATISTIK = snapshot
+
+
+def letzte_rescan_statistik() -> dict | None:
+    """Letzte gecachte RESCAN_STATISTIK (added/updated/deleted_soft +
+    herkunft/zeitpunkt) oder None, wenn noch kein Lauf erfolgte."""
+    with _STATISTIK_SPERRE:
+        if _LETZTE_STATISTIK is None:
+            return None
+        return dict(_LETZTE_STATISTIK)

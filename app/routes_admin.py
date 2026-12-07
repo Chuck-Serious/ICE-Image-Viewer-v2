@@ -12,6 +12,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 from app.deps import get_connection
+from app.guards import require_admin as _guards_require_admin
+from app.medienstamm import letzte_rescan_statistik
 from app.routes_auth import normalisiere_email, sitzung_aus_cookie
 from app.routes_web import statik_version, vorlagen
 from app.schema import FLAG_COLUMNS
@@ -125,6 +127,49 @@ def panel_grundgeruest(request: Request, conn=Depends(get_connection)):
         name="admin.html",
         context={"statik_v": statik_version()},
     )
+
+
+# ══════════ Betriebsbereich-API (TB-19e, Issue #23, W0.5) ══════════
+#
+# EIGENER Router, bewusst getrennt vom Header-Gate-API-Router oben UND
+# vom Panel-Seiten-Router: Der Betriebsbereich spricht die REGULÄRE
+# Portal-Sitzung an (Gerätetoken-Cookie) und borgt deshalb den
+# sessionbasierten Admin-Guard aus app.guards (401 ohne/ungültige
+# Session, 403 für Nicht-Admins — bestehende Guards, ADR-0003; bewusst
+# ALIAS-importiert, weil dieses Modul bereits den X-Admin-Token-Gate
+# require_admin trägt). Keine Umbenennungen, eigener Abschnitt für den
+# Serien-Merge mit TB-19b (dieselbe Datei, anderes Thema).
+#
+# Der Rescan selbst läuft WEITERHIN über den existierenden Endpoint
+# POST /api/admin/rescan (routes_catalog, guarded_rescan-Kern) — hier
+# entsteht KEIN zweiter Mutationspfad (ADR-0012). Nur die Status-
+# Ablesezelle ist neu.
+betrieb_router = APIRouter(
+    prefix="/api/admin/betrieb",
+    tags=["Admin"],
+    dependencies=[Depends(_guards_require_admin)],
+)
+
+
+@betrieb_router.get("/status")
+def betriebsstatus(request: Request) -> dict:
+    """Watcher-Livezustand + letzte RESCAN_STATISTIK (TB-19e, Issue #23).
+
+    - watcher_status: 1:1-Durchreichung von app.state.medien_watcher
+      (.status: 'aktiv'/'medienstamm-fehlt'/'degradiert-watchdog-fehlt'/
+      'gestoppt', Objektmodell app/medien_watcher.py). Fehlte das State-
+      Attribut (entartete Testaufbauten), antwortet 'unbekannt'.
+    - letztes_rescan: Snapshot aus dem App-nahen Cache im guarded_rescan-
+      Kern (app.medienstamm.letzte_rescan_statistik — KEIN Log-Parse),
+      None solange kein Lauf erfolgte.
+    """
+    watcher = getattr(request.app.state, "medien_watcher", None)
+    return {
+        "watcher_status": (
+            watcher.status if watcher is not None else "unbekannt"
+        ),
+        "letztes_rescan": letzte_rescan_statistik(),
+    }
 
 
 class NewUserIn(BaseModel):

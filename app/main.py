@@ -92,6 +92,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.routes_admin import panel_router
     app.include_router(panel_router)
 
+    # Betriebsbereich-API (TB-19e, Issue #23, W0.5): Watcher-Status +
+    # RESCAN_STATISTIK-Ablesezelle; sessionbasiert (app.guards.require_admin),
+    # Rescan selbst bleibt beim existierenden /api/admin/rescan-Endpoint.
+    from app.routes_admin import betrieb_router
+    app.include_router(betrieb_router)
+
     # Nutzerzustand Gesehen/Favorit (TB-6, ADR-0006, additive Einbindung):
     from app.routes_views import router as views_router
     app.include_router(views_router)
