@@ -86,6 +86,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.routes_admin import router as admin_router
     app.include_router(admin_router)
 
+    # Admin-Panel-SEITE (TB-19a, Issue #19): eigener Router, da die /admin-
+    # API den Header-Token-Gate routerweit trägt; die Seite nutzt die
+    # reguläre Session (Konventionsentscheid steht in routes_admin.py).
+    from app.routes_admin import panel_router
+    app.include_router(panel_router)
+
     # Nutzerzustand Gesehen/Favorit (TB-6, ADR-0006, additive Einbindung):
     from app.routes_views import router as views_router
     app.include_router(views_router)

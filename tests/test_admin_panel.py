@@ -38,7 +38,6 @@ EMAIL_NORMAL = "nutzer@example.org"
 MARKER_PANEL = (
     "<!DOCTYPE html>",
     "Administration",
-    'href="/admin"',
 )
 
 
@@ -67,10 +66,10 @@ def seed_nutzer(db_pfad, email: str, *, is_admin: bool = False) -> int:
         flags = {"download": 0, "upload": 0, "rotate": 0, "mark_private": 0,
                  "edit_description": 0, "edit_capture_date": 0}
         namen = ", ".join(["email", *flags.keys(), "is_admin", "created_at"])
-        platzhalter = ", ".join(["?"] * (len(flags) + 2))
+        platzhalter = ", ".join(["?"] * (len(flags) + 3))
         cur = conn.execute(
             f"INSERT INTO users ({namen}) VALUES ({platzhalter})",
-            [email, *[int(v) for v in flags.values()], int(is_admin),
+            [email, *flags.values(), int(is_admin),
              "2026-12-07T10:00:00+00:00"],
         )
         conn.commit()

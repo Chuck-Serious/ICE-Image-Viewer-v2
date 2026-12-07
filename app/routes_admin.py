@@ -8,10 +8,12 @@ Admin-Authentifizierung folgt in TB-3.
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 from app.deps import get_connection
-from app.routes_auth import normalisiere_email
+from app.routes_auth import normalisiere_email, sitzung_aus_cookie
+from app.routes_web import statik_version, vorlagen
 from app.schema import FLAG_COLUMNS
 from app.security import generate_invite_code, invite_expiry, tokens_match
 
@@ -82,6 +84,47 @@ def approve_freigeben(payload: EmailIn, conn=Depends(get_connection)) -> dict:
     )
     conn.commit()
     return {"email": email, "code": code}
+
+
+# ══════════════ Admin-Panel-SEITE (TB-19a, Issue #19, W0.4) ══════════════
+#
+# Eigener Router, weil der obige API-Router PREFIX-seitig den Header-Gate
+# require_admin (X-Admin-Token, serverseitige Automatisierung) trägt –
+# die Panel-Seite verwendet hingegen die REGULÄRE Sitzung des Portals
+# (Gerätetoken-Cookie, aufgelöst via sitzung_aus_cookie; KEINE zweite
+# Session-Art, W0.4: „gleiche Auth-Infrastruktur“).
+#
+# KONVENTIONS-ENTSCHEID TB-19a (dokumentiert, Issue #19):
+# - keine/ungültige Session  → 303 Redirect auf '/' (Anmeldemaske).
+#   Begründung: Für eine BROWSER-Seite ist der Redirect das Pendant zum
+#   401 der API – der FE-Handler (viewer.js) landet bei 401 ohnehin auf
+#   der Anmeldemaske; wir ersparen ihm den Umweg über einen JSON-Fehler.
+# - gültige Session, is_admin = 0 → 404 mit DEMSELBEN Körper wie eine
+#   unbekannte Route ({'detail': 'Not Found'}). Begründung: Issue-Konvention
+#   „keine Infoleak – gleiche Antwort wie unbekannte Route“: Nicht-Admins
+#   erfahren weder Existenz noch Status des Panels. (Eine bloße 403 würde
+#   dagegen verraten, dass /admin existiert.) Die Guards-Konvention 401/403
+#   (guards.require_admin) bleibt für die API-Endpoints unverändert.
+panel_router = APIRouter(include_in_schema=False)
+
+
+@panel_router.get("/admin", response_class=HTMLResponse)
+def panel_grundgeruest(request: Request, conn=Depends(get_connection)):
+    """Admin-Panel als leerer Wirt (TB-19a): Kopf, Navigation, Slots.
+
+    Den konkreten Kriterienentscheid (Redirect vs. 404 vs. 403) siehe
+    Modulkommentar oberhalb von panel_router.
+    """
+    sitzung = sitzung_aus_cookie(request, conn)
+    if sitzung is None:
+        return RedirectResponse(url="/", status_code=303)
+    if not sitzung["is_admin"]:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return vorlagen.TemplateResponse(
+        request=request,
+        name="admin.html",
+        context={"statik_v": statik_version()},
+    )
 
 
 class NewUserIn(BaseModel):
