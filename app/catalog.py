@@ -13,6 +13,7 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 
+from app.exif_ops import exiftool_da, get_datetime_original
 from app.media_scan import album_of
 from app.views_state import ensure_views_schema
 
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS images (
     album       TEXT NOT NULL,
     mtime       REAL,
     taken_at    TEXT,
+    aufgenommen  TEXT,
     scanned_at  TEXT,
     deleted_at  TEXT
 );
@@ -45,13 +47,59 @@ CREATE TABLE IF NOT EXISTS private_marks (
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
-    """Legt Tabellen/Indizes an (idempotent, CREATE IF NOT EXISTS)."""
+    """Legt Tabellen/Indizes an (idempotent, CREATE IF NOT EXISTS).
+
+    TB-7b (#37): das Aufnahmedatum ``aufgenommen`` kommt zusaetzlich als
+    ISOLIERTER ALTER-Block herein — bestehende Installationen werden
+    datenerhaltend nachgeruestet (Stil-Rubrik app/schema.py).
+    """
     conn.executescript(SCHEMA_SQL)
+    _rueste_aufgenommen_nach(conn)
+
+
+#: TB-7b (#37): Spalten-Nachruestung der images-Tabelle, Format wie in
+#: app/schema.py (_NACHTRAEGLICHE_SPALTEN): (Spaltenname, SQL-Typdefinition).
+#: Semantik: DateTimeOriginal je Datei, TEXT, ISO-8601 (naiv); NULL =
+#: kein EXIF-Wert (PNG ohne EXIF bleibt legitim, Anzeige '-').
+_AUFNAHME_SPALTEN_IMAGES: tuple[tuple[str, str], ...] = (
+    ("aufgenommen", "TEXT"),
+)
+
+
+def _rueste_aufgenommen_nach(conn: sqlite3.Connection) -> None:
+    """TB-7b (#37): images.aufgenommen datenerhaltend nachruesten.
+
+    Idempotent per PRAGMA table_info — frische Datenbanken tragen die
+    Spalte schon im CREATE oben, hier bleibt der Lauf wirkungslos.
+    """
+    vorhandene = {
+        zeile[1] for zeile in conn.execute("PRAGMA table_info(images)")
+    }
+    for name, typdefinition in _AUFNAHME_SPALTEN_IMAGES:
+        if name not in vorhandene:
+            conn.execute(
+                f"ALTER TABLE images ADD COLUMN {name} {typdefinition}"
+            )
 
 
 def _jetzt_iso() -> str:
     """UTC-Zeitstempel im ISO-Format."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _lese_aufnahme(datei: str | None) -> str | None:
+    """DateTimeOriginal je Datei lesen (TB-7b #37); Lesefehler -> None.
+
+    Kein einziges Dateiproblem darf den Ingest sprengen: exiftool-Fehler
+    (korrupte Bytes, Kommando-Niete) tauchen als NULL durch — der
+    naechste Rescan versucht es ohnehin wieder.
+    """
+    if datei is None:
+        return None
+    try:
+        return get_datetime_original(datei)
+    except RuntimeError:
+        return None
 
 
 def ingest(
@@ -71,14 +119,25 @@ def ingest(
 
     root (optional): Wenn gesetzt, wird mtime je Datei mitgeschrieben;
     ohne root bleibt mtime NULL (Scan-Signatur liefert nur Pfade).
+
+    TB-7b (#37) Aufnahmedatum-Readout: Beim Ingest liest exiftool
+    DateTimeOriginal je Datei EINMAL und schreibt ``aufgenommen``
+    (ISO-8601) — neu angelegte Zeilen, strukturelle Updates (mtime/
+    Album/Reaktivierung) sowie Altbestand mit NULL ("Nacht-Rescan
+    fuellt NULLs auf"); NULL-Ergebnis (kein EXIF, defekte Lesung)
+    bleibt legitim und kostet den Retry beim naechsten Rescan.
     """
     ensure_schema(conn)
     jetzt = _jetzt_iso()
 
+    #: exiftool eine Verbindungsperiode lang nur nutzen, wenn es
+    #: vorhanden ist UND es Dateien zu lesen gibt (root gesetzt).
+    durft_lesen = root is not None and exiftool_da()
+
     bestaand: dict[str, tuple] = {
         zeile[0]: zeile[1:]
         for zeile in conn.execute(
-            "SELECT path_rel, album, mtime, deleted_at FROM images"
+            "SELECT path_rel, album, mtime, deleted_at, aufgenommen FROM images"
         )
     }
 
@@ -88,28 +147,46 @@ def ingest(
         gescannt.add(path_rel)
         album = album_of(path_rel)
         mtime: float | None = None
+        datei: str | None = None
         if root is not None:
+            datei = os.path.join(root, *path_rel.split("/"))
             try:
-                mtime = os.stat(os.path.join(root, *path_rel.split("/"))).st_mtime
+                mtime = os.stat(datei).st_mtime
             except OSError:
                 mtime = None
         alt = bestaand.get(path_rel)
+        aufnahme: str | None = None
+        lies_aufnahme = (
+            durft_lesen
+            and datei is not None
+            and (alt is None or mtime != (alt[1] if alt else None)
+                 or (alt[3] if alt else None) is None)
+        )
+        if lies_aufnahme:
+            aufnahme = _lese_aufnahme(datei)
         if alt is None:
             conn.execute(
-                "INSERT INTO images (path_rel, album, mtime, scanned_at)"
-                " VALUES (?, ?, ?, ?)",
-                (path_rel, album, mtime, jetzt),
+                "INSERT INTO images (path_rel, album, mtime, scanned_at,"
+                " aufgenommen) VALUES (?, ?, ?, ?, ?)",
+                (path_rel, album, mtime, jetzt, aufnahme),
             )
             added += 1
             continue
-        album_alt, mtime_alt, deleted_alt = alt
+        album_alt, mtime_alt, deleted_alt, aufnahme_alt = alt
         if album_alt != album or mtime != mtime_alt or deleted_alt is not None:
             conn.execute(
                 "UPDATE images SET album = ?, mtime = ?, scanned_at = ?,"
-                " deleted_at = NULL WHERE path_rel = ?",
-                (album, mtime, jetzt, path_rel),
+                " deleted_at = NULL, aufgenommen = ? WHERE path_rel = ?",
+                (album, mtime, jetzt, aufnahme, path_rel),
             )
             updated += 1
+        elif aufnahme is not None and aufnahme != aufnahme_alt:
+            # Stiller Backfill (NULL-Auffuellung), ohne den updated-Zaehler
+            # zu verruecken — Struktur bleibt, nur Indexinhalt reichert sich.
+            conn.execute(
+                "UPDATE images SET aufgenommen = ? WHERE path_rel = ?",
+                (aufnahme, path_rel),
+            )
 
     # Soft-Delete: indizierte, aktive Bilder, die der Scan nicht mehr sieht.
     fehlend = [(p,) for p in bestaand if p not in gescannt and bestaand[p][2] is None]
@@ -253,7 +330,7 @@ def list_images_page(
     ).fetchone()[0]
     offset = (page - 1) * page_size
     zeilen = conn.execute(
-        "SELECT i.path_rel, i.album, i.taken_at FROM images i"
+        "SELECT i.path_rel, i.album, i.taken_at, i.aufgenommen FROM images i"
         " WHERE i.album = ? AND i.deleted_at IS NULL" + filter_sql +
         " ORDER BY i.path_rel LIMIT ? OFFSET ?",
         (album, *filter_params, page_size, offset),
@@ -264,8 +341,8 @@ def list_images_page(
         "page_size": page_size,
         "total": gesamt,
         "items": [
-            {"path_rel": p, "album": a, "taken_at": t}
-            for p, a, t in zeilen
+            {"path_rel": p, "album": a, "taken_at": t, "aufgenommen": auf}
+            for p, a, t, auf in zeilen
         ],
     }
 
@@ -277,7 +354,7 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
     private_marks, ADR-0006).
     """
     zeile = conn.execute(
-        "SELECT id, path_rel, album, taken_at FROM images"
+        "SELECT id, path_rel, album, taken_at, aufgenommen FROM images"
         " WHERE path_rel = ? AND deleted_at IS NULL",
         (path_rel,),
     ).fetchone()
@@ -288,6 +365,7 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
         "path_rel": zeile[1],
         "album": zeile[2],
         "taken_at": zeile[3],
+        "aufgenommen": zeile[4],
     }
 
 
@@ -437,7 +515,7 @@ def list_all_images_page(
     offset = (page - 1) * page_size
     zeilen = conn.execute(
         _quersicht_anfrage(
-            "i.path_rel, i.album, i.taken_at",
+            "i.path_rel, i.album, i.taken_at, i.aufgenommen",
             filter_sql,
             abschluss=" ORDER BY i.album, i.path_rel LIMIT ? OFFSET ?",
         ),
@@ -479,8 +557,8 @@ def list_all_images_page(
         "page_size": page_size,
         "total": gesamt,
         "items": [
-            {"path_rel": p, "album": a, "taken_at": t}
-            for p, a, t in zeilen
+            {"path_rel": p, "album": a, "taken_at": t, "aufgenommen": auf}
+            for p, a, t, auf in zeilen
         ],
         "meta": {
             "modus": "quersicht",

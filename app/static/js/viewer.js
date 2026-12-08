@@ -575,9 +575,13 @@
 
     ELEMENT["md-pfad"].textContent = item.path_rel;
     ELEMENT["md-album"].textContent = item.album;
-    ELEMENT["md-datum"].textContent = item.taken_at
-      ? String(item.taken_at).replace("T", " ").slice(0, 16)
-      : "– (Aufnahmedatum folgt mit der Lese-API, TB-7-Readout)";
+    // TB-7b (#37): Aufnahmedatum aus dem Index (Ingest-Readout);
+    // NULL -> '-' (kein Platzhaltertext mehr). taken_at nur als
+    // Rueckfallebene des Datums-Editiers (TB-7, clientseitig).
+    const aufnahme = item.aufgenommen || item.taken_at || "";
+    ELEMENT["md-datum"].textContent = aufnahme
+      ? String(aufnahme).replace("T", " ").slice(0, 16)
+      : "-";
     const wz = zustand.zustandProPfad.get(item.path_rel) || {};
     ELEMENT["md-favorit"].checked = !!wz.favorited;
     // Privat-Zustand: vom Bulk-Zustand (Initial), Rückfall: Sitzungs-Set.
@@ -692,6 +696,7 @@
               { methode: "POST", bodyJson: { datetime: neuerWert + ":00" } }
             );
             item.taken_at = neuerWert;
+            item.aufgenommen = antwort.aufgenommen || neuerWert;
             item.cache_buster = antwort.cache_buster;
             ELEMENT["bild-img"].src = bildUrl(item.path_rel, antwort.cache_buster);
             ELEMENT["md-datum"].textContent = antwort.applied;

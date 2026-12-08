@@ -88,7 +88,21 @@ class _EreignisSammler(FileSystemEventHandler):
     selbst. Umbenennungen werden ueber den Zielpfad erkannt (der
     anschliessende idempotente Voll-ingest behandelt sie korrekt als
     Abgang am alten + Zugang am neuen Pfad).
+
+    TB-7b-Lection (#37): Watchdog-Masken enthalten je nach Version
+    auch IN_OPEN/IN_CLOSE ('opened'/'closed_no_write') — sobald
+    der Ingest die Bilddateien SELBST liest (exiftool-Readout des
+    Aufnahmedatums), erzeugt jeder Scan seine eigenen Folge-Ereignisse
+    und der Watcher schaukelt sich zum Endlos-Rescan auf. Darum
+    WEISLISTE der Ereignistypen: nur inhaltsrelevante Typen
+    triggern.
     """
+
+    #: Inhaltsrelevante Ereignistypen (watchdog event_type-Werte);
+    #: Lesespuren ('opened'/'closed_no_write' u.a.) bleiben aussen vor.
+    INHALTSRELEVANTE_EVENTTYPEN = frozenset(
+        {"created", "modified", "deleted", "moved"}
+    )
 
     def __init__(self, bei_ereignis) -> None:
         super().__init__()
@@ -96,6 +110,10 @@ class _EreignisSammler(FileSystemEventHandler):
 
     def on_any_event(self, event: "FileSystemEvent") -> None:
         if event.is_directory:
+            return
+        if getattr(event, "event_type", None) not in (
+            self.INHALTSRELEVANTE_EVENTTYPEN
+        ):
             return
         pfad = getattr(event, "dest_path", None) or event.src_path
         if os.path.splitext(str(pfad))[1].lower() not in _IMAGE_EXTENSIONS:

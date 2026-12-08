@@ -180,4 +180,7 @@ def capture_date(
         "ok": True,
         "cache_buster": int(time.time()),
         "applied": zeitpunkt.strftime(exif_ops.DATUMSFORMAT),
+        # TB-7b (#37): ISO-Wert parallel zum Indexfeld — FE haelt die
+        # Metadaten-Zone ohne Rescan konsistent (item.aufgenommen).
+        "aufgenommen": zeitpunkt.isoformat(),
     }
