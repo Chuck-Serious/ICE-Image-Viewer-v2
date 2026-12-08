@@ -187,7 +187,11 @@ def test_anmeldemaske_panel_button_genau_bei_admin_session(client):
     assert 'id="leerzustand-panel-link"' in mit.text, (
         "Anmeldemaske rendert den Panel-Button bei Admin-Session nicht")
     assert 'href="/admin"' in mit.text
-    assert "TODO(i18n)" in mit.text, "Panel-Button ohne i18n-Vormerkung"
+    # POLISH 0.8: die TODO(i18n)-Vormerkung der TB-19a-Zeit ist GELÖST —
+    # das Label wird im Bootstrap aus admin.nav.zum_panel gesetzt; der
+    # Template-Text bleibt als Pre-i18n-Fallback stehen.
+    assert "Administration öffnen" in mit.text, (
+        "Panel-Link ohne Fallback-Beschriftung")
 
     # Derselbe Server, AUFGEBEBENE Session (kein Cookie): kein Button.
     client.cookies.delete(COOKIE_NAME)

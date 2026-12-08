@@ -20,9 +20,25 @@
 <section id="zone-einstellungen" class="zone zone-oben" aria-label="Einstellungen" hidden>
   <header class="zonenkopf">
     <h1>Einstellungen</h1>
-    <button type="button" class="zonenschliessen" data-schliesst="einstellungen" aria-label="Einstellungen zuklappen">✕</button>
+    <!-- POLISH 0.8 (User-Entscheid): expliziter OK-Knopf NEBEN dem X.
+         Semantik = exakt die des X (schliesseZone('einstellungen'),
+         Commits inklusive — attainable über dieselbe data-schliesst-
+         Naht, KEINE neue Logik). Label via i18n (ansicht.ok), beschriftet
+         im Bootstrap; der Template-Text ist der Fallback vor i18n-Ladung. -->
+    <span class="zonenkopf-aktionen">
+      <button type="button" id="zonenschliessen-einstellungen-ok"
+              class="zonenschliessen zonenschliessen-ok"
+              data-schliesst="einstellungen"
+              aria-label="Einstellungen übernehmen und zuklappen">OK</button>
+      <button type="button" class="zonenschliessen" data-schliesst="einstellungen" aria-label="Einstellungen zuklappen">✕</button>
+    </span>
   </header>
   <div class="zoneninhalt">
+    <!-- POLISH 0.8 (User-Entscheid): Admin-Einstieg OBEN in der Zone,
+         NUR mit Admin-Session sichtbar (rechte_anwenden-Muster: FE-Gate
+         über zustand.benutzer.is_admin, Muster wie knopf-download —
+         kein zweites Rollenmodell). Label via i18n admin.nav.zum_panel. -->
+    <a id="einstellungen-panel-link" class="panel-link" href="/admin" hidden></a>
     <!-- Prototypumfang (TB-8): Album/Filter/Sortierung funktional; Rest Stub bis TB-9. -->
     <label class="feld">Album
       <select id="auswahl-album"></select>
@@ -190,13 +206,19 @@
        style="max-width:min(320px,70vw);max-height:160px;display:block;margin:0 auto 12px;"
        onerror="this.hidden = true"
        onload="(function(bild){var b=document.getElementById('anmeldung-logo-blur'); if(b){ b.style.backgroundImage='url(&quot;'+bild.src+'&quot;)'; }})(this)">
+  {% if panel_verfuegbar %}
+  <!-- TB-19a + POLISH 0.8: Panel-Link NUR bei gültiger Admin-Session —
+       serverseitig conditional gerendert (panel_verfuegbar aus der
+       Session, kein FE-JS-Trick, Wellen-Spec W0.4). TODO(i18n) der
+       TB-19a-Vormerkung GELÖST: Label via viewer.js-Bootstrap aus
+       admin.nav.zum_panel. Bewusst AUSSERHALB des dev-anmeldung-
+       Formulars: Der 'Medienordner nicht erreichbar'-Dialog
+       (zeigeMedienWegDialog) versteckt dev-anmeldung, der Admin-Einstieg
+       muss ÜBERLEBEN — bei MEDIA_PATH-Ausfall bleibt das Panel so
+       erreichbar (User-Motiv). -->
+  <a id="leerzustand-panel-link" href="/admin">Administration öffnen</a>
+  {% endif %}
   <form id="dev-anmeldung" method="post" action="#" hidden>
-    {% if panel_verfuegbar %}
-    <!-- TB-19a: Panel-Button NUR bei gültiger Admin-Session — serverseitig
-         conditional gerendert (panel_verfuegbar aus der Session, kein
-         FE-JS-Trick, Wellen-Spec W0.4). TODO(i18n): key admin.nav.zum_panel -->
-    <a id="leerzustand-panel-link" href="/admin">Administration öffnen</a>
-    {% endif %}
     <p class="still">Entwicklungsanmeldung (Dev-Autologin):</p>
     <label>E-Mail <input type="email" id="dev-email" autocomplete="username" required></label>
     <button type="submit">Anmelden</button>
@@ -204,7 +226,9 @@
 </section>
 
 <noscript><p>Der Betrachter benötigt JavaScript.</p></noscript>
-<p id="build-badge" class="still">Build {{ statik_v }}</p>
+<!-- POLISH 0.8: zentrale APP_VERSION (app/config.py) im Badge neben dem
+     Inhalts-Hash; Version via Template-Kontext der Viewer-Route. -->
+<p id="build-badge" class="still">Version {{ app_version }} · Build {{ statik_v }}</p>
 
 <script src="/static/js/i18n.js?v={{ statik_v }}"></script>
 <script src="/static/js/gestures.js?v={{ statik_v }}"></script>
