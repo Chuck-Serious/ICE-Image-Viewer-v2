@@ -10,14 +10,15 @@ import shutil
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Final
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 from app.deps import get_connection
 from app.guards import require_admin as _guards_require_admin
-from app.i18n import anfangssprache, fehlertext
+from app.i18n import anfangssprache, fehlertext, loese_sprache
 from app.logo_pool import loesche_logo, pool_auflistung, speichere_logo
 from app.medienstamm import letzte_rescan_statistik
 from app.routes_auth import normalisiere_email, sitzung_aus_cookie
@@ -318,12 +319,165 @@ def setze_flags(benutzer_id: int, satz: FlagsSatzIn,
     }
 
 
+# ══════════ Hartlöschen-Sonderpfad (TB-19d, Issue #22) ══════════
+#
+# SEMANTIK (bindend, Issue #22): Sperren (TB-19b) bleibt die Primäraktion;
+# das HART-Löschen eines Kontos ist ein geschützter SONDERPFAD mit
+# ausdrücklicher Entscheidung über sein Bildmarker-Erbe. Zwei Varianten,
+# nie stillschweigend:
+#
+#   (a) marker_mit=0 — nur die users-Zeile fällt; die Zeilen in
+#       image_views / favorites / private_marks bleiben als bewusste
+#       WAISEN liegen (ADR-0013: tragen zur Ansicht nichts mehr bei,
+#       keine Datenvernichtung ohne Opt-in; Wiederanlauf-Konten starten
+#       mit leeren Zählern, weil sie eine NEUE id bekommen).
+#   (b) marker_mit=1 — Nutzer UND alle seine Marker-Zeilen fallen
+#       (explizite Checkbox im Panel).
+#
+# Unabhängig von der Variante fällt die KONTOINFRASTRUKTUR mit: Geräte-
+# Anbindungen (devices — Sitzungen sterben damit faktisch, der Join in
+# sitzung_aus_cookie findet keine users-Zeile mehr) und ungenutzte
+# Einlösecodes (invite_codes). Offene Zugangsanfragen (pending_requests)
+# bleiben bewusst: sie leben auf E-Mail-Ebene und führen zum Wiederanlauf.
+#
+# FK-INTEGRITÄT (ADR-0013): PRAGMA foreign_keys ist in app/db.py NICHT
+# aktiv (nur WAL) — SQLite erzwingt die deklarierten REFERENCES nirgends.
+# Der Waisen-Entscheid ist daher bewusst HIER im Endpunkt (und testseitig
+# in tests/test_hartloeschen.py abgesichert), nicht der Datenbank
+# überlassen.
+#
+# Ratebarkeit (ADR-0006): beide Endpunkte hängen hinter
+# erfordere_panel_admin — die Existenz privater Markierungen (und ihrer
+# Zähler) sieht nur, wer ohnehin Admin ist.
+#: Marker-Zuordnungstabellen: (Tabelle, Eigentümerspalte). Reihenfolge
+#: zählt im Antwortvertrag der Zähler/der gelöschten Stückzahlen.
+MARKER_QUELLEN: Final = (
+    ("image_views", "user_id"),
+    ("favorites", "user_id"),
+    ("private_marks", "marked_by"),
+)
+
+
+def _sichere_marker_tabellen(conn) -> None:
+    """Idempotenter Ensure der Markertabellen: image_views/favorites
+    (views_state) und private_marks (catalog) entstehen LAZY beim ersten
+    Zugriff — der Sonderpfad darf wegen eines noch nie berührten Bestands
+    nicht mit 'no such table' sterben (CREATE IF NOT EXISTS, billig)."""
+    from app.catalog import ensure_schema as _ensure_katalog
+    from app.views_state import ensure_views_schema
+
+    _ensure_katalog(conn)
+    ensure_views_schema(conn)
+
+
+def _marker_zaehler(conn, benutzer_id: int) -> dict:
+    """Zeilenzahlen je Marker-Tabelle plus Gesamtsumme (nur Zahlen —
+    keine Pfade/Ids, Panel-Warnungsvertrag Issue #22)."""
+    _sichere_marker_tabellen(conn)
+    stand: dict[str, int] = {}
+    gesamt = 0
+    for tabelle, spalte in MARKER_QUELLEN:
+        anzahl = conn.execute(
+            f"SELECT COUNT(*) AS anzahl FROM {tabelle} WHERE {spalte} = ?",
+            (benutzer_id,),
+        ).fetchone()["anzahl"]
+        stand[tabelle] = anzahl
+        gesamt += anzahl
+    stand["gesamt"] = gesamt
+    return stand
+
+
+@panel_api_router.get("/admin/users/{benutzer_id}/marker")
+def marker_stand(benutzer_id: int, conn=Depends(get_connection)) -> dict:
+    """Marker-ZÄHLER eines Benutzers (TB-19d, Issue #22) — Grundlage der
+    Panel-Warnung VOR dem Hartlöschen. 404 'Not Found' für unbekannte
+    IDs sowie ohne Admin-Session (Router-Dependency; Ratbarkeit)."""
+    zeile = conn.execute(
+        "SELECT id, email FROM users WHERE id = ?", (benutzer_id,)
+    ).fetchone()
+    if zeile is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return {"id": zeile["id"], "email": zeile["email"],
+            **_marker_zaehler(conn, benutzer_id)}
+
+
+@panel_api_router.delete("/admin/users/{benutzer_id}")
+def loesche_benutzer_hart(benutzer_id: int,
+                          marker_mit: int = Query(default=0, ge=0, le=1),
+                          conn=Depends(get_connection)) -> dict:
+    """Hartlöschen als geschützter Sonderpfad (TB-19d, Issue #22).
+
+    marker_mit (nur 0/1, sonst 422) wählt die Variante: 0 = nur Nutzer,
+    Marker bleiben als Waisen (ADR-0013); 1 = Nutzer + alle seine Marker.
+    Der Letzter-Admin-Schutz (Muster TB-19c) verweigert das Löschen DES
+    einzigen Administrators mit 409 (Key admin.users.letzter_admin +
+    {email}-Platzhalter). Gesperrte und pending-Nutzer sind löschbar.
+
+    404 'Not Found' für unbekannte IDs sowie ohne Admin-Session.
+    """
+    zeile = conn.execute(
+        "SELECT * FROM users WHERE id = ?", (benutzer_id,)
+    ).fetchone()
+    if zeile is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    if zeile["is_admin"]:
+        andere_admins = conn.execute(
+            "SELECT COUNT(*) AS anzahl FROM users"
+            " WHERE is_admin = 1 AND id != ?",
+            (benutzer_id,),
+        ).fetchone()["anzahl"]
+        if andere_admins == 0:
+            raise HTTPException(
+                status_code=409,
+                detail=fehlertext(
+                    KEY_LETZTER_ADMIN, {"email": zeile["email"]}
+                ),
+            )
+
+    # Antwortvertrag: STETS die drei Marker-Quellen nennen (im Variant-(a)-
+    # Fall mit 0) — die FE-Erfolgsmeldung zählt daraus die Summe; nichts
+    # wird stillschweigend übergangen (Issue #22).
+    entfernt: dict[str, int] = {tabelle: 0 for tabelle, _ in MARKER_QUELLEN}
+    if marker_mit:
+        _sichere_marker_tabellen(conn)
+        for tabelle, spalte in MARKER_QUELLEN:
+            cursor = conn.execute(
+                f"DELETE FROM {tabelle} WHERE {spalte} = ?",
+                (benutzer_id,),
+            )
+            entfernt[tabelle] = cursor.rowcount
+
+    # Kontoinfrastruktur fällt in BEIDEN Varianten mit dem Konto:
+    conn.execute("DELETE FROM devices WHERE user_id = ?", (benutzer_id,))
+    conn.execute("DELETE FROM invite_codes WHERE user_id = ?",
+                 (benutzer_id,))
+    # pending_requests bleibt (E-Mail-Ebene, Wiederanlauf — ADR-0013).
+    conn.execute("DELETE FROM users WHERE id = ?", (benutzer_id,))
+    conn.commit()
+
+    return {
+        "id": benutzer_id,
+        "email": zeile["email"],
+        "geloescht": True,
+        "marker_mit": bool(marker_mit),
+        "marker_entfernt": entfernt,
+    }
+
+
 @panel_router.get("/admin", response_class=HTMLResponse)
 def panel_grundgeruest(request: Request, conn=Depends(get_connection)):
     """Admin-Panel als leerer Wirt (TB-19a): Kopf, Navigation, Slots.
 
     Den konkreten Kriterienentscheid (Redirect vs. 404 vs. 403) siehe
     Modulkommentar oberhalb von panel_router.
+
+    TB-19d (#22): die Panel-Sprache kommt aus der BINDENDEN Resolver-Kette
+    (app.i18n.loese_sprache — users.sprache > Accept-Language > 'de') und
+    wird als ``<html lang>`` gerendert; i18n.js lädt genau diese Sprachdatei
+    nach. Nachgeliefert werden nur die NEUEN Lösch-Texte (TB-19d); die
+    bestehenden Hardcoded-Bausteine der anderen Bereiche folgen einem
+    eigenen Migrationsschritt (TODO(i18n)-Vormerkungen im Template).
     """
     sitzung = sitzung_aus_cookie(request, conn)
     if sitzung is None:
@@ -333,7 +487,11 @@ def panel_grundgeruest(request: Request, conn=Depends(get_connection)):
     return vorlagen.TemplateResponse(
         request=request,
         name="admin.html",
-        context={"statik_v": statik_version()},
+        context={
+            "statik_v": statik_version(),
+            "sprache": loese_sprache(sitzung["sprache"],
+                                     request.headers.get("accept-language")),
+        },
     )
 
 

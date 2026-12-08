@@ -1,4 +1,20 @@
 {
+  "admin": {
+    "users": {
+      "letzter_admin": "{email} ist der letzte Administrator und kann nicht gelöscht werden.",
+      "loeschen": {
+        "knopf": "Löschen",
+        "frage": "Benützer {email} definitiv löschen?",
+        "warnung": "Zu diesem Konto bestehen {gesamt} Bildmarkierungen (gesehen/Favorit/privat).",
+        "keine_marker": "Dieses Konto hat keine Bildmarkierungen.",
+        "marker_mit": "Markierungen mitlöschen (gesehen/Favorit/privat)",
+        "bestaetigen": "Definitiv löschen",
+        "abbrechen": "Abbrechen",
+        "erfolg": "Benützer {email} gelöscht ({marker} Markierungen entfernt).",
+        "fehler": "Löschen fehlgeschlagen (HTTP {status})."
+      }
+    }
+  },
   "leer": {
     "keine_alben": "Es sind kei Alben für dä Betrachter sichtbar.",
     "album_leer": "Daes Album hät kei sichtbari Bilder.",

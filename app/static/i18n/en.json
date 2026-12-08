@@ -1,4 +1,20 @@
 {
+  "admin": {
+    "users": {
+      "letzter_admin": "{email} is the last administrator and cannot be deleted.",
+      "loeschen": {
+        "knopf": "Delete",
+        "frage": "Permanently delete user {email}?",
+        "warnung": "This account has {gesamt} picture marks (viewed/favourite/private).",
+        "keine_marker": "This account has no picture marks.",
+        "marker_mit": "Delete marks as well (viewed/favourite/private)",
+        "bestaetigen": "Delete permanently",
+        "abbrechen": "Cancel",
+        "erfolg": "User {email} deleted ({marker} marks removed).",
+        "fehler": "Deletion failed (HTTP {status})."
+      }
+    }
+  },
   "leer": {
     "keine_alben": "There are no albums visible for this viewer.",
     "album_leer": "This album contains no visible pictures.",

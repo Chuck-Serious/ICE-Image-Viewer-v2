@@ -185,10 +185,15 @@ def test_texte_wrapperschluessel_decken_de_json_keymenge_ab():
                 de_flach[pfad] = wert
 
     flach(json.loads(DE_JSON.read_text(encoding="utf-8")))
-    assert set(wrappings.values()) == set(de_flach), (
+    # TB-19d (#22): Panel-Keys (Namespace 'admin.') leben für die
+    # BENUTZERVERWALTUNG in admin.html (direkt via window.I18N.t, kein
+    # viewer.js-Proxy) — sie sind bewusst KEINE TEXTE_KEYS-Einträge:
+    panel_keys = {key for key in de_flach if key.startswith("admin.")}
+    viewer_keys = set(de_flach) - panel_keys
+    assert set(wrappings.values()) == viewer_keys, (
         "TEXTE_KEYS deckt die de.json-Keymenge nicht 1:1 ab "
-        f"(fehlen: {sorted(set(de_flach) - set(wrappings.values()))}, "
-        f"überzählig: {sorted(set(wrappings.values()) - set(de_flach))})"
+        f"(fehlen: {sorted(viewer_keys - set(wrappings.values()))}, "
+        f"überzählig: {sorted(set(wrappings.values()) - viewer_keys)})"
     )
 
 
