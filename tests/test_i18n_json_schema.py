@@ -112,3 +112,16 @@ def test_geloeschte_keyspace_in_allen_vier_sprachen():
         keys = set(_flach(_lade(sprache)))
         fehlen = GELOESCHTE_KEYS - keys
         assert not fehlen, f"{sprache}.json fehlt: {sorted(fehlen)}"
+
+
+def test_polish_08_keys_in_allen_vier_sprachen():
+    """POLISH 0.8: ansicht.ok (OK-Knopf der Einstellungszone) und
+    admin.nav.zum_panel (Admin-Einstieg im Viewer + auf der Anmeldemaske)
+    existieren SYNCHRON in allen vier Sprachdateien — die Key-Identität
+    der vier Dateien bleibt unangetastet (Test darüber)."""
+    for sprache in SPRACHEN:
+        keys = _flach(_lade(sprache))
+        assert keys["ansicht.ok"] == "OK", (
+            f"ansicht.ok fehlt/verstümmelt in {sprache}.json")
+        assert keys["admin.nav.zum_panel"].strip(), (
+            f"admin.nav.zum_panel fehlt/leer in {sprache}.json")

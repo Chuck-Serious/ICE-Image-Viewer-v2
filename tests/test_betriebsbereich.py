@@ -28,7 +28,7 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import Settings
+from app.config import APP_VERSION, Settings
 from app.main import create_app
 from app.security import COOKIE_NAME, hash_token
 
@@ -343,3 +343,22 @@ def test_panel_rendert_betriebsbereich_marker(client_factory):
         statistik_block = html[html.index('id="betrieb-rescan-statistik"') - 60:]
         statistik_block = statistik_block[:statistik_block.index("</dl>")]
         assert "hidden" in statistik_block.split(">")[0]
+
+
+# ════════════════ POLISH 0.8: Versionszeile im Betriebsbereich ════════════════
+
+
+def test_betriebsbereich_zeigt_app_version(client_factory):
+    """POLISH 0.8: Der Betriebsbereich trägt eine Versionszeile — Wert aus
+    der zentralen APP_VERSION (app/config.py), via panel_grundgeruest-
+    Kontext in admin.html gerendert (id betrieb-version)."""
+    kunde = client_factory(True)
+    with kunde:
+        als_angemeldet(kunde, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+
+        resp = kunde.get("/admin")
+        assert resp.status_code == 200
+        zeile = re.search(
+            r'<strong id="betrieb-version">([^<]*)</strong>', resp.text)
+        assert zeile, "Versionszeile fehlt im Betriebsbereich"
+        assert zeile.group(1) == APP_VERSION

@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from app.deps import get_connection
 from app.guards import require_admin as _guards_require_admin
+from app.config import APP_VERSION
 from app.i18n import anfangssprache, fehlertext, loese_sprache
 from app.logo_pool import loesche_logo, pool_auflistung, speichere_logo
 from app.medienstamm import letzte_rescan_statistik
@@ -489,6 +490,8 @@ def panel_grundgeruest(request: Request, conn=Depends(get_connection)):
         name="admin.html",
         context={
             "statik_v": statik_version(),
+            # POLISH 0.8: Versionszeile im Betriebsbereich.
+            "app_version": APP_VERSION,
             "sprache": loese_sprache(sitzung["sprache"],
                                      request.headers.get("accept-language")),
         },

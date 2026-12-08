@@ -13,6 +13,9 @@
         "erfolg": "Utilisateur {email} supprimé ({marker} marqueurs retirés).",
         "fehler": "Échec de la suppression (HTTP {status})."
       }
+    },
+    "nav": {
+      "zum_panel": "Ouvrir l’administration"
     }
   },
   "leer": {
@@ -54,7 +57,8 @@
     "abgemeldet": "Déconnecté."
   },
   "ansicht": {
-    "angewandt": "Vue appliquée – le bandeau démarre à la première image trouvée."
+    "angewandt": "Vue appliquée – le bandeau démarre à la première image trouvée.",
+    "ok": "OK"
   },
   "album": {
     "gewechselt": "Album changé – le bandeau repart du début.",

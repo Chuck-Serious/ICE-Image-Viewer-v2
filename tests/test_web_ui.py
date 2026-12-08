@@ -19,6 +19,7 @@ automatisiert prüfbar – sie laufen als manueller Prototyp-Check
 (siehe Ticket-Bericht TB-8).
 """
 
+import re
 import sqlite3
 
 import pathlib
@@ -26,7 +27,7 @@ import pathlib
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import Settings
+from app.config import APP_VERSION, Settings
 from app.main import create_app
 from app.security import COOKIE_NAME, hash_token
 
@@ -753,3 +754,110 @@ def test_body_quersicht_toggle_am_commit_naht():
     boot = js.split("(async function boot")[1]
     assert 'classList.toggle("quersicht"' not in boot, (
         "Toggle wurde losgelöst im Boot gesetzt statt an der Commit-Naht")
+
+
+# ─────────── POLISH 0.8: Version sichtbar · Admin-Einstieg · OK-Knopf ──────
+
+
+def als_angemeldet_polish(client: TestClient, email: str, *,
+                          is_admin: bool, token: str):
+    """Seedet Benutzer+Gerät und legt den Session-Cookie auf den Client."""
+    uid = seed_nutzer(db_pfad_von_client(client), email, is_admin=is_admin)
+    gerät_anlegen(db_pfad_von_client(client), uid, token)
+    client.cookies.set(COOKIE_NAME, token)
+
+
+def test_app_traegt_zentrale_versionskonstante():
+    """POLISH 0.8: APP_VERSION ('0.8.0') sitzt zentral in app/config.py und
+    speist den FastAPI-Konstruktor — der alte '0.1.0'-Hardcode in main.py
+    ist weg; Releaseline hebt je integrierter Welle die MINOR-Stelle."""
+    assert APP_VERSION == "0.8.0"
+    assert create_app().version == APP_VERSION
+
+
+def test_build_badge_zeigt_version_und_inhaltshash(client):
+    """Badge = 'Version <APP_VERSION> · Build <Inhalts-Hash>' — Version via
+    Template-Kontext der Viewer-Route (routes_web, APP_VERSION)."""
+    html = client.get("/").text
+    assert re.search(rf"Version {APP_VERSION} · Build [0-9a-f]{{10}}", html), (
+        "Build-Badge trägt nicht 'Version 0.8.0 · Build <statik_v>'")
+
+
+def test_admin_einstieg_in_der_einstellungszone(client):
+    """POLISH 0.8 (User-Entscheid): Oben in der Einstellungszone sitzt ein
+    Textlink '/admin'. Markup stets vorhanden (hidden vorbesetzt), das FE-
+    Gate liegt bei rechte_anwenden über zustand.benutzer.is_admin (Muster
+    knopf-download — kein zweites Rollenmodell, kein serverseitiger
+    Conditional-Weg)."""
+    als_angemeldet_polish(client, "chefin@example.org",
+                          is_admin=True, token="tok-zone")
+    html = client.get("/").text
+    assert 'id="einstellungen-panel-link"' in html, (
+        "Admin-Einstieg fehlt in der Einstellungszone")
+    assert 'href="/admin"' in html
+
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    rechte_block = js.split("function rechte_anwenden")[1].split(
+        "async function")[0]
+    assert '"einstellungen-panel-link"' in rechte_block, (
+        "Zone-Admin-Einstieg wird nicht im rechte_anwenden-Muster geschaltet")
+    assert "is_admin" in rechte_block
+
+
+def test_ok_knopf_der_einstellungszone_teilt_x_semantik():
+    """POLISH 0.8 (User-Entscheid): expliziter OK-Knopf NEBEN dem X —
+    KEINE neue Logik: derselbe data-schliesst-Naht-Loop (querySelectorAll
+    '.zonenschliessen' → schliesseZone(dataset.schliesst), Commits inkl.)
+    bedient ihn, Label via ansicht.ok."""
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
+        encoding="utf-8")
+    kopf = tpl.split('<header class="zonenkopf">')[1].split("</header>")[0]
+    ok_match = re.search(
+        r"<button[^>]*id=\"zonenschliessen-einstellungen-ok\"[^>]*>", kopf,
+        flags=re.DOTALL)
+    assert ok_match, "OK-Knopf fehlt im Kopf der Einstellungszone"
+    assert 'class="zonenschliessen' in ok_match.group(0), (
+        "OK-Knopf hängt nicht an der X-Schließ-Naht (class zonenschliessen)")
+    assert 'data-schliesst="einstellungen"' in ok_match.group(0), (
+        "OK-Knopf schließt nicht die Einstellungszone")
+    assert 'id="zonenschliessen-einstellungen-ok"' in kopf.split(
+        "</header>")[0]
+
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    assert 'ansicht_ok: "ansicht.ok"' in js, (
+        "ansicht.ok fehlt in der TEXTE_KEYS-Mapping-Tabelle")
+    assert 'querySelectorAll(".zonenschliessen")' in js, (
+        "Der gemeinsame Schließ-Loop wurde zerstört")
+
+
+def test_leerzustand_panel_link_ueberlebt_medien_weg_dialog():
+    """POLISH 0.8 (User-Motiv): Im 'Medienordner nicht erreichbar'-Dialog
+    (zeigeMedienWegDialog) darf der Admin-Einstieg nicht verschwinden —
+    der Panel-Link liegt deshalb AUSSERHALB des dev-anmeldung-Formulars,
+    das der Dialog versteckt; der Dialog selbst fasst ihn nicht an."""
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
+        encoding="utf-8")
+    assert tpl.index('id="leerzustand-panel-link"') < tpl.index(
+        'id="dev-anmeldung"'), (
+        "Panel-Link liegt noch INNERHALB des dev-anmeldung-Formulars und "
+        "würde im Medien-Weg-Dialog mitbegraben")
+
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    dialog = js.split("function zeigeMedienWegDialog")[1].split(
+        "addEventListener")[0]
+    assert 'ELEMENT["dev-anmeldung"].hidden = true;' in dialog
+    assert 'ELEMENT["leerzustand-panel-link"]' not in dialog, (
+        "Der Dialog greift am Panel-Link herum (Admin-Einstieg geht verloren)")
+
+
+def test_polish_labels_laufen_ueber_den_i18n_bootstrap():
+    """TB-19a-TODO gelöst: Panel-Link-Label via admin.nav.zum_panel, OK-
+    Knopf via ansicht.ok — beschrifteAdminEinstiege() nach i18n-Bereitschaft."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    assert 'window.I18N.t("admin.nav.zum_panel")' in js
+    assert "beschrifteAdminEinstiege();" in js
+    beschrifte = js.split("function beschrifteAdminEinstiege")[1].split(
+        "/* ── Boot")[0]
+    assert "leerzustand-panel-link" in beschrifte
+    assert "einstellungen-panel-link" in beschrifte
+    assert "zonenschliessen-einstellungen-ok" in beschrifte

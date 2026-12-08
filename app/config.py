@@ -7,6 +7,13 @@ deploymentneutral bleibt (Media-Pfad als Parameter).
 from dataclasses import dataclass
 import os
 
+#: Zentrale Versionskonstante (bindender Grilling-Entscheid nach Welle 5:
+#: rein numerisch MAJOR.MINOR.PATCH, MINOR je integrierter Welle): Die
+#: Version erscheint im Build-Badge der Anmeldemaske (viewer.html), in
+#: einer Betriebsbereichszeile des Admin-Panels und im OpenAPI-Schema
+#: (FastAPI version=). „Beta“ o. ä. taucht NIEMALS im String auf.
+APP_VERSION = "0.8.0"
+
 #: Dev-Rückfallwert für ADMIN_TOKEN, falls die Umgebung keinen setzt (ADR-0003,
 #: vereinfachte Admin-Absicherung bis TB-3 eine richtige Admin-Auth bringt).
 DEV_ADMIN_TOKEN = "dev-admin-token"

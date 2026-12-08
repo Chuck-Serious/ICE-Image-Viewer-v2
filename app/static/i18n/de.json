@@ -13,6 +13,9 @@
         "erfolg": "Benutzer {email} gelöscht ({marker} Marker entfernt).",
         "fehler": "Löschen fehlgeschlagen (HTTP {status})."
       }
+    },
+    "nav": {
+      "zum_panel": "Administration öffnen"
     }
   },
   "leer": {
@@ -54,7 +57,8 @@
     "abgemeldet": "Abgemeldet."
   },
   "ansicht": {
-    "angewandt": "Ansicht angewendet – Streifen startet beim ersten Treffer."
+    "angewandt": "Ansicht angewendet – Streifen startet beim ersten Treffer.",
+    "ok": "OK"
   },
   "album": {
     "gewechselt": "Album gewechselt – Streifen startet vorne.",

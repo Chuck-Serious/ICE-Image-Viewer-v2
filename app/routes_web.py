@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app.config import Settings, load_config
+from app.config import APP_VERSION, Settings, load_config
 from app.deps import get_connection
 from app.i18n import loese_sprache
 from app.logo_pool import (
@@ -195,6 +195,8 @@ def viewer(request: Request, conn=Depends(get_connection)):
         name="viewer.html",
         context={
             "statik_v": statik_version(),
+            # POLISH 0.8: zentrale Versionskonstante fürs Build-Badge.
+            "app_version": APP_VERSION,
             "panel_verfuegbar": panel_verfuegbar,
             "ist_admin": ist_admin,
             "filter_privat_verfuegbar": filter_privat_verfuegbar,

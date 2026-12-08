@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.config import Settings, load_config
+from app.config import APP_VERSION, Settings, load_config
 from app.db import open_database
 from app.schema import init_database
 
@@ -51,7 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="ICE Image Viewer v2",
-        version="0.1.0",
+        version=APP_VERSION,
         description="API-first Familien-Fotobetrachter (SPEC.md, ADR-0008)",
         lifespan=lifespan,
     )

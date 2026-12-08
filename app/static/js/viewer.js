@@ -63,6 +63,8 @@
     fehler_mutation_failed: "fehler.mutation_failed",
     fehler_mutation_titel: "fehler.mutation_titel",
     fehler_mutation_retry: "fehler.mutation_retry",
+    // POLISH 0.8: OK-Knopf der Einstellungszone (X-Semantik, Label i18n).
+    ansicht_ok: "ansicht.ok",
   };
 
   const TEXTE = new Proxy(Object.seal({}), {
@@ -152,6 +154,11 @@
     "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
     "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
     "leerzustand-ok", "leerzustand-medien-hinweis",
+    // POLISH 0.8: Admin-Einstieg (Einstellungszone + Leerzustand-Link) und
+    // OK-Knopf neben dem X der Einstellungszone. leerzustand-panel-link ist
+    // serverseitig conditional gerendert — getElementById liefert ggf. null.
+    "leerzustand-panel-link", "einstellungen-panel-link",
+    "zonenschliessen-einstellungen-ok",
     // TB-23d (#29): EXIF-Mutations-Fehlerdialog (zeigeMedienWegDialog-Muster)
     "exif-fehler-dialog", "exif-fehler-titel", "exif-fehler-text", "exif-fehler-pfad",
     "exif-fehler-retry", "exif-fehler-schliessen",
@@ -221,6 +228,11 @@
     ELEMENT["leerzustand-text"].textContent = TEXTE.medien_weg;
     ELEMENT["leerzustand-medien-hinweis"].hidden = false;
     ELEMENT["leerzustand-ok"].hidden = false;
+    // POLISH 0.8 (User-Motiv): dev-anmeldung wird versteckt, damit der
+    // 503-Dialog ruhig wirkt — der PANEL-LINK (leerzustand-panel-link,
+    // serverseitig nur bei Admin-Session gerendert und bewusst AUSSERHALB
+    // des Formulars platziert) BLEIBT sichtbar: Bei MEDIA_PATH-Ausfall ist
+    // das Panel (Diagnose/Rescan) die relevante Admin-Oberfläche.
     ELEMENT["dev-anmeldung"].hidden = true;
     ELEMENT["leerzustand"].hidden = false;
   }
@@ -286,6 +298,13 @@
 
   function rechte_anwenden() {
     const flags = (zustand.benutzer && zustand.benutzer.flags) || {};
+    // POLISH 0.8: Admin-Einstieg OBEN in der Einstellungszone — sichtbar
+    // nur mit is_admin (truthy), gleiches Zustandsmodell wie die Flags:
+    // herichteAnmeldung() setzt benutzer=null → Link verschwindet wieder.
+    const adminLink = ELEMENT["einstellungen-panel-link"];
+    if (adminLink) {
+      adminLink.hidden = !(zustand.benutzer && zustand.benutzer.is_admin);
+    }
     // Schalter mit benötigtem Flag (Tooltip nennt das Fehlende, nicht Verstecken):
     for (const [id, flag] of [["knopf-download", "download"]]) {
       const knopf = ELEMENT[id];
@@ -1377,6 +1396,24 @@
     if (option) option.textContent = TEXTE.filter_privat;
   }
 
+  /* ── POLISH 0.8: Admin-Einstiege + OK-Knopf beschriften ─────────────────
+     TB-19a-TODO gelöst: die Panel-Link-Labels kommen aus admin.nav.zum_panel,
+     der OK-Knopf aus ansicht.ok (beide Keys in allen vier Sprachdateien).
+     Die Leerzustand-Variante trägt ihren Template-Text als Fallback vor der
+     i18n-Ladung; der Einstellungs-Link startet leer und wird hier gesetzt. */
+
+  function beschrifteAdminEinstiege() {
+    for (const id of ["leerzustand-panel-link", "einstellungen-panel-link"]) {
+      const link = ELEMENT[id];
+      if (link) link.textContent = window.I18N.t("admin.nav.zum_panel");
+    }
+    const okKnopf = ELEMENT["zonenschliessen-einstellungen-ok"];
+    if (okKnopf) {
+      okKnopf.textContent = TEXTE.ansicht_ok;
+      okKnopf.setAttribute("aria-label", TEXTE.ansicht_ok);
+    }
+  }
+
   /* ── Boot ─────────────────────────────────────────────────────────────── */
 
   starteTheme();
@@ -1390,6 +1427,8 @@
     } catch (_) {
       // Sprachdatei nicht geladen (offline/Fehler): Texte zeigen Keys.
     }
+    // POLISH 0.8: Admin-Einstiege + OK-Knopf beschriften (nach i18n-Bereitschaft).
+    beschrifteAdminEinstiege();
     try {
       zustand.benutzer = await api("/auth/me");
     } catch (_) {

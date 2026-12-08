@@ -107,6 +107,12 @@
   <section id="slot-betrieb" class="slot" aria-label="Betriebsbereich">
     <!-- TODO(i18n): key admin.betrieb.titel -->
     <h2>Betrieb</h2>
+    <!-- POLISH 0.8: Versionszeile (Wert aus zentraler APP_VERSION,
+         app/config.py, via Template-Kontext panel_grundgeruest).
+         TODO(i18n): key admin.betrieb.version -->
+    <p class="still">
+      Version: <strong id="betrieb-version">{{ app_version }}</strong>
+    </p>
     <p>
       <!-- TODO(i18n): key admin.betrieb.watcher.label -->
       Medien-Watcher:
