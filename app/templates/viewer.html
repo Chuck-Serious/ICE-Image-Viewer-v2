@@ -20,18 +20,13 @@
 <section id="zone-einstellungen" class="zone zone-oben" aria-label="Einstellungen" hidden>
   <header class="zonenkopf">
     <h1>Einstellungen</h1>
-    <!-- POLISH 0.8 (User-Entscheid): expliziter OK-Knopf NEBEN dem X.
+    <!-- POLISH 0.8 (User-Entscheid): expliziter OK-Knopf — Standort SEIT
+         08.12.-Befund unten in der knopfleiste (rechts neben Abmelden).
          Semantik = exakt die des X (schliesseZone('einstellungen'),
          Commits inklusive — attainable über dieselbe data-schliesst-
          Naht, KEINE neue Logik). Label via i18n (ansicht.ok), beschriftet
          im Bootstrap; der Template-Text ist der Fallback vor i18n-Ladung. -->
-    <span class="zonenkopf-aktionen">
-      <button type="button" id="zonenschliessen-einstellungen-ok"
-              class="zonenschliessen zonenschliessen-ok"
-              data-schliesst="einstellungen"
-              aria-label="Einstellungen übernehmen und zuklappen">OK</button>
-      <button type="button" class="zonenschliessen" data-schliesst="einstellungen" aria-label="Einstellungen zuklappen">✕</button>
-    </span>
+    <button type="button" class="zonenschliessen" data-schliesst="einstellungen" aria-label="Einstellungen zuklappen">✕</button>
   </header>
   <div class="zoneninhalt">
     <!-- POLISH 0.8 (User-Entscheid): Admin-Einstieg OBEN in der Zone,
@@ -91,14 +86,26 @@
       </select>
     </label>
     <hr>
-    <label class="feld feld-switch"><span>Dunkles Farbschema</span>
-      <input type="checkbox" id="schalter-darkmode">
-    </label>
+    <!-- User-Befund 08.12.: Klickfläche NICHT die ganze Panelbreite —
+         label assoziiert nur Text+Schafter (Muster wie md-favorit),
+         das leere Flex-Mitte-Rest ist klickinaktiv (div statt Wrapping-Label). -->
+    <div class="feld feld-switch">
+      <label for="schalter-darkmode">Dunkles Farbschema</label>
+      <input type="checkbox" id="schalter-darkmode" aria-label="Dunkles Farbschema">
+    </div>
     <div class="knopfleiste">
       <button type="button" id="knopf-profil" title="">Profil</button>
       <button type="button" id="knopf-slideshow" disabled title="Kommt später (Einstellungen-Feature)">Slideshow</button>
       <button type="button" id="knopf-download" disabled title="Keine Berechtigung: download">Herunterladen</button>
       <button type="button" id="knopf-abmelden">Abmelden</button>
+      <!-- POLISH 0.8, Standort-Korrektur (User-Befund 08.12.): OK unten,
+           rechtsbündig NEBEN Abmelden statt im Zonenkopf — dieselbe
+           data-schliesst-Naht (X-Semantik), Label via i18n ansicht.ok. -->
+      <button type="button" id="zonenschliessen-einstellungen-ok"
+              class="zonenschliessen ok-in-knopfleiste"
+              data-schliesst="einstellungen"
+              aria-label="Einstellungen übernehmen und zuklappen"
+              style="margin-left:auto">OK</button>
     </div>
     <p id="profil-info" class="still" hidden></p>
   </div>

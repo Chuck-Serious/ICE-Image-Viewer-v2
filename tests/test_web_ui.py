@@ -805,23 +805,47 @@ def test_admin_einstieg_in_der_einstellungszone(client):
 
 
 def test_ok_knopf_der_einstellungszone_teilt_x_semantik():
-    """POLISH 0.8 (User-Entscheid): expliziter OK-Knopf NEBEN dem X —
+    """POLISH 0.8 (User-Entscheid), Standort-Korrektur 08.12.: OK-Knopf
+    unten in der knopfleiste (rechts neben Abmelden, rechtsbündig) —
     KEINE neue Logik: derselbe data-schliesst-Naht-Loop (querySelectorAll
     '.zonenschliessen' → schliesseZone(dataset.schliesst), Commits inkl.)
     bedient ihn, Label via ansicht.ok."""
     tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
         encoding="utf-8")
-    kopf = tpl.split('<header class="zonenkopf">')[1].split("</header>")[0]
+    fuss = tpl.split('<div class="knopfleiste">')[1].split("</div>")[0]
     ok_match = re.search(
-        r"<button[^>]*id=\"zonenschliessen-einstellungen-ok\"[^>]*>", kopf,
+        r"<button[^>]*id=\"zonenschliessen-einstellungen-ok\"[^>]*>", fuss,
         flags=re.DOTALL)
-    assert ok_match, "OK-Knopf fehlt im Kopf der Einstellungszone"
+    assert ok_match, "OK-Knopf fehlt in der knopfleiste der Einstellungszone"
     assert 'class="zonenschliessen' in ok_match.group(0), (
         "OK-Knopf hängt nicht an der X-Schließ-Naht (class zonenschliessen)")
     assert 'data-schliesst="einstellungen"' in ok_match.group(0), (
         "OK-Knopf schließt nicht die Einstellungszone")
-    assert 'id="zonenschliessen-einstellungen-ok"' in kopf.split(
-        "</header>")[0]
+    # Rechtsbündig RECHTS von Abmelden: Abmelden-Zeile davor im selben Block.
+    abmelden_pos = fuss.find('id="knopf-abmelden"')
+    ok_pos = ok_match.start()
+    assert 0 <= abmelden_pos < ok_pos, (
+        "OK-Knopf muss NACH Abmelden in der knopfleiste stehen")
+    assert "margin-left:auto" in ok_match.group(0) or \
+        "ok-in-knopfleiste" in ok_match.group(0), (
+        "OK-Knopf fehlt die rechtsbündige Ausrichtung")
+
+
+def test_darkmode_zeile_enge_klickflaeche():
+    """User-Befund 08.12.: Die Dunkel-Schalter-Zeile toggelt NICHT auf der
+    ganzen Panelbreite mehr — label assoziiert nur Text+Schafter (for/id),
+    die Zeile selbst ist ein klickinaktives div."""
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
+        encoding="utf-8")
+    zeile = re.search(
+        r'<div class="feld feld-switch">.*?</div>', tpl, flags=re.DOTALL)
+    assert zeile, "feld-switch-Zeile fehlt (Erwartung: div statt Label-Wrap)"
+    block = zeile.group(0)
+    assert "<label for=\"schalter-darkmode\">" in block, (
+        "Text muss via for-Id mit dem Schafter assoziiert sein")
+    assert not re.search(r"<label class=\"feld", block), (
+        "Zeile darf nicht mehr als Wrapping-Label die volle Breite toggle")
+    assert 'id="schalter-darkmode"' in block
 
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
     assert 'ansicht_ok: "ansicht.ok"' in js, (
