@@ -65,6 +65,11 @@
     fehler_mutation_retry: "fehler.mutation_retry",
     // POLISH 0.8: OK-Knopf der Einstellungszone (X-Semantik, Label i18n).
     ansicht_ok: "ansicht.ok",
+    // TB-11a (#42): filmbandgebundene Diaschau — Start/Stopp-Label und
+    // die Beschriftung des Dauer-Selects (aria-label/Tooltip).
+    slideshow_start: "slideshow.start",
+    slideshow_stopp: "slideshow.stopp",
+    slideshow_dauer_label: "slideshow.dauer_label",
   };
 
   const TEXTE = new Proxy(Object.seal({}), {
@@ -150,6 +155,8 @@
     "auswahl-sprache", /* TB-23b (#27): Sprachauswahl in der Zone */
     "schalter-darkmode",
     "knopf-profil", "knopf-abmelden", "knopf-download", "knopf-slideshow",
+    // TB-11a (#42): kleines Dauer-Select neben dem Slideshow-Knopf
+    "auswahl-slideshow-dauer",
     "profil-info", "md-pfad", "md-album", "md-datum", "md-datum-edit", "md-orientierung",
     "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
     "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
@@ -836,7 +843,17 @@
     return sichtbare[wrapIndex(zustand.index, sichtbare.length)];
   }
 
-  function blaettere(delta) {
+  function blaettere(delta, optionen = {}) {
+    // TB-11a (#42): option.leise — der Slideshow-Takt blättert über
+    // DIESELBEN Pfad (Auto-Schliessen, Lazy-Vorblick, Animation), aber
+    // OHNE Wrap-Toast: der endlose Loop meldet seinen Wrap-Punkt nicht.
+    const leise = optionen.leise === true;
+    // TB-11a (#42): zentraler Pausen-Hook — JEDE Nutzer-Interaktion
+    // (Wisch/Klick/Pfeil/Rad/Nachbarklick) pausiert eine laufende
+    // Diaschau temporär (Weiterlaufen erst nach 20 s RUHE,
+    // slideshow-logik.js). Der Takt-Advance SELBST ist KEINE Interaktion
+    // (leise — sonst bremste die 20-s-Ruhe den Produktdefault 3 s aus).
+    if (!leise) notiereInteraktion();
     // Auto-Schliessen der Einstellungen bei Bildwechsel (Wisch/Pfeile/
     // Nachbar-Klick) — Auswahl wird beim Schliessen committet. Metadaten
     // bleiben bewusst offen (Schliessenkreuz ist dort der Weg).
@@ -851,10 +868,10 @@
 
     if (delta > 0 && jetzigPosition === laenge - 1 && zielPosition >= laenge) {
       zustand.index = 0;
-      zeigeToast(TEXTE.wrap_am_ende);
+      if (!leise) zeigeToast(TEXTE.wrap_am_ende);
     } else if (delta < 0 && jetzigPosition === 0) {
       zustand.index = laenge - 1;
-      zeigeToast(TEXTE.wrap_am_anfang);
+      if (!leise) zeigeToast(TEXTE.wrap_am_anfang);
     } else {
       zustand.index = wrapIndex(zielPosition, laenge);
     }
@@ -897,6 +914,10 @@
     // 'Alles gesehen': kein Bild → Metadaten ohne Gegenstand, nur die
     // Einstellungen reagieren.
     if (welche === "metadaten" && document.body.classList.contains("leer-gesehen")) return;
+    // TB-11a (#42): Zonenöffnen ist eine Interaktion — die Diaschau
+    // pausiert temporär; ist die Zone OFFEN, pausiert sie dauerhaft
+    // (Entscheid in slideshow-logik.sollLaufen, node-getestet).
+    notiereInteraktion();
     // User-Entscheid 2026-12-07: Paneele schliessen sich GEGENSEITIG —
     // es gibt nie zwei offene Zonen (Mobile Hoch-/Querformat wie PC);
     // gegen die Metadaten-Overlay-Deckung des Screenshot-Befunds.
@@ -972,6 +993,12 @@
       filter !== zustand.ansichtsFilter ||
       sortierung !== zustand.sortierung ||
       album !== zustand.album;
+
+    // TB-11a (#42): Filter-/Albumwechsel während der Schau stoppt sie
+    // SAUBER (dokumentierte Entscheidung: besser vorhersagbar als
+    // Weiterlaufen in eine neue Menge — die Pause-/Loop-Semantik gilt
+    // für den Streifen, wie er beim Start stand).
+    if ((geaendert || moduswechsel) && slideshowLaeuft()) stoppeSlideshow();
 
     if (!geaendert && !spracheGespeichert) return;
 
@@ -1312,6 +1339,8 @@
   });
 
   ELEMENT["knopf-abmelden"].addEventListener("click", async () => {
+    // TB-11a (#42): Timer-Hygiene — nach Abmelden läuft kein Takt mehr.
+    stoppeSlideshow();
     await fetch("/auth/logout", { method: "POST" }).catch(() => {});
     zeigeToast(TEXTE.abgemeldet);
     setTimeout(() => location.reload(), 700);
@@ -1365,6 +1394,9 @@
 
   function herichteAnmeldung() {
     zustand.benutzer = null;
+    // TB-11a (#42): Session-Tod räumt den Slideshow-Takt mit ab —
+    // nichts läuft nach Stopp/Logout (bindende Timer-Hygiene).
+    stoppeSlideshow();
     rechte_anwenden();
     // Anmeldeseite: Greifer ausblenden (Zonen/Navigation ohne Session sinnlos),
     // doch im Leerzustand 'Alles gesehen' bleiben sie bewusst erreichbar.
@@ -1414,6 +1446,129 @@
     }
   }
 
+  /* ── TB-11a (#42): filmbandgebundene Diaschau ──────────────────────────
+     FRONTEND-only (KEIN neuer Backend-Endpoint): Ein setTimeout-Takt
+     blättert im AKTUELLEN gefilterten Filmstreifen vorwärts — über die
+     EXISTIERENDE Mechanik (blaettere → wrapIndex/sicherstelleVorblick/
+     darstelleStreifen), Loop ENDLOS: am Streifenende wieder vorn, KEIN
+     Toast am Loop-Punkt (blaettere leise-Option). Stopp-Klick beendet
+     ENDGÜLTIG; RESTART beginnt vorne im Takt.
+
+     Entscheide (dokumentiert):
+     - Filter-/Albumwechsel DURING Show stoppt SAUBER (Naht oben in
+       committiereEinstellungen) — vorhersagbar statt Weiterlaufen in
+       eine neue Menge.
+     - Jede NUTZER-Interaktion pausiert TEMPORÄR: notiereInteraktion()
+       wird aus blaettere() (nicht-leise = Nutzerpfad; der eigene
+       Takt-Advance zählt bewusst NICHT — sonst bremste die 20-s-Ruhe
+       den Dauer-Select aus) und oeffneZone() gespeist; Weiterlaufen
+       erst nach PAUSE_MS = 20 s RUHE. OFFENE Zone pausiert DAUERHAFT
+       bis zum Schliessen. Beide Entscheidungen leben als reine
+       Prädikate in slideshow-logik.js (node-getestet,
+       test_slideshow_logik.py).
+     - TIMER-HYGIENE: GENAU EIN Handle (setTimeout-Kette, kein
+       setInterval) — starteSlideshow kehrt bei laufender Schau sofort
+       zurück (kein Doppelinterval); stoppeSlideshow räumt das Handle
+       ab; Stopp/Logout/Session-Tod räumen nach (Naht unten).
+     - KEINE Persistenz über Reload (Session-Scope, kein Storage).
+     - RUNTIME-PROOF-NAHT: Takt und Pausenruhe sind im Test-Harness per
+       Data-Attribut ablesbar (body.dataset.slideshowTickMs /
+       body.dataset.slideshowPauseMs); PRODUKTDEFAULT bleibt der
+       Dauer-Select (3 s) bzw. die bindende 20-s-Ruhe. */
+
+  const SLIDESHOW_LOGIK = window.SlideshowLogik; // reine Prädikate
+  let slideshowTimer = null;                     // EIN Handle, keine Zwei
+  let slideshowLetzteInteraktionMs = null;
+
+  function notiereInteraktion() {
+    slideshowLetzteInteraktionMs = performance.now();
+  }
+
+  function slideshowZoneOffen() {
+    return document.body.classList.contains("offen-einstellungen")
+        || document.body.classList.contains("offen-metadaten");
+  }
+
+  function slideshowDauerMs() {
+    const override = Number(document.body.dataset.slideshowTickMs);
+    if (Number.isFinite(override) && override > 0) return override;
+    return SLIDESHOW_LOGIK.dauerMs(ELEMENT["auswahl-slideshow-dauer"].value);
+  }
+
+  function slideshowPauseMs() {
+    const override = Number(document.body.dataset.slideshowPauseMs);
+    if (Number.isFinite(override) && override > 0) return override;
+    return SLIDESHOW_LOGIK.PAUSE_MS;
+  }
+
+  function slideshowLaeuft() {
+    return slideshowTimer !== null;
+  }
+
+  function slideshowPlaneTakt(verzoegerungMs) {
+    slideshowTimer = setTimeout(slideshowTakt, verzoegerungMs);
+  }
+
+  function starteSlideshow() {
+    if (slideshowLaeuft()) return; // KEIN Doppelinterval (Timer-Hygiene)
+    slideshowLetzteInteraktionMs = null; // frischer Lauf, keine Alt-Interaktion
+    ELEMENT["knopf-slideshow"].textContent = TEXTE.slideshow_stopp;
+    ELEMENT["knopf-slideshow"].setAttribute("aria-pressed", "true");
+    slideshowPlaneTakt(0); // erster Takt SOFORT (kein Warten auf die Dauer)
+  }
+
+  function stoppeSlideshow() {
+    if (slideshowTimer !== null) {
+      clearTimeout(slideshowTimer);
+      slideshowTimer = null;
+    }
+    slideshowLetzteInteraktionMs = null;
+    ELEMENT["knopf-slideshow"].textContent = TEXTE.slideshow_start;
+    ELEMENT["knopf-slideshow"].setAttribute("aria-pressed", "false");
+  }
+
+  function slideshowTakt() {
+    slideshowTimer = null; // Handle tilgen — die Kette plant neu oder endet
+    const weiter = SLIDESHOW_LOGIK.sollLaufen(
+      slideshowLetzteInteraktionMs,
+      slideshowZoneOffen(),
+      false, // dieser Takt läuft nur, WENN die Schau läuft — Stopp räumt
+      performance.now(),
+      slideshowPauseMs(),
+    );
+    if (!weiter) {
+      // Temporäre Pause (Interaktion) oder offene Zone: ruhig weiterticken
+      // und die Entscheidung NEU fragen (Halbtakt-Herzschlag).
+      slideshowPlaneTakt(Math.min(500, slideshowDauerMs()));
+      return;
+    }
+    if (!aktuellerTreffer()) {
+      // Leerer Streifen (Album leer / Filter frisch): sauberer Stopp
+      // statt stiller Leerlauf — Stopp-Klick-Semantik.
+      stoppeSlideshow();
+      return;
+    }
+    blaettere(1, { leise: true }); // endloser Loop OHNE Wrap-Toast
+    slideshowPlaneTakt(slideshowDauerMs());
+  }
+
+  ELEMENT["knopf-slideshow"].addEventListener("click", () => {
+    slideshowLaeuft() ? stoppeSlideshow() : starteSlideshow();
+  });
+
+  function beschrifteSlideshow() {
+    // Label per i18n (Template-Text nur Fallback vor der Sprachdatei);
+    // der Lauf-Zustand schaltet zwischen slideshow.stopp/start um.
+    ELEMENT["knopf-slideshow"].textContent = TEXTE.slideshow_start;
+    ELEMENT["knopf-slideshow"].setAttribute("aria-pressed", "false");
+    ELEMENT["knopf-slideshow"].title = "";
+    const dauer = ELEMENT["auswahl-slideshow-dauer"];
+    if (dauer) {
+      dauer.setAttribute("aria-label", TEXTE.slideshow_dauer_label);
+      dauer.title = TEXTE.slideshow_dauer_label;
+    }
+  }
+
   /* ── Boot ─────────────────────────────────────────────────────────────── */
 
   starteTheme();
@@ -1429,6 +1584,8 @@
     }
     // POLISH 0.8: Admin-Einstiege + OK-Knopf beschriften (nach i18n-Bereitschaft).
     beschrifteAdminEinstiege();
+    // TB-11a (#42): Slideshow-Knopf + Dauer-Select beschriften (i18n).
+    beschrifteSlideshow();
     try {
       zustand.benutzer = await api("/auth/me");
     } catch (_) {

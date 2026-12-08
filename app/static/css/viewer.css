@@ -206,6 +206,26 @@ body.offen-metadaten     .zone-unten { transform: none; }
 }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 
+/* TB-11a (#42): filmbandgebundene Diaschau — kleines Dauer-Select
+   direkt neben dem Slideshow-Knopf in der knopfleiste (erbt den
+   Knopfstil der Leiste, bleibt aber schmal); der Lauf-
+   Zustand des Knopfes lebt bewusst am aria-pressed-Attribut
+   (Screenreader + Aktivstil aus EINER Quelle). */
+#auswahl-slideshow-dauer {
+  width: auto;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--farbe-grenz);
+  background: var(--farbe-flaeche);
+  color: var(--farbe-text);
+  font-size: 13px;
+}
+#knopf-slideshow[aria-pressed="true"] {
+  border-color: var(--farbe-akzent);
+  color: var(--farbe-akzent);
+  font-weight: 600;
+}
+
 .metadaten-tabelle {
   display: grid;
   grid-template-columns: max-content 1fr;

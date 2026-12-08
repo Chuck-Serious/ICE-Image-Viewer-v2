@@ -95,7 +95,19 @@
     </div>
     <div class="knopfleiste">
       <button type="button" id="knopf-profil" title="">Profil</button>
-      <button type="button" id="knopf-slideshow" disabled title="Kommt später (Einstellungen-Feature)">Slideshow</button>
+      <!-- TB-11a (#42): filmbandgebundene Diaschau — der ehemalige
+           'Kommt später'-Knopf ist LIVE: Start/Stopp-Wechsel (Label +
+           aria-pressed via Bootstrap/JS, Template-Text nur Fallback vor
+           der i18n-Ladung), Aktivstil im CSS über aria-pressed. Daneben
+           das kleine Dauer-Select (3/5/10/30 Sekunden, Default 3 —
+           bindend, ADR-0005); KEINE Persistenz über Reload. -->
+      <button type="button" id="knopf-slideshow" aria-pressed="false" title="">Slideshow</button>
+      <select id="auswahl-slideshow-dauer" aria-label="Dauer">
+        <option value="3" selected>3</option>
+        <option value="5">5</option>
+        <option value="10">10</option>
+        <option value="30">30</option>
+      </select>
       <button type="button" id="knopf-download" disabled title="Keine Berechtigung: download">Herunterladen</button>
       <button type="button" id="knopf-abmelden">Abmelden</button>
       <!-- POLISH 0.8, Standort-Korrektur (User-Befund 08.12.): OK unten,
@@ -238,6 +250,9 @@
 <p id="build-badge" class="still">Version {{ app_version }} · Build {{ statik_v }}</p>
 
 <script src="/static/js/i18n.js?v={{ statik_v }}"></script>
+<!-- TB-11a (#42): reine Slideshow-Prädikate VOR viewer.js (node-getestetes
+     Modul, window.SlideshowLogik) — gleiche Ladenaht wie i18n.js. -->
+<script src="/static/js/slideshow-logik.js?v={{ statik_v }}"></script>
 <script src="/static/js/gestures.js?v={{ statik_v }}"></script>
 <script src="/static/js/viewer.js?v={{ statik_v }}"></script>
 </body>

@@ -53,6 +53,11 @@
     "an": "Added to favorites.",
     "aus": "Removed from favorites."
   },
+  "slideshow": {
+    "start": "Start slideshow",
+    "stopp": "Stop slideshow",
+    "dauer_label": "Duration (seconds)"
+  },
   "sitzung": {
     "abgemeldet": "Signed out."
   },

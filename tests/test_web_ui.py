@@ -373,7 +373,10 @@ def test_enter_bestätigt_einstellungen_und_leerzustand_bedienbar():
     assert "body.leer-gesehen .greifer-oben" in css, \
         "Einstellungs-Greifer im Leerzustand nicht hervorgehoben"
     # 3) Auto-Schliessen beim Blaettern:
-    bl_att = js.split("function blaettere")[1][:600]
+    #    (Hausregel großzügige Ankerfenster — TB-11a dokumentierte den
+    #    leise-Option-/Pausen-Hook-Vorspann vor dem Auto-Schliessen-Block;
+    #    Fenster 1200 Zeichen statt Positionsregel.)
+    bl_att = js.split("function blaettere")[1][:1200]
     assert "offen-einstellungen" in bl_att, \
         "blaettere() schliesst offene Einstellungen nicht"
 
