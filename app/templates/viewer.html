@@ -151,6 +151,21 @@
 <!-- ══ Hinweis-Toast (Wrap-around & Co., ADR-0005) ══ -->
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
+<!-- ══ TB-23d (#29): EXIF-Mutations-Fehlerdialog ══
+     Muster: zeigeMedienWegDialog (Overlap-Direktdarstellung, KEIN Toast).
+     Texte via i18n (fehler.medium_readonly/full/mutation_failed mit
+     '{pfad}'); 'Erneut versuchen' NUR bei mutation_failed — bewusster
+     Nutzer-Klick startet die Mutation NEU, kein stiller Auto-Retry. -->
+<section id="exif-fehler-dialog" role="alertdialog" aria-labelledby="exif-fehler-titel" hidden>
+  <h1 id="exif-fehler-titel">EXIF-Änderung nicht gespeichert</h1>
+  <p id="exif-fehler-text"></p>
+  <p id="exif-fehler-pfad" class="still"></p>
+  <span class="knopfleiste">
+    <button type="button" id="exif-fehler-retry" hidden>Erneut versuchen</button>
+    <button type="button" id="exif-fehler-schliessen">OK</button>
+  </span>
+</section>
+
 <!-- ══ Leerzustand (keine Alben/Bilder oder nicht angemeldet) ══ -->
 <section id="leerzustand" hidden>
   <h1 id="leerzustand-titel">Kein Bild im Streifen</h1>

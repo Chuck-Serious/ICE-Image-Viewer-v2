@@ -17,6 +17,16 @@ Rechte: Require-Guards aus app.guards (TB-3) als Dependencies – damit
 greifen 401/403 VOR der Body-Validierung (Kontrakt der
 Demonstrationsrouten); der Admin-Bypass von ADR-0003 gilt automatisch.
 
+Fehlerfaelle (TB-23d, Issue #29): Mutations-Fehler kommen als
+ExifMutationsFehler MIT stabilem Code aus exif_ops und werden auf
+eigene HTTP-Status + strukturierten Koerper gemappt:
+
+  medium_readonly → 403    medium_full → 507    mutation_failed → 500
+
+Koerper: {"detail": {code, key, platzhalter:{pfad}}} — `key`/`platzhalter`
+im Antwortvertrag von app.i18n.fehlertext (FE rendert den Text aus der
+aktiven Sprachdatei); `code` ist der stabile Maschinencode.
+
 Pfadsicherheit: Adressierbar ist ausschließlich, was als aktiver
 path_rel-Eintrag im images-Index steht (Schlüssel laut ADR-0006) –
 '..'/Absolute/Backslashes finden folglich keinen Treffer → 404;
@@ -36,8 +46,19 @@ from app import exif_ops
 from app.catalog import get_active_image
 from app.db import open_database
 from app.guards import require_flag
+from app.i18n import fehlertext
 
 router = APIRouter(prefix="/api", tags=["EXIF-Mutation"])
+
+#: Fehlercode → HTTP-Status (TB-23d, Issue #29): ordentlicher Status je
+#: Fall — readonly als Zustandsverweigerung (403), Volllaufen als
+#: Ressourcenproblem (507 Insufficient Storage), alles Weitere als
+#: Serversache (500).
+FEHLER_STATUS = {
+    exif_ops.CODE_MEDIUM_READONLY: 403,
+    exif_ops.CODE_MEDIUM_FULL: 507,
+    exif_ops.CODE_MUTATION_FAILED: 500,
+}
 
 #: Ticket-Richtungen → exiftool-Orientation-Werte (Legacy-Konvention, ADR-0004).
 RICHTUNG_ZU_ORIENTATION = {
@@ -104,6 +125,22 @@ def _aktive_bilddatei(conn: Connection, request: Request, path_rel: str) -> str:
     return datei
 
 
+def _mutations_fehler_antwort(fehler: exif_ops.ExifMutationsFehler, path_rel: str) -> HTTPException:
+    """Stabiler Code → ordentlicher Status + i18n-Antwortvertrag (TB-23d).
+
+    `key`/`platzhalter` stammen aus app.i18n.fehlertext (NUR Key +
+    Platzhalter — den Text rendert allein das FE aus der aktiven
+    Sprachdatei); `code` ist der stabile Maschinencode daneben.
+    """
+    return HTTPException(
+        status_code=FEHLER_STATUS[fehler.code],
+        detail={
+            **fehlertext(f"fehler.{fehler.code}", {"pfad": path_rel}),
+            "code": fehler.code,
+        },
+    )
+
+
 def _frische_mtime(conn: Connection, path_rel: str, datei: str) -> None:
     """Hält images.mtime nach erfolgreicher Mutation aktuell.
 
@@ -137,7 +174,11 @@ def rotate(
     orientation = RICHTUNG_ZU_ORIENTATION[nutzlast.direction]
     try:
         exif_ops.set_orientation(ziel, orientation)
+    except exif_ops.ExifMutationsFehler as fehler:
+        raise _mutations_fehler_antwort(fehler, path_rel) from fehler
     except RuntimeError as fehler:
+        # Alt-Naht (TB-7): unbehandelnde Wrapper-Fehler bleiben als 500
+        # mit stderr-Auszug sichtbar — der Code-Weg liegt darueber.
         raise HTTPException(status_code=500, detail=str(fehler)) from fehler
 
     _frische_mtime(conn, path_rel, ziel)
@@ -172,6 +213,8 @@ def capture_date(
 
     try:
         exif_ops.set_datetime_original(ziel, zeitpunkt)
+    except exif_ops.ExifMutationsFehler as fehler:
+        raise _mutations_fehler_antwort(fehler, path_rel) from fehler
     except RuntimeError as fehler:
         raise HTTPException(status_code=500, detail=str(fehler)) from fehler
 

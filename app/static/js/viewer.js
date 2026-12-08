@@ -55,6 +55,14 @@
     geloeschte_hinweis_datei_fehlt: "geloeschte.hinweis_datei_fehlt",
     geloeschte_tooltip: "geloeschte.tooltip",
     geloeschte_wiederherstellen_ok: "geloeschte.wiederherstellen_ok",
+    // TB-23d (#29): EXIF-Mutations-Fehlerdialoge — stabile Backend-Codes
+    // {medium_readonly, medium_full, mutation_failed} mappt DIREKT auf
+    // fehler.<code>; Titel + Retry-Label sind fester Begleittext.
+    fehler_medium_readonly: "fehler.medium_readonly",
+    fehler_medium_full: "fehler.medium_full",
+    fehler_mutation_failed: "fehler.mutation_failed",
+    fehler_mutation_titel: "fehler.mutation_titel",
+    fehler_mutation_retry: "fehler.mutation_retry",
   };
 
   const TEXTE = new Proxy(Object.seal({}), {
@@ -144,6 +152,9 @@
     "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
     "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
     "leerzustand-ok", "leerzustand-medien-hinweis",
+    // TB-23d (#29): EXIF-Mutations-Fehlerdialog (zeigeMedienWegDialog-Muster)
+    "exif-fehler-dialog", "exif-fehler-titel", "exif-fehler-text", "exif-fehler-pfad",
+    "exif-fehler-retry", "exif-fehler-schliessen",
     // TB-26b (#31): Restore-Zeile in der Metadaten-Zone
     "md-restore-zeile", "md-restore-feld", "md-restore", "md-restore-hinweis",
   ]) {
@@ -178,7 +189,22 @@
     });
     if (antwort.status === 401) { herichteAnmeldung(); throw new Error("401"); }
     if (antwort.status === 503) { zeigeMedienWegDialog(); throw new Error("503"); }
-    if (!antwort.ok) throw new Error(`HTTP ${antwort.status}`);
+    if (!antwort.ok) {
+      const fehler = new Error(`HTTP ${antwort.status}`);
+      /* TB-23d (#29): strukturierte Mutations-Fehler tragen den stabilen
+         Code samt i18n-Vertrag ({code, key, platzhalter}) im detail-Objekt;
+         Anhang an den geworfenen Fehler lässt die Mutations-Kettenstelle
+         sauber entscheiden: Dialog statt Toast. */
+      try {
+        const koerper = await antwort.json();
+        if (koerper && koerper.detail && typeof koerper.detail === "object") {
+          if (koerper.detail.code) fehler.code = koerper.detail.code;
+          if (koerper.detail.key) fehler.textSchluessel = koerper.detail.key;
+          if (koerper.detail.platzhalter) fehler.platzhalter = koerper.detail.platzhalter;
+        }
+      } catch (_) { /* String-Detail alter Nahtstellen — bleibt einfach */ }
+      throw fehler;
+    }
     return antwort.json();
   }
 
@@ -202,6 +228,40 @@
   ELEMENT["leerzustand-ok"].addEventListener("click", async () => {
     await fetch("/auth/logout", { method: "POST" }).catch(() => {});
     location.reload();
+  });
+
+  /* ── TB-23d (#29): EXIF-Mutations-Fehlerdialoge (zeigeMedienWegDialog-
+     MUSTER): Overlap-Dialog statt Toast, Text aus der aktiven Sprachdatei
+     (fehler.<code> mit '{pfad}'). Bei mutation_failed trägt der Dialog
+     einen 'Erneut versuchen'-CTA, der die GESPEICHERTE Aktion bei
+     bewusstem Klick NEU anstößt — KEIN stiller Auto-Retry. Readonly/
+     Full-Fälle zeigen nur die Erklärung; KEIN success-Signal, KEIN
+     negativer Zwischenstand (Kettenstellen ändern nichts am Zustand). */
+  let exifFehlerRetryAktion = null;
+
+  function zeigeExifFehlerDialog(code, pfad, retryAktion) {
+    const schluessel = TEXTE_KEYS[`fehler_${code}`];
+    ELEMENT["exif-fehler-titel"].textContent = TEXTE.fehler_mutation_titel;
+    ELEMENT["exif-fehler-text"].textContent = schluessel
+      ? window.I18N.t(schluessel, { pfad })
+      : TEXTE.aktion_fehler;
+    ELEMENT["exif-fehler-pfad"].textContent = pfad;
+    exifFehlerRetryAktion = code === "mutation_failed" ? retryAktion : null;
+    ELEMENT["exif-fehler-retry"].hidden = exifFehlerRetryAktion === null;
+    ELEMENT["exif-fehler-retry"].textContent = TEXTE.fehler_mutation_retry;
+    ELEMENT["exif-fehler-dialog"].hidden = false;
+  }
+
+  ELEMENT["exif-fehler-retry"].addEventListener("click", () => {
+    ELEMENT["exif-fehler-dialog"].hidden = true;
+    const aktion = exifFehlerRetryAktion;
+    exifFehlerRetryAktion = null;
+    if (aktion) void aktion();
+  });
+
+  ELEMENT["exif-fehler-schliessen"].addEventListener("click", () => {
+    ELEMENT["exif-fehler-dialog"].hidden = true;
+    exifFehlerRetryAktion = null;
   });
 
   /* ── Theme (localStorage + prefers-color-scheme als Default) ──────────── */
@@ -642,22 +702,34 @@
     }
   }
 
-  ELEMENT["dreh-buttons"].addEventListener("click", async (ereignis) => {
-    const knopf = ereignis.target.closest("button[data-dreh]");
-    if (!knopf || knopf.disabled) return;
-    const item = aktuellerTreffer();
-    if (!item) return;
+  /* TB-23d (#29): Mutationskette Drehung — Erfolg aktualisiert Zustand/
+     Bild; im CODE-Fehlerfall NUR der Dialog (kein success-Toast, kein
+     negativer Zwischenstand, kein Update von cache_buster/orientierung). */
+  async function drehe(item, richtung) {
     try {
       const antwort = await api(
         `/api/images/${pfadSegmenteCodiert(item.path_rel)}/rotate`,
-        { methode: "POST", bodyJson: { direction: knopf.dataset.dreh } }
+        { methode: "POST", bodyJson: { direction: richtung } }
       );
       item.cache_buster = antwort.cache_buster; // Glossar: Cache-Buster-Reload
       ELEMENT["bild-img"].src = bildUrl(item.path_rel, antwort.cache_buster);
       ELEMENT["md-orientierung"].textContent = `EXIF: ${antwort.new_orientation}`;
     } catch (fehler) {
-      if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
+      if (fehler.message === "401") return; // herichteAnmeldung regelt
+      if (fehler.code) {
+        zeigeExifFehlerDialog(fehler.code, item.path_rel, () => drehe(item, richtung));
+        return;
+      }
+      zeigeToast(TEXTE.aktion_fehler);
     }
+  }
+
+  ELEMENT["dreh-buttons"].addEventListener("click", async (ereignis) => {
+    const knopf = ereignis.target.closest("button[data-dreh]");
+    if (!knopf || knopf.disabled) return;
+    const item = aktuellerTreffer();
+    if (!item) return;
+    await drehe(item, knopf.dataset.dreh);
   });
 
   // Aufnahmedatum bearbeiten (Flag edit_capture_date): Doppelklick aufs Datum
@@ -677,6 +749,34 @@
     }, { once: true });
   });
 
+  /* TB-23d (#29): Mutationskette Aufnahmedatum — dieselbe Fehlerregel
+     wie die Drehschiene: Code-Fehler → Dialog (Retry-CTA bei
+     mutation_failed), kein success-Signal, kein Zwischenstand. */
+  async function speichereAufnahmedatum(item, neuerWert) {
+    try {
+      const antwort = await api(
+        `/api/images/${pfadSegmenteCodiert(item.path_rel)}/capture-date`,
+        { methode: "POST", bodyJson: { datetime: neuerWert + ":00" } }
+      );
+      item.taken_at = neuerWert;
+      item.aufgenommen = antwort.aufgenommen || neuerWert;
+      item.cache_buster = antwort.cache_buster;
+      ELEMENT["bild-img"].src = bildUrl(item.path_rel, antwort.cache_buster);
+      ELEMENT["md-datum"].textContent = antwort.applied;
+    } catch (fehler) {
+      if (fehler.message === "401") return; // herichteAnmeldung regelt
+      if (fehler.code) {
+        zeigeExifFehlerDialog(
+          fehler.code,
+          item.path_rel,
+          () => speichereAufnahmedatum(item, neuerWert)
+        );
+        return;
+      }
+      zeigeToast(TEXTE.aktion_fehler);
+    }
+  }
+
   async function committiereMetadaten() {
     const eingabe = ELEMENT["md-datum-edit"];
     const item = aktuellerTreffer();
@@ -690,19 +790,7 @@
         if (!flags.edit_capture_date) {
           zeigeToast(TOOLTIP_FLAG("edit_capture_date"));
         } else {
-          try {
-            const antwort = await api(
-              `/api/images/${pfadSegmenteCodiert(item.path_rel)}/capture-date`,
-              { methode: "POST", bodyJson: { datetime: neuerWert + ":00" } }
-            );
-            item.taken_at = neuerWert;
-            item.aufgenommen = antwort.aufgenommen || neuerWert;
-            item.cache_buster = antwort.cache_buster;
-            ELEMENT["bild-img"].src = bildUrl(item.path_rel, antwort.cache_buster);
-            ELEMENT["md-datum"].textContent = antwort.applied;
-          } catch (fehler) {
-            if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
-          }
+          await speichereAufnahmedatum(item, neuerWert);
         }
       }
     }

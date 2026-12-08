@@ -262,6 +262,25 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 #leerzustand h1 { font-size: 20px; margin: 0; }
 #leerzustand .still, .still { color: var(--farbe-still); font-size: 13px; }
 
+/* ─── TB-23d (#29): EXIF-Mutations-Fehlerdialog ───
+   Gleiches Deckmuster wie #leerzustand (Overlap, [hidden]-Regel oben
+   stellt sicher, dass er dauerhaft versteckt ist, solange verborgen). */
+#exif-fehler-dialog {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: var(--farbe-bg);
+  z-index: 55;
+  padding: 24px;
+}
+#exif-fehler-dialog h1 { font-size: 20px; margin: 0; }
+#exif-fehler-dialog .knopfleiste { display: flex; gap: 8px; }
+
 /* Build-Badge: DAUERHAFT sichtbar (User-Beschluss) — fixed über allem,
    auch über dem opaken Leerzustand-Overlay (z-Index 50), das es zuvor
    auf der Anmeldeseite schluckte. Bottom-right, unaufdringlich. */
