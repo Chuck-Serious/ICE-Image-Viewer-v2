@@ -53,6 +53,11 @@
     "an": "Favorit markiert.",
     "aus": "Favorit entfernt."
   },
+  "slideshow": {
+    "start": "Diashow starten",
+    "stopp": "Diashow stoppen",
+    "dauer_label": "Dauer (Sekunden)"
+  },
   "sitzung": {
     "abgemeldet": "Abgemeldet."
   },

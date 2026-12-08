@@ -53,6 +53,11 @@
     "an": "Ajouté aux favoris.",
     "aus": "Retiré des favoris."
   },
+  "slideshow": {
+    "start": "Démarrer le diaporama",
+    "stopp": "Arrêter le diaporama",
+    "dauer_label": "Durée (secondes)"
+  },
   "sitzung": {
     "abgemeldet": "Déconnecté."
   },
