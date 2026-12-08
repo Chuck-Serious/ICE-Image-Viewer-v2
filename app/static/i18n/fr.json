@@ -1,4 +1,20 @@
 {
+  "admin": {
+    "users": {
+      "letzter_admin": "{email} est le dernier administrateur et ne peut pas être supprimé.",
+      "loeschen": {
+        "knopf": "Supprimer",
+        "frage": "Supprimer définitivement l’utilisateur {email} ?",
+        "warnung": "Ce compte possède {gesamt} marqueurs d’images (vu/favori/privé).",
+        "keine_marker": "Ce compte n’a aucun marqueur d’image.",
+        "marker_mit": "Supprimer aussi les marqueurs (vu/favori/privé)",
+        "bestaetigen": "Supprimer définitivement",
+        "abbrechen": "Annuler",
+        "erfolg": "Utilisateur {email} supprimé ({marker} marqueurs retirés).",
+        "fehler": "Échec de la suppression (HTTP {status})."
+      }
+    }
+  },
   "leer": {
     "keine_alben": "Aucun album n’est visible pour ce visualiseur.",
     "album_leer": "Cet album ne contient aucune image visible.",

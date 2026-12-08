@@ -13,8 +13,14 @@
   den Server; ein geteiltes Stylesheet wäre ein gegenseitiges Vasallen-
  Blob („kein Shared-Blob“). Braucht ein Folge-Ticket echte Fläche, zieht
   ES ein eigenes admin.css nach (pro Arbeitsthema entschieden).
+
+  TB-19d (#22): <html lang> kommt aus der serverseitigen Resolver-Kette
+  (app.i18n.loese_sprache: users.sprache > Accept-Language > 'de'),
+  i18n.js wird includiert — die NEUEN Lösch-Texte (admin.users.loeschen.*)
+  löst das Benutzer-IIFE darüber auf. Alte Hardcoded-Bausteine bleiben
+  bis zum Sammel-Migrationsschritt (TODO(i18n)).
 -->
-<html lang="de">
+<html lang="{{ sprache }}" data-statik-v="{{ statik_v }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -419,6 +425,8 @@
 })();
 </script>
 
+<script src="/static/js/i18n.js?v={{ statik_v }}"></script>
+
 <script>
 /* TB-19b (Issue #20): Benutzerverwaltung bedienen — Session-Endpoints:
    gleiche Auth-Infrastruktur wie die Panel-Seite selbst; der Browser
@@ -444,6 +452,66 @@
     "admin.users.letzter_admin":
       "{email} ist der letzte Administrator und kann sich nicht selbst degradieren.",
   };
+
+  /* ═══ TB-19d (Issue #22): Hartlöschen-Sonderpfad ═══
+     FE-Texte über den I18N-Mechanismus (Keyspace admin.users.loeschen.*
+     in ALLEN VIER Sprachdateien, <html lang> aus der Server-Resolver-
+     Kette); deutsche Fallback-Bausteine für den Ausfallfall (Fehlertext
+     nie 'undefined' — sichtbarer Defekt statt Stille). */
+  const LOESCH_FALLBACK = {
+    "admin.users.loeschen.knopf": "Löschen",
+    "admin.users.loeschen.frage":
+      "Benutzer {email} endgültig löschen?",
+    "admin.users.loeschen.warnung":
+      "Für dieses Konto existieren {gesamt} Bildmarker (gesehen/Favorit/privat).",
+    "admin.users.loeschen.keine_marker":
+      "Dieses Konto hat keine Bildmarker.",
+    "admin.users.loeschen.marker_mit":
+      "Marker mitlöschen (gesehen/Favorit/privat)",
+    "admin.users.loeschen.bestaetigen": "Endgültig löschen",
+    "admin.users.loeschen.abbrechen": "Abbrechen",
+    "admin.users.loeschen.erfolg":
+      "Benutzer {email} gelöscht ({marker} Marker entfernt).",
+    "admin.users.loeschen.fehler":
+      "Löschen fehlgeschlagen (HTTP {status}).",
+  };
+  const KEY_LOESCH_KNOPF = "admin.users.loeschen.knopf";
+
+  function ersetzePlatzhalter(wert, parameter) {
+    let ergebnis = wert;
+    for (const [name, inhalt] of Object.entries(parameter || {})) {
+      ergebnis = ergebnis.split(`{${name}}`).join(String(inhalt));
+    }
+    return ergebnis;
+  }
+
+  /* Sync-Variante (Knopf-Beschriftung beim Zeilenbau): */
+  function loeschTextSync(schluessel) {
+    try {
+      if (window.I18N && typeof window.I18N.t === "function") {
+        const wert = window.I18N.t(schluessel);
+        if (typeof wert === "string" && wert && wert !== schluessel) {
+          return wert;
+        }
+      }
+    } catch (fehler) { /* Fallback unten */ }
+    return Object.prototype.hasOwnProperty.call(LOESCH_FALLBACK, schluessel)
+      ? LOESCH_FALLBACK[schluessel] : schluessel;
+  }
+
+  /* Async-Variante (Dialog): wartet auf das Sprachnachladen — GENAU EIN
+     fetch je Sprache/Sitzung, der im i18n.js-Cache ohnehin läuft. */
+  async function loeschText(schluessel, parameter) {
+    try {
+      if (window.I18N && window.I18N.bereit) { await window.I18N.bereit; }
+    } catch (fehler) { /* Fallback unten */ }
+    let wert = loeschTextSync(schluessel);
+    if (wert === schluessel) {
+      wert = Object.prototype.hasOwnProperty.call(LOESCH_FALLBACK, schluessel)
+        ? LOESCH_FALLBACK[schluessel] : schluessel;
+    }
+    return ersetzePlatzhalter(wert, parameter);
+  }
 
   const pendingBlock = document.getElementById("benutzer-pending-block");
   const pendingListe = document.getElementById("benutzer-pending-liste");
@@ -515,6 +583,10 @@
     } else {
       aktionen.appendChild(aktionsknopf("Sperren", "sperren", nutzer.id));
     }
+    /* TB-19d (Issue #22): Hartlöschen als geschützter Sonderpfad —
+       Knopf nur der Türöffner, die Entscheidung passiert im Dialog. */
+    aktionen.appendChild(aktionsknopf(loeschTextSync(KEY_LOESCH_KNOPF),
+                                      "loeschen", nutzer.id));
     zeile.appendChild(aktionen);
     return zeile;
   }
@@ -618,6 +690,121 @@
     return editorZeile;
   }
 
+  /* ═══ Lösch-Dialog (TB-19d, Issue #22): geschützter Sonderpfad ═══
+     Ablauf: Zähler holen (GET /admin/users/{id}/marker) → WARNUNG mit
+     der GESAMTZAHL (keine Pfade/Ids!) → Checkbox 'Marker mitlöschen'
+     (Default: AUS — Variante (a), nichts geht ohne Opt-in verloren) →
+     Bestätigen schickt DELETE /admin/users/{id}?marker_mit=0|1. Der
+     409 (letzter Admin, TB-19c-Muster) wird als Key aufgelöst. */
+  async function baueLoeschDialogZeile(nutzer) {
+    const editorZeile = document.createElement("tr");
+    editorZeile.className = "loesch-dialog-zeile";
+
+    const zelle = document.createElement("td");
+    zelle.colSpan = 5;
+
+    /* ZÄHLER VOR der Warnung (echte Zahlen, nie geraten): */
+    let stand = null;
+    try {
+      const zaehlerAntwort = await fetch(
+        "/admin/users/" + encodeURIComponent(nutzer.id) + "/marker");
+      if (zaehlerAntwort.ok) stand = await zaehlerAntwort.json();
+    } catch (fehler) { /* stand bleibt null → Abbruch unten */ }
+    if (!stand) {
+      melde(await loeschText("admin.users.loeschen.fehler", { status: "?" }));
+      return null;
+    }
+
+    const frage = document.createElement("p");
+    frage.textContent = await loeschText("admin.users.loeschen.frage",
+                                         { email: nutzer.email });
+    const warnung = document.createElement("p");
+    warnung.className = "still";
+    warnung.textContent = stand.gesamt > 0
+      ? await loeschText("admin.users.loeschen.warnung",
+                         { gesamt: String(stand.gesamt) })
+      : await loeschText("admin.users.loeschen.keine_marker");
+
+    const etikett = document.createElement("label");
+    const kasten = document.createElement("input");
+    kasten.type = "checkbox";
+    kasten.checked = false;   /* Default Variante (a): Marker bleiben */
+    etikett.appendChild(kasten);
+    etikett.appendChild(document.createTextNode(
+      await loeschText("admin.users.loeschen.marker_mit")));
+
+    const bestaetigen = document.createElement("button");
+    bestaetigen.type = "button";
+    bestaetigen.textContent =
+      await loeschText("admin.users.loeschen.bestaetigen");
+    const abbrechen = document.createElement("button");
+    abbrechen.type = "button";
+    abbrechen.textContent = await loeschText("admin.users.loeschen.abbrechen");
+
+    zelle.appendChild(frage);
+    zelle.appendChild(warnung);
+    zelle.appendChild(etikett);
+    zelle.appendChild(bestaetigen);
+    zelle.appendChild(abbrechen);
+    editorZeile.appendChild(zelle);
+
+    abbrechen.addEventListener("click", schliesseEditor);
+    bestaetigen.addEventListener("click", async () => {
+      const markerMit = kasten.checked ? 1 : 0;
+      bestaetigen.disabled = true;
+      try {
+        const antwort = await fetch(
+          "/admin/users/" + encodeURIComponent(nutzer.id)
+            + "?marker_mit=" + markerMit,
+          { method: "DELETE" });
+        if (antwort.ok) {
+          const korpus = await antwort.json().catch(() => ({}));
+          const quellen = korpus.marker_entfernt || {};
+          const summe = Object.values(quellen)
+            .reduce((zwischen, n) => zwischen + Number(n || 0), 0);
+          schliesseEditor();
+          await ladeBenutzer();
+          /* NACH dem Listenrefresh melden — ladeBenutzer räumt die
+             Rückmeldung, die Meldung muss sie überleben: */
+          melde(await loeschText("admin.users.loeschen.erfolg",
+            { email: nutzer.email, marker: String(summe) }));
+          return;
+        }
+        if (antwort.status === 409) {
+          const korpus = await antwort.json().catch(() => ({}));
+          const inhalt = (korpus.detail && typeof korpus.detail === "object")
+            ? fehlermeldung(korpus.detail.key, korpus.detail.platzhalter)
+            : "Aktion abgelehnt.";
+          melde(inhalt);
+          return;
+        }
+        melde(await loeschText("admin.users.loeschen.fehler",
+          { status: String(antwort.status) }));
+      } catch (fehler) {
+        melde(await loeschText("admin.users.loeschen.fehler",
+          { status: "?" }));
+      } finally {
+        bestaetigen.disabled = false;
+      }
+    });
+
+    return editorZeile;
+  }
+
+  async function zeigeLoeschDialog(benutzerId) {
+    const nutzer = NUTZER_NACH_ID.get(Number(benutzerId));
+    if (!nutzer) return;
+    const benutzerzeile = Array.from(tabellenKoerper.children)
+      .find((zeile) => zeile.dataset &&
+            Number(zeile.dataset.benutzerId) === nutzer.id);
+    if (!benutzerzeile) return;
+    schliesseEditor();  // nur EIN Dialog gleichzeitig offen
+    const dialog = await baueLoeschDialogZeile(nutzer);
+    if (!dialog) return;
+    offenerEditor = dialog;
+    benutzerzeile.after(dialog);
+  }
+
   async function ladeBenutzer() {
     let daten;
     try {
@@ -694,6 +881,8 @@
       schickeAktion("/admin/sperren/" + encodeURIComponent(knopf.dataset.wert), {
         method: "POST",
       });
+    } else if (knopf.dataset.aktion === "loeschen") {
+      zeigeLoeschDialog(knopf.dataset.wert);
     }
   });
 
