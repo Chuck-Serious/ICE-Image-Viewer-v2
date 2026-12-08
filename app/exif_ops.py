@@ -78,6 +78,31 @@ def get_orientation(pfad: str) -> str | None:
     return _parse_orientation_stdout(stdout)
 
 
+def get_datetime_original(pfad: str) -> str | None:
+    """Liest DateTimeOriginal (TB-7b #37) und liefert ISO-8601 (naiv).
+
+    Ingest-Seam des Aufnahmedatum-Readouts: einmal je Datei beim
+    Ingest, nie im Streifenladeverkehr. Format der Lesung ist die
+    exiftool-Notation (DATUMSFORMAT); degenerierte Werte (Monat 00,
+    Rest-Inhalte wie Zeitzonen-Suffixe ohne Formatpassung) -> None —
+    kein Wert ist besser als ein falscher, der Nacht-Rescan versucht
+    NULLs ohnehin wieder aufzufüllen.
+    """
+    stdout = _lauf(["exiftool", "-s", "-DateTimeOriginal", str(pfad)])
+    for zeile in stdout.splitlines():
+        schluessel, trenner, wert = zeile.partition(":")
+        if schluessel.strip() != "DateTimeOriginal" or not trenner:
+            continue
+        fund = wert.strip()
+        if not fund:
+            return None
+        try:
+            return datetime.strptime(fund, DATUMSFORMAT).isoformat()
+        except ValueError:
+            return None
+    return None
+
+
 def set_orientation(pfad: str, wert: str) -> None:
     """Schreibt EXIF-Orientation in die Originaldatei (ADRs Variante: kein Pixel-Drehen).
 
