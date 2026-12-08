@@ -18,7 +18,12 @@
   "fehler": {
     "medien_weg": "Medienordner nicht erreichbar – Einbinden (LUKS) und Seite neu laden.",
     "devlogin_aus": "Dev-Autologin ist nicht aktiviert (Umgebung DEV_AUTOLOGIN_EMAILS?).",
-    "aktion_fehler": "Aktion fehlgeschlagen – bitte erneut versuchen."
+    "aktion_fehler": "Aktion fehlgeschlagen – bitte erneut versuchen.",
+    "mutation_titel": "EXIF-Änderung nicht gespeichert",
+    "medium_readonly": "Das Speichermedium ist schreibgeschützt – die Änderung an {pfad} wurde nicht gespeichert.",
+    "medium_full": "Das Speichermedium ist voll – die Änderung an {pfad} konnte nicht gespeichert werden.",
+    "mutation_failed": "Die Änderung an {pfad} ist fehlgeschlagen – sie wurde nicht gespeichert.",
+    "mutation_retry": "Erneut versuchen"
   },
   "privat": {
     "setzen_ok": "Bild als privat markiert.",

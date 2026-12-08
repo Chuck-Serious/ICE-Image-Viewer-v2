@@ -10,6 +10,8 @@ Legacy-Referenz v0.1 (legacy/app.py): identische exiftool-Wertnotation
 und abgehaertet (Validation, Timeout, Fehlermeldung).
 """
 
+import errno
+import os
 import shutil
 import subprocess
 from datetime import datetime
@@ -31,6 +33,87 @@ ORIENTATIONS = (
 DATUMSFORMAT = "%Y:%m:%d %H:%M:%S"
 
 _STDERR_AUSZUG_ZEICHEN = 200
+
+
+# ── TB-23d (#29): Stabile Mutations-Fehlercodes ────────────────────────────
+#
+# TB-7 fordert "Fehlerfaelle (readonly medium) UI-sichtbar"; dieses Mapping
+# ist die BINDENDHEIT dafür: Drei stabile Codes, die das FE direkt in
+# i18n-Keys fehler.<code> uebersetzen kann (Antwortvertrag: {code, key,
+# platzhalter:{pfad}} — die Routen schichten das auf, siehe routes_exif).
+CODE_MEDIUM_READONLY = "medium_readonly"
+CODE_MEDIUM_FULL = "medium_full"
+CODE_MUTATION_FAILED = "mutation_failed"
+
+#: errno → Code: readonly-Familie (read-only bind-mount, entzogenes Recht)
+#: EIN Code; Platzmangel EIGENER; alles andere generisch.
+_ERRNO_ZU_CODE = {
+    errno.EROFS: CODE_MEDIUM_READONLY,
+    errno.EACCES: CODE_MEDIUM_READONLY,
+    errno.EPERM: CODE_MEDIUM_READONLY,
+    errno.ENOSPC: CODE_MEDIUM_FULL,
+}
+
+
+class ExifMutationsFehler(RuntimeError):
+    """Mutations-Fehler MIT stabilem Code (TB-23d, Issue #29).
+
+    Erbt RuntimeError, damit bestehende Behandlung ('genau eine
+    Fehlerstelle', ADR-0004) unangetastet bleibt; neu traegt die
+    Ausnahme `code` + `pfad` fuer den strukturierten Antwortkoerper.
+    """
+
+    def __init__(self, code: str, ursache: str, pfad: str | None = None):
+        super().__init__(ursache)
+        self.code = code
+        self.pfad = pfad
+
+
+def _code_fuer_osfehler(osfehler: OSError) -> str:
+    """Klassifikation einer OSError nach errno (unbekannt → generisch)."""
+    return _ERRNO_ZU_CODE.get(getattr(osfehler, "errno", None), CODE_MUTATION_FAILED)
+
+
+def _stelle_schreibrecht_sicher(pfad: str) -> None:
+    """Vorpruefung: Datei UND ihr Ordner schreibbar?
+
+    exiftool -overwrite_original schreibt per Arbeitdatei im ORDNER und
+    benennt um — daher MUSS beides schreibbar sein. Scheitert es, wird
+    medium_readonly VOR dem Subprocess geantwortet (deterministisch auch
+    fuer bind-mounts und entzogene Rechte; unabhaengig davon, wie
+    exiftool seine stderr formulieren wuerde).
+    """
+    ordner = os.path.dirname(os.path.abspath(pfad)) or "."
+    try:
+        durchschreibbar = os.access(pfad, os.W_OK) and os.access(ordner, os.W_OK)
+    except OSError as fehler:  # defensiv: access-Sondernfaelle laufen generisch
+        raise ExifMutationsFehler(CODE_MUTATION_FAILED, str(fehler), pfad) from fehler
+    if not durchschreibbar:
+        raise ExifMutationsFehler(
+            CODE_MEDIUM_READONLY,
+            f"Kein Schreibrecht auf {pfad} (Datei/Ordner schreibgeschützt)",
+            pfad,
+        )
+
+
+def _fuehre_mutation_aus(argumente: list[str], pfad: str) -> str:
+    """Klassifizierende Ausfuehrungsstelle ALLER Mutationen (TB-23d #29).
+
+    Vorpruefung Schreibrecht (readonly-Faelle deterministisch), danach
+    _lauf; OSError nach errno, RuntimeError (exiftool non-zero/Timeout
+    aus _lauf) generisch — alles in ExifMutationsFehler mit Code.
+    """
+    try:
+        _stelle_schreibrecht_sicher(pfad)
+        return _lauf(argumente)
+    except ExifMutationsFehler:
+        raise
+    except OSError as fehler:
+        raise ExifMutationsFehler(
+            _code_fuer_osfehler(fehler), f"{type(fehler).__name__}: {fehler}", pfad
+        ) from fehler
+    except RuntimeError as fehler:
+        raise ExifMutationsFehler(CODE_MUTATION_FAILED, str(fehler), pfad) from fehler
 
 
 def exiftool_da() -> bool:
@@ -88,7 +171,10 @@ def set_orientation(pfad: str, wert: str) -> None:
         raise ValueError(
             f"Unbekannte Orientation {wert!r}; erlaubt: {erlaubt}"
         )
-    _lauf(["exiftool", "-overwrite_original", f"-Orientation={wert}", str(pfad)])
+    _fuehre_mutation_aus(
+        ["exiftool", "-overwrite_original", f"-Orientation={wert}", str(pfad)],
+        str(pfad),
+    )
 
 
 def set_datetime_original(pfad: str, zeitpunkt: datetime) -> None:
@@ -98,12 +184,13 @@ def set_datetime_original(pfad: str, zeitpunkt: datetime) -> None:
     keine) – der Wert wandert naiv ins EXIF-Format mit Kolondatum.
     """
     wert = zeitpunkt.strftime(DATUMSFORMAT)
-    _lauf(
+    _fuehre_mutation_aus(
         [
             "exiftool",
             "-overwrite_original",
             f"-DateTimeOriginal={wert}",
             f"-CreateDate={wert}",
             str(pfad),
-        ]
+        ],
+        str(pfad),
     )

@@ -18,7 +18,12 @@
   "fehler": {
     "medien_weg": "Media folder unreachable – mount it (LUKS) and reload the page.",
     "devlogin_aus": "Dev autologin is not enabled (environment variable DEV_AUTOLOGIN_EMAILS?).",
-    "aktion_fehler": "Action failed – please try again."
+    "aktion_fehler": "Action failed – please try again.",
+    "mutation_titel": "EXIF change not saved",
+    "medium_readonly": "The storage medium is read-only – the change to {pfad} was not saved.",
+    "medium_full": "The storage medium is full – the change to {pfad} could not be saved.",
+    "mutation_failed": "The change to {pfad} failed – it was not saved.",
+    "mutation_retry": "Try again"
   },
   "privat": {
     "setzen_ok": "Picture marked as private.",

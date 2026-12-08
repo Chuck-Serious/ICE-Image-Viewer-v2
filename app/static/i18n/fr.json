@@ -18,7 +18,12 @@
   "fehler": {
     "medien_weg": "Dossier multimédia inaccessible – monte-le (LUKS) puis recharge la page.",
     "devlogin_aus": "La connexion automatique de dev est désactivée (variable d’environnement DEV_AUTOLOGIN_EMAILS ?).",
-    "aktion_fehler": "L’action a échoué – réessaie stp."
+    "aktion_fehler": "L’action a échoué – réessaie stp.",
+    "mutation_titel": "Modification EXIF non enregistrée",
+    "medium_readonly": "Le support de stockage est en lecture seule – la modification de {pfad} n’a pas été enregistrée.",
+    "medium_full": "Le support de stockage est plein – la modification de {pfad} n’a pas pu être enregistrée.",
+    "mutation_failed": "La modification de {pfad} a échoué – elle n’a pas été enregistrée.",
+    "mutation_retry": "Réessayer"
   },
   "privat": {
     "setzen_ok": "Image marquée comme privée.",

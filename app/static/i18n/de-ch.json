@@ -18,7 +18,12 @@
   "fehler": {
     "medien_weg": "Medienordner nid erreichbar – ybinde (LUKS) und Syti neu laade.",
     "devlogin_aus": "Aamei-Autologin isch nid aktiviert (Umgebigsvaariable DEV_AUTOLOGIN_EMAILS?).",
-    "aktion_fehler": "Aktion het nid klapt – bitte nomau versueche."
+    "aktion_fehler": "Aktion het nid klapt – bitte nomau versueche.",
+    "mutation_titel": "EXIF-Aanderig nid gspiichert",
+    "medium_readonly": "Ds Spiichermedium isch schribgschützt – d Aanderig a {pfad} isch nid gspiichert wore.",
+    "medium_full": "Ds Spiichermedium isch voll – d Aanderig a {pfad} het nid chöne gspiichert werde.",
+    "mutation_failed": "D Aanderig a {pfad} isch schiefgange – si isch nid gspiichert wore.",
+    "mutation_retry": "Nomau versueche"
   },
   "privat": {
     "setzen_ok": "Bild as privat markiert.",
