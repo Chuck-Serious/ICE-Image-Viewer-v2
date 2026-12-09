@@ -520,6 +520,25 @@ def test_anmeldeseite_ruhig_und_badge_kopierbar():
         "Badge nicht kopierbar"
 
 
+def test_build_badge_deckkraefte_parity_mit_nachbar_caption():
+    """User-Befund 2026-12-09 (#42-Abnahme): Badge las sich 'weiss',
+    waehrend die Caption 'Nächstes' grau wirkte — dabei nutzen beide
+    dieselbe Variable --farbe-still. Mechanismus: die Caption lebt in
+    .zelle.nachbar (opacity 0.55, optische Daempfung), der Badge stand
+    mit voller Deckkraft daneben. Der Badge traegt dieselbe Abschwächung,
+    sodass beide denselben Grauwert-Eindruck geben (property-verankert)."""
+    import re as _re
+
+    css = (WEB_STATIC / "css" / "viewer.css").read_text(encoding="utf-8")
+    badge = _re.search(r"#build-badge\s*\{([^}]*)\}", css).group(1)
+    assert "opacity" in badge and "0.55" in badge, \
+        "Badge ohne Abschwächung — liest sich heller als die Caption"
+
+    nachbar = _re.search(
+        r"\.zelle\.nachbar\s*\{[^}]*opacity:\s*([\d.]+)", css).group(1)
+    assert nachbar == "0.55"
+
+
 def test_nachbar_captions_frei_von_badge_und_ueberhang():
     """Regression zu User-Report 2026-12-07 (Build 23c735e926): Das
     Build-Badge (fixed, unten rechts, z-index 60) deckte die Figcaption

@@ -318,6 +318,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   pointer-events: auto;
   user-select: text;
   font-size: 11px;
+  /* Befund 2026-12-09 (#42-Abnahme): Badge las sich heller/„weisser"
+     als die Figcaption 'Nächstes', obwohl beide --farbe-still nutzen —
+     die Caption wird über die opacity 0.55 der Nachbarzelle gedämpft,
+     der Badge stand bei voller Deckkraft. Gleiche Abschwächung hier,
+     damit beide denselben Grau-Eindruck geben (Decksparität). */
+  opacity: 0.55;
 }
 #dev-anmeldung { display: flex; flex-direction: column; gap: 8px; }
 
