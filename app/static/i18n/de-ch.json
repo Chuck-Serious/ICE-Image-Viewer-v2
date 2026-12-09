@@ -95,7 +95,7 @@
   },
   "nachtbericht": {
     "titel": "Letschte Nachtlauf",
-    "kein_bericht": "S\u2019hitte chno Nachtlauf glaufet.",
+    "kein_bericht": "S’hitte chno Nachtlauf glaufet.",
     "status_ok": "OK",
     "status_mit_fehlern": "mit Fähler",
     "status_abgebrochen": "abbroche",
@@ -112,6 +112,11 @@
   "datumsync": {
     "synchronisiert": "Datum isch mit de Datei abgliche",
     "offen": "Datum-Sync offe — de Nachtlauf gliicht d'Datei ab",
-    "nicht_schreibbar": "Datum chan i därelle Datei nöd gspeicheret wärde (kai EXIF)"
+    "nicht_schreibbar": "S Datum chan i däre Datei nid gspeicheret wärde (kai EXIF)"
+  },
+  "melden": {
+    "anmeldung": "{uhrzeit}, Benutzer {benutzer} hed sich an {app} aagmäldet.",
+    "anfrage_neu": "Aafrog für e neui Aamäldig: {benutzer} ({uhrzeit}).",
+    "freigabe": "Benutzer {benutzer} het Freigab für sich aazmalde ({uhrzeit})."
   }
 }

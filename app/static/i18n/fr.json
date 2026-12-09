@@ -113,5 +113,10 @@
     "synchronisiert": "Date synchronisée avec le fichier",
     "offen": "Synchro de date en attente — la passe nocturne mettra le fichier à jour",
     "nicht_schreibbar": "La date ne peut pas être enregistrée dans ce fichier (pas d'EXIF)"
+  },
+  "melden": {
+    "anmeldung": "{uhrzeit}, l'utilisateur {benutzer} s'est connecté à {app}.",
+    "anfrage_neu": "Demande d'accès : {benutzer} ({uhrzeit}).",
+    "freigabe": "L'utilisateur {benutzer} a été approuvé pour l'accès ({uhrzeit})."
   }
 }

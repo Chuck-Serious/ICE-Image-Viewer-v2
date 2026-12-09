@@ -199,6 +199,11 @@ def test_texte_wrapperschluessel_decken_de_json_keymenge_ab():
     # deutschem Fallback, KEIN viewer.js-Proxy) — gleiche Ausnahme wie
     # admin./wartung. über:
     panel_keys |= {key for key in de_flach if key.startswith("nachtbericht.")}
+    # Spec 6c (Meldewesen, 2026-12-09): Meldungstexte (Namespace 'melden.*')
+    # leben SERVERSEITIG in app/melden.py (Signal-Versand, reise_ein/
+    # Worker-Rendering) — sie sind Nutzersicht per MESSENGER, nie via
+    # viewer.js; gleiche Ausnahmeklasse wie admin./wartung./nachtbericht.
+    panel_keys |= {key for key in de_flach if key.startswith("melden.")}
     viewer_keys = set(de_flach) - panel_keys
     assert set(wrappings.values()) == viewer_keys, (
         "TEXTE_KEYS deckt die de.json-Keymenge nicht 1:1 ab "
