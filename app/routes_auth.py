@@ -105,6 +105,41 @@ def request_access(payload: EmailIn, conn=Depends(get_connection)) -> dict:
     return {"status": "pending"}
 
 
+@router.post("/anmeldestatus")
+def anmeldestatus(payload: EmailIn, conn=Depends(get_connection)) -> dict:
+    """Zustandserkundung der Progressiv-Enthuellung (Spec-Ergaenzung 10.12.).
+
+    Die Maske kuendigt nach einer Anmelden-Ablehnung nur DEN naechsten
+    Schritt. 'haengig' = offene pending-Anfrage; 'freigabe' = Konto
+    existiert UND ein unbenutzter, unabgelaufener Einladungscode liegt
+    vor; sonst 'unbekannt'. Bewusst EIGENER Endpoint: das
+    dev-login-404 ohne Rueckschluss (dev_login.py) bleibt unangetastet.
+    Bereits eingeloste Konten ohne Code laufen vollziehbar wieder durch
+    den Antrag (Freigabe erzeugt einen frischen Code — Wiedereintritt).
+    """
+    email = normalisiere_email(payload.email)
+    if not email:
+        return {"status": "unbekannt"}
+    offen = conn.execute(
+        "SELECT 1 FROM pending_requests WHERE email = ? AND status = 'pending'"
+        " LIMIT 1",
+        (email,),
+    ).fetchone()
+    if offen is not None:
+        return {"status": "haengig"}
+    moment = datetime.now(timezone.utc)
+    code_zeilen = conn.execute(
+        "SELECT ic.expires_at FROM invite_codes ic"
+        " JOIN users u ON u.id = ic.user_id"
+        " WHERE u.email = ? AND ic.used_at IS NULL",
+        (email,),
+    ).fetchall()
+    for zeile in code_zeilen:
+        if datetime.fromisoformat(zeile["expires_at"]) > moment:
+            return {"status": "freigabe"}
+    return {"status": "unbekannt"}
+
+
 @router.post("/redeem")
 def redeem(payload: RedeemIn, response: Response, request: Request,
            conn=Depends(get_connection), settings=Depends(get_settings)) -> dict:

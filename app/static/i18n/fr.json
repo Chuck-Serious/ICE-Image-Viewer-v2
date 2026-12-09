@@ -36,15 +36,11 @@
     "absatz": "Pas de compte ? Demandé l'accès – une fois approuvé par un administrateur, tu recevras un code d'invitation.",
     "knopf": "Demander l'accès",
     "erfolg": "Demande bien arrivée. Une fois approuvée par un administrateur, tu recevras un code d'invitation.",
-    "haengig": "Une demande pour cette adresse est déjà en attente. Le code d'invitation arrivera dès qu'elle sera approuvée.",
+    "haengig": "Connexion en attente – ta demande attend l'approbation.",
     "fehler": "Échec de la demande – réessaie plus tard."
   },
   "einloesung": {
-    "absatz": "Code d'invitation reçu ?",
     "code_label": "Code d'invitation",
-    "geraet_label": "Nom de l'appareil (facultatif)",
-    "geraet_platzhalter": "Cet appareil",
-    "knopf": "Utiliser le code",
     "fehler": "Échec – vérifie le code (inconnu, déjà utilisé ou expiré) et réessaie."
   },
   "blattern": {
@@ -53,7 +49,6 @@
   },
   "fehler": {
     "medien_weg": "Dossier multimédia inaccessible – monte-le (LUKS) puis recharge la page.",
-    "devlogin_aus": "La connexion automatique de dev est désactivée (variable d’environnement DEV_AUTOLOGIN_EMAILS ?).",
     "aktion_fehler": "L’action a échoué – réessaie stp.",
     "mutation_titel": "Modification EXIF non enregistrée",
     "medium_readonly": "Le support de stockage est en lecture seule – la modification de {pfad} n’a pas été enregistrée.",

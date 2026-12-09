@@ -37,7 +37,6 @@
     wrap_am_ende: "blattern.wrap_am_ende",
     wrap_am_anfang: "blattern.wrap_am_anfang",
     medien_weg: "fehler.medien_weg",
-    devlogin_aus: "fehler.devlogin_aus",
     aktion_fehler: "fehler.aktion_fehler",
     privat_setzen_ok: "privat.setzen_ok",
     privat_loesen_ok: "privat.loesen_ok",
@@ -94,12 +93,9 @@
     // (waren von jeher hartkodiert DE — jetzt über den i18n-Bootstrap).
     anmeldung_knopf: "anmeldung.knopf",
     anmeldung_email_label: "anmeldung.email_label",
-    // Spec 6c / T1-Nachzug: Einlöse-Formular (Code + Gerätename + Fehler).
-    einloesung_absatz: "einloesung.absatz",
+    // Spec-6c/T1-Revision: Nur Label + Fehler — alles Weitere steuert
+    // die Zustandsmaschine ohne sichtbare Extras (Progressiv-Enthuellung).
     einloesung_code_label: "einloesung.code_label",
-    einloesung_geraet_label: "einloesung.geraet_label",
-    einloesung_geraet_platzhalter: "einloesung.geraet_platzhalter",
-    einloesung_knopf: "einloesung.knopf",
     einloesung_fehler: "einloesung.fehler",
   };
 
@@ -192,16 +188,15 @@
     "md-datums-sync", /* #41 Teil B: Datums-Sync-Indikator */
     "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
     "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
-    // Spec 6c / T1 (+ User-Finding 10.12.): Antragsknopf IM Anmelde-
-    // formular — E-Mail kommt aus dem bestehenden dev-email-Feld.
-    "zugang-antrag", "antrag-erfolg", "antrag-fehler",
+    // Spec-6c/T1-Revision (Ergaenzung 10.12., Progressiv-Enthuellung):
+    // Antrag-Knopf + Code-Zeile leben HIDDEN im Anmeldeformular und
+    // erscheinen je Zustand (stelleMaskezustand); Meldungszeile als
+    // Geschwister neben dem Formular.
+    "zugang-antrag", "einloesung-zeile", "einloesung-code",
+    "einloesung-code-label", "anmeldung-meldung",
     // User-Finding 10.12. (Sprache): Auch Anmelden-Knopf + E-Mail-Label
     // i18nt führen (Resolver-Kette: vor Anmeldung = Browser-Sprache).
     "anmelden-knopf", "anmeldung-email-label",
-    // Spec 6c / T1-Nachzug: Einlöse-Formular (Code + Gerätename).
-    "code-einloesung", "einloesung-absatz", "einloesung-code",
-    "einloesung-code-label", "einloesung-geraet", "einloesung-geraet-label",
-    "einloesung-knopf", "einloesung-fehler",
     "leerzustand-ok", "leerzustand-medien-hinweis",
     // POLISH 0.8: Admin-Einstieg (Einstellungszone + Leerzustand-Link) und
     // OK-Knopf neben dem X der Einstellungszone. leerzustand-panel-link ist
@@ -1628,10 +1623,65 @@
     if (spur) spur.textContent = "";
   }
 
+  /* ── Spec-Ergaenzung 10.12.: Zustandsmaschine der Anmeldemaske ────────
+     Ablehnung ist keine Sackgasse mehr: /dev/login antwortet bewusst
+     404 OHNE Rueckschluss (dev_login.py); die Maske erkuendet daraufhin
+     selbst den Folgeschritt (POST /auth/anmeldestatus) und enthüllt
+     GENAU den naechsten — Antrag-Knopf an Stelle von Anmelden
+     ('unbekannt'), Haengig-Meldung ('haengig'), Code-Zeile ('freigabe').
+     Der fruehere devlogin_aus-Leerzustand entfaellt: auch mit
+     ausgeschaltetem Dev-Gate bleibt die Maske voll bedienbar. */
+
+  function stelleMaskezustand(name) {
+    /* Zentrale Sichtbarkeits-Schaltung (Hausregel: EINE Stelle). */
+    ELEMENT["zugang-antrag"].hidden = name !== "beantragen";
+    ELEMENT["einloesung-zeile"].hidden = name !== "code";
+    ELEMENT["anmelden-knopf"].hidden = name !== "grund";
+  }
+
+  function meldeMaske(key) {
+    ELEMENT["anmeldung-meldung"].textContent = TEXTE[key];
+    ELEMENT["anmeldung-meldung"].hidden = false;
+  }
+
+  async function erkundeAnmeldestatus(email) {
+    try {
+      const antwort = await fetch("/auth/anmeldestatus", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (antwort.ok) {
+        const korpus = await antwort.json().catch(() => ({}));
+        if (korpus.status === "haengig") {
+          stelleMaskezustand("grund");
+          meldeMaske("antrag_haengig");
+          return;
+        }
+        if (korpus.status === "freigabe") {
+          stelleMaskezustand("code");
+          ELEMENT["einloesung-code"].focus();
+          return;
+        }
+      }
+    } catch (_) {
+      // Netzwerk → wie 'unbekannt' behandeln: der Antrag bleibt der Weg.
+    }
+    stelleMaskezustand("beantragen");
+  }
+
   ELEMENT["dev-anmeldung"].addEventListener("submit", async (ereignis) => {
     ereignis.preventDefault();
+    /* Code-Kontext: Enter im Code-Feld löst direkt ein (der Regelweg
+       läuft ohne jeden Klick über den input-Listener unten). */
+    if (!ELEMENT["einloesung-zeile"].hidden) {
+      await loeseCodeEin();
+      return;
+    }
     const email = ELEMENT["dev-email"].value.trim();
     if (!email) return;
+    ELEMENT["anmeldung-meldung"].hidden = true;
+    ELEMENT["anmeldung-meldung"].textContent = "";
     try {
       const antwort = await fetch("/dev/login", {
         method: "POST",
@@ -1639,24 +1689,19 @@
         body: JSON.stringify({ email }),
       });
       if (antwort.ok) { location.reload(); return; }
-      zeigeLeerzustand(TEXTE.devlogin_aus);
     } catch (_) {
       zeigeLeerzustand(TEXTE.aktion_fehler);
+      return;
     }
+    await erkundeAnmeldestatus(email);
   });
 
-  /* ── Spec 6c / T1 (+ User-Finding 10.12.): Zugangs-Antrag als ZWEITER
-     Knopf im Anmeldeformular ────────────────────────────────────────────
-     Ein E-Mail-Feld für beide Wege; die E-Mail stammt aus dev-email.
-     Erfolg: Formular (Anmelden + Antrag) weicht, Bestätigung erscheint.
-     Jeder Misserfolg — auch 422 'E-Mail fehlt' — zeigt die i18n-Fehler-
-     zeile und lässt das Formular stehen. Rein FE-Hook auf die bestehende
-     Route; Outbox/Service-Seite kommt mit T4/T5 (Welle 6c). */
-
+  /* ── Spec-6c/T1 (User-Design 10.12.): Antrag — nur im Zustand
+     'beantragen' sichtbar; Erfolg bestätigt und kehrt in den Grund-
+     zustand zurück (der nächste Anmelde-Versuch erfährt 'haengig'). */
   ELEMENT["zugang-antrag"].addEventListener("click", async () => {
     const email = ELEMENT["dev-email"].value.trim();
     if (!email) return;
-    ELEMENT["antrag-fehler"].hidden = true;
     ELEMENT["zugang-antrag"].disabled = true;
     try {
       const antwort = await fetch("/auth/request-access", {
@@ -1665,60 +1710,59 @@
         body: JSON.stringify({ email }),
       });
       if (antwort.ok) {
-        /* Finding 10.12. (Doppelantrag): Der Server unterscheidet neu
-           'pending' (frisch) und 'haengig' (lag schon vor, keine zweite
-           Zeile) — der Bestätigungstext folgt der Wahrheit. */
+        /* Idempotenz-Vertrag: 'pending' (frisch) vs 'haengig' (lag
+           schon vor) — der Bestätigungstext folgt der Wahrheit. */
         const korpus = await antwort.json().catch(() => ({}));
-        ELEMENT["dev-anmeldung"].hidden = true;
-        ELEMENT["antrag-erfolg"].hidden = false;
-        ELEMENT["antrag-erfolg"].textContent =
-          korpus.status === "haengig"
-            ? TEXTE.antrag_haengig
-            : TEXTE.antrag_erfolg;
+        stelleMaskezustand("grund");
+        meldeMaske(korpus.status === "haengig"
+          ? "antrag_haengig" : "antrag_erfolg");
         return;
       }
     } catch (_) {
-      // Netzwerkstörung → gleiche ehrliche Fehlerzeile wie 4xx/5xx.
+      // Netzwerkstörung → gleiche ehrliche Meldung wie 4xx/5xx.
     } finally {
       ELEMENT["zugang-antrag"].disabled = false;
     }
-    ELEMENT["antrag-fehler"].hidden = false;
-    ELEMENT["antrag-fehler"].textContent = TEXTE.antrag_fehler;
+    meldeMaske("antrag_fehler");
   });
 
-  /* ── Spec 6c / T1-Nachzug (Finding 10.12.): Einladungscode einlösen ──
-     Der dritte Knoten der ADR-0003-Kette: /auth/redeem ({code, label})
-     setzt das HttpOnly-Gerätetoken-Cookie — danach ist ein einfacher
-     Reload die angemeldete Sitzung (boot liest /auth/me neu). 401
-     (unbekannt/benutzt), 410 (abgelaufen), 403 (gesperrt) landen alle
-     auf derselben ehrlichen Fehlerzeile; Einzeltexte sparen bewusst —
-     der Admin klärt Sonderfälle, die Maske bleibt schmal. */
+  /* ── Spec-Ergaenzung 10.12.: Einlösen ohne Zusatzklick ────────────────
+     Auto-Weiter, sobald die volle Codebreite erreicht ist
+     (EINLOESE_CODE_LAENGE — vom Nagel gegen security.generate_invite_
+     code abgeglichen); Enter deckt Teileingaben explizit ab. Kein
+     Geraetefeld: devices.label kommt technisch aus navigator.platform.
+     Misserfolg (401/410/403/Netz) → ehrliche Meldung, Feld bleibt. */
 
-  ELEMENT["code-einloesung"].addEventListener("submit", async (ereignis) => {
-    ereignis.preventDefault();
+  const EINLOESE_CODE_LAENGE = 16;
+
+  async function loeseCodeEin() {
     const code = ELEMENT["einloesung-code"].value.trim();
-    if (!code) return;
-    const label = (ELEMENT["einloesung-geraet"].value.trim() ||
-                   ELEMENT["einloesung-geraet"].placeholder);
-    ELEMENT["einloesung-fehler"].hidden = true;
-    ELEMENT["einloesung-knopf"].disabled = true;
+    if (code.length < EINLOESE_CODE_LAENGE || loeseCodeEin.laeuft) return;
+    loeseCodeEin.laeuft = true;
     try {
       const antwort = await fetch("/auth/redeem", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, label }),
+        body: JSON.stringify({
+          code,
+          label: (navigator.platform || "Geraet").slice(0, 60),
+        }),
       });
       if (antwort.ok) {
         location.reload();
         return;
       }
     } catch (_) {
-      // Netzwerkstörung → gleiche Fehlerzeile wie 4xx/5xx.
+      // Netzwerkstörung → gleiche ehrliche Meldung wie 4xx/5xx.
     } finally {
-      ELEMENT["einloesung-knopf"].disabled = false;
+      loeseCodeEin.laeuft = false;
     }
-    ELEMENT["einloesung-fehler"].hidden = false;
-    ELEMENT["einloesung-fehler"].textContent = TEXTE.einloesung_fehler;
+    meldeMaske("einloesung_fehler");
+    ELEMENT["einloesung-code"].select();
+  }
+
+  ELEMENT["einloesung-code"].addEventListener("input", () => {
+    loeseCodeEin();
   });
 
   function herichteAnmeldung() {
@@ -1732,14 +1776,11 @@
     document.body.classList.add("vor-anmeldung");
     zeigeLeerzustand(TEXTE.leer_anmeldung, TEXTE.anmeldung_titel);
     ELEMENT["dev-anmeldung"].hidden = false;
-    // Spec 6c / T1 (+ Finding 10.12.): Antrags-Knopf lebt im Formular und
-    // kehrt mit diesem zurück; Erfolg-/Fehlerzustande des Vor-Besuchs
-    // zurücksetzen (Hygiene-Paar zum Erfolg-Fall im Handler oben).
-    ELEMENT["antrag-erfolg"].hidden = true;
-    ELEMENT["antrag-fehler"].hidden = true;
-    // T1-Nachzug: Einlöse-Formular ebenso aufbauen/zurücksetzen.
-    ELEMENT["code-einloesung"].hidden = false;
-    ELEMENT["einloesung-fehler"].hidden = true;
+    // Spec-Ergaenzung 10.12. (Progressiv-Enthuellung): sauber in den
+    // Grundzustand zurück — kein Zustand eines Vor-Besuchs erbt.
+    stelleMaskezustand("grund");
+    ELEMENT["anmeldung-meldung"].hidden = true;
+    ELEMENT["anmeldung-meldung"].textContent = "";
   }
 
   /* ── TB-26b (#31): Ansichtsoption 'Nur Geloeschte' ──────────────────────
@@ -1798,16 +1839,10 @@
     ELEMENT["zugang-antrag"].textContent = TEXTE.antrag_knopf;
     ELEMENT["zugang-antrag"].title = TEXTE.antrag_absatz;
     ELEMENT["zugang-antrag"].setAttribute("aria-label", TEXTE.antrag_absatz);
-    // Einlöse-Formular (Spec 6c / T1-Nachzug) — Placeholder als
-    // Fallback-Wert fürs Gerätefeld, wenn es leer bleibt.
-    ELEMENT["einloesung-absatz"].textContent = TEXTE.einloesung_absatz;
+    // Code-Zeile (erscheint erst im Zustand 'freigabe', Nagel-artig
+    // schmal: nur das Label, kein Extra).
     ELEMENT["einloesung-code-label"].textContent =
       TEXTE.einloesung_code_label;
-    ELEMENT["einloesung-geraet-label"].textContent =
-      TEXTE.einloesung_geraet_label;
-    ELEMENT["einloesung-geraet"].placeholder =
-      TEXTE.einloesung_geraet_platzhalter;
-    ELEMENT["einloesung-knopf"].textContent = TEXTE.einloesung_knopf;
   }
 
   /* ── TB-11a (#42): filmbandgebundene Diaschau ──────────────────────────

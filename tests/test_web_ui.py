@@ -943,8 +943,9 @@ def test_anmeldemaske_grundzustand_nur_email_und_anmelden():
     knopf_tag = maske.split('id="zugang-antrag"')[1].split(">")[0]
     assert "hidden" in knopf_tag, (
         "Der Antrag-Knopf ist im Grundzustand sichtbar (Enthuellung fehlt)")
-    zeile_vor = maske.split('id="einloesung-zeile"')[0].rsplit("<label", 1)[1]
-    assert "hidden" in zeile_vor, (
+    zeile_open = maske[maske.rindex(
+        "<label", 0, maske.index('id="einloesung-zeile"')):]
+    assert "hidden" in zeile_open.split(">")[0], (
         "Die Code-Zeile ist im Grundzustand sichtbar (Enthuellung fehlt)")
     # Ehemalige Einzelteile des Zweitformulars: aufgeloest.
     assert 'id="code-einloesung"' not in tpl, (
@@ -983,16 +984,21 @@ def test_anmeldemaske_progressive_zustandsmaschine():
     for element in ("anmelden-knopf", "zugang-antrag", "einloesung-zeile"):
         assert f'ELEMENT["{element}"].hidden' in zustand, (
             f"stelleMaskezustand schaltet '{element}' nicht zentral")
+    erkundung = js.split("async function erkundeAnmeldestatus")[1].split(
+        "async (ereignis)")[0]
+    assert 'fetch("/auth/anmeldestatus"' in erkundung, (
+        "Die Ablehnung fuehrt nicht zur Zustandserkundung")
+    assert '"haengig"' in erkundung and '"antrag_haengig"' in erkundung \
+        and 'stelleMaskezustand("grund")' in erkundung, (
+        "Die 'haengig'-Unterscheidung fehlt im Anmelde-Pfad")
+    assert '"freigabe"' in erkundung and 'stelleMaskezustand("code")' in \
+        erkundung and 'ELEMENT["einloesung-code"].focus()' in erkundung, (
+        "Der 'freigabe'-Fall zeigt die Code-Zeile nicht mit Fokus")
     submit = js.split('ELEMENT["dev-anmeldung"].addEventListener')[1]
     assert 'fetch("/dev/login"' in submit, (
         "Der Primaerweg (Dev-Autologin bzw. kuenftiger Login) fehlt")
-    assert 'fetch("/auth/anmeldestatus"' in submit, (
-        "Die Ablehnung fuehrt nicht zur Zustandserkundung")
-    assert '"haengig"' in submit and "TEXTE.antrag_haengig" in submit, (
-        "Die 'haengig'-Unterscheidung fehlt im Anmelde-Pfad")
-    assert '"freigabe"' in submit and 'stelleMaskezustand("code")' in submit \
-        and 'ELEMENT["einloesung-code"].focus()' in submit, (
-        "Der 'freigabe'-Fall zeigt die Code-Zeile nicht mit Fokus")
+    assert "await erkundeAnmeldestatus(email);" in submit, (
+        "Die Ablehnung verdrahtet die Zustandserkundung nicht")
     antrag = js.split('ELEMENT["zugang-antrag"].addEventListener')[1]
     assert antrag.lstrip().startswith('("click"'), (
         "Der Antrag-Knopf laeuft nicht ueber einen Click-Handler")
@@ -1024,8 +1030,10 @@ def test_auto_einloesen_bei_voller_codebreite():
     listener = js.split('ELEMENT["einloesung-code"].addEventListener')[1]
     assert listener.lstrip().startswith('("input"'), (
         "Der Code-Auto-Weiter hoert nicht auf input-Ereignisse")
-    assert "EINLOESE_CODE_LAENGE" in listener, (
-        "Der input-Listener gleicht nicht gegen die Codebreite")
+    einloeser = js.split("async function loeseCodeEin")[1].split(
+        "addEventListener")[0]
+    assert "EINLOESE_CODE_LAENGE" in einloeser, (
+        "Der Einloesepfad gleicht nicht gegen die Codebreite")
     redeem = js.split("async function loeseCodeEin")[1]
     assert 'fetch("/auth/redeem"' in redeem, (
         "Der Einloesepfad ruft /auth/redeem nicht auf")
@@ -1042,3 +1050,23 @@ def test_auto_einloesen_bei_voller_codebreite():
                       "einloesung_geraet_platzhalter", "einloesung_knopf"):
         assert f'{toter_key}: "' not in js, (
             f"Toter Key im Mapping: {toter_key}")
+
+
+def test_freigabe_zeigt_einladungscode_im_panel():
+    """User-Finding 10.12.: Der Freigabe-Endpoint liefert {email, code},
+    aber das Panel warf die Antwort weg — der Einladungscode war für den
+    Admin unsichtbar (nur DB-Zeile), die ADR-0003-Kette endete als
+    Sackgasse. schickeAktion reicht den Code weiter, zeigeInviteCode
+    zeigt ihn mit Kopier-Knopf (Clipboard-Fallback ehrlich)."""
+    tpl = (WEB_STATIC.parent / "templates" / "admin.html").read_text(
+        encoding="utf-8")
+    schicke = tpl.split("async function schickeAktion")[1].split(
+        "function zeigeInviteCode")[0]
+    assert "korpusOk.code" in schicke and "zeigeInviteCode(" in schicke, (
+        "schickeAktion reicht den Freigabe-Code nicht weiter")
+    anzeigen = tpl.split("function zeigeInviteCode")[1].split(
+        'document.getElementById("admin-inhalt")')[0]
+    assert "navigator.clipboard.writeText" in anzeigen, (
+        "Kein Kopier-Weg für den Einladungscode")
+    assert "Bitte manuell markieren" in anzeigen, (
+        "Clipboard-Fallback fehlt (Firefox kann Clipboard verwehren)")

@@ -36,15 +36,11 @@
     "absatz": "Keis Konto? Beantrag Zuegang – nach de Freigab dur en Administrator überchunsch en Iiladigscode.",
     "knopf": "Zuegang beantrage",
     "erfolg": "Aafrog isch igegange. Nach de Freigab dur en Administrator überchunsch en Iiladigscode.",
-    "haengig": "Für diisi Adrässä lit scho en Aafrog vor – si isch no hängig. De Iiladigscode chunt, sobald freigää isch.",
+    "haengig": "Aameldig hängig – dini Aafrog wartet uf d Freigab.",
     "fehler": "Aafrog het nid klappt – bitte spöter nomau versueche."
   },
   "einloesung": {
-    "absatz": "Iiladigscode übercho?",
     "code_label": "Iiladigscode",
-    "geraet_label": "Grätename (optional)",
-    "geraet_platzhalter": "Daas Grät",
-    "knopf": "Code iiöse",
     "fehler": "Iiösen het nid klappt – Code prüefe (unbekannt, bruucht oder abglaufe) und nomau versueche."
   },
   "blattern": {
@@ -53,7 +49,6 @@
   },
   "fehler": {
     "medien_weg": "Medienordner nid erreichbar – ybinde (LUKS) und Syte neu laade.",
-    "devlogin_aus": "Autologin isch nid aktiviert (Umgebigsvariable DEV_AUTOLOGIN_EMAILS?).",
     "aktion_fehler": "Aktion het nid klappt – bitte nomol probiere.",
     "mutation_titel": "EXIF-Änderig hets nid gspiicheret",
     "medium_readonly": "S Spiichermedium isch schribgschützt – d Aanderig a {pfad} isch nid gspiichert wore.",

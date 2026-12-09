@@ -35,16 +35,12 @@
   "antrag": {
     "absatz": "Kein Konto? Beantrage Zugang – nach der Freigabe durch einen Administrator erhältst du einen Einladungscode.",
     "knopf": "Zugang beantragen",
-    "erfolg": "Anfrage eingegangen. Nach der Freigabe durch einen Administrator erhältst du einen Einladungscode.",
-    "haengig": "Für diese Adresse liegt bereits eine Anfrage vor – sie ist noch hängig. Der Einladungscode kommt, sobald freigegeben ist.",
+    "erfolg": "Antrag ist eingegangen. Nach der Freigabe durch einen Administrator erhältst du einen Einladungscode.",
+    "haengig": "Anmeldung hängig – deine Anfrage wartet auf die Freigabe.",
     "fehler": "Antrag fehlgeschlagen – bitte später erneut versuchen."
   },
   "einloesung": {
-    "absatz": "Einladungscode erhalten?",
     "code_label": "Einladungscode",
-    "geraet_label": "Gerätename (optional)",
-    "geraet_platzhalter": "Dieses Gerät",
-    "knopf": "Code einlösen",
     "fehler": "Einlösen fehlgeschlagen – Code prüfen (unbekannt, benutzt oder abgelaufen) und erneut versuchen."
   },
   "blattern": {
@@ -53,7 +49,6 @@
   },
   "fehler": {
     "medien_weg": "Medienordner nicht erreichbar – Einbinden (LUKS) und Seite neu laden.",
-    "devlogin_aus": "Dev-Autologin ist nicht aktiviert (Umgebung DEV_AUTOLOGIN_EMAILS?).",
     "aktion_fehler": "Aktion fehlgeschlagen – bitte erneut versuchen.",
     "mutation_titel": "EXIF-Änderung nicht gespeichert",
     "medium_readonly": "Das Speichermedium ist schreibgeschützt – die Änderung an {pfad} wurde nicht gespeichert.",

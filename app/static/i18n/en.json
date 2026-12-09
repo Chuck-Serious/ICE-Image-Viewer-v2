@@ -36,15 +36,11 @@
     "absatz": "No account? Request access – once an administrator approves, you will receive an invitation code.",
     "knopf": "Request access",
     "erfolg": "Request received. Once an administrator approves, you will receive an invitation code.",
-    "haengig": "A request for this address is already pending. The invitation code will arrive once it has been approved.",
+    "haengig": "Sign-in pending – your request is waiting for approval.",
     "fehler": "Request failed – please try again later."
   },
   "einloesung": {
-    "absatz": "Received an invitation code?",
     "code_label": "Invitation code",
-    "geraet_label": "Device name (optional)",
-    "geraet_platzhalter": "This device",
-    "knopf": "Redeem code",
     "fehler": "Redemption failed – check the code (unknown, used or expired) and try again."
   },
   "blattern": {
@@ -53,7 +49,6 @@
   },
   "fehler": {
     "medien_weg": "Media folder unreachable – mount it (LUKS) and reload the page.",
-    "devlogin_aus": "Dev autologin is not enabled (environment variable DEV_AUTOLOGIN_EMAILS?).",
     "aktion_fehler": "Action failed – please try again.",
     "mutation_titel": "EXIF change not saved",
     "medium_readonly": "The storage medium is read-only – the change to {pfad} was not saved.",

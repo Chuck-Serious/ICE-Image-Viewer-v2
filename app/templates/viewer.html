@@ -265,32 +265,21 @@
     <label><span id="anmeldung-email-label">E-Mail</span>
       <input type="email" id="dev-email" autocomplete="username" required></label>
     <button type="submit" id="anmelden-knopf">Anmelden</button>
-    <!-- Spec 6c / T1 + User-Finding 10.12.: NUR EIN E-Mail-Feld; der
-         Zugang-Antrag (ADR-0003-Haupttor) ist ein ZWEITER Knopf im selben
-         Formular, gleicher Stil wie Anmelden (formanweiter Selektor). Kann
-         denknah mit dem Medien-Weg-Dialog mit verschwinden — der Admin-
-         Einstieg (Panel-Link oben) überlebt dort, Antragsteller betreffen
-         MEDIA_PATH-Störungen nicht primär. type="button": das submit des
-         Formulars bleibt der Anmelde-Pfad; der Knopf läuft über seinen
-         eigenen Click-Handler (viewer.js). Title = Vorausschau-Text. -->
-    <button type="button" id="zugang-antrag">Zugang beantragen</button>
+    <!-- Spec-Ergaenzung 10.12. (Progressiv-Enthuellung): Der Antrag-Knopf
+         lebt versteckt IN diesem Formular und erscheint ERST, wenn eine
+         Anmelden-Ablehnung auf 'unbekannt' erkuendet — an STELLE des
+         Anmelde-Knopfs (gleicher Stil via formenweiten Selektor).
+         type="button": das submit bleibt dem Anmelde-Pfad. -->
+    <button type="button" id="zugang-antrag" hidden>Zugang beantragen</button>
+    <!-- Code-Zeile: erscheint ERST im Zustand 'freigabe' (Konto + Code
+         vorhanden); Auto-Weiter bei voller Codebreite
+         (EINLOESE_CODE_LAENGE in viewer.js) — KEIN Einloese-Knopf, KEIN
+         Geraetefeld (devices.label kommt technisch aus navigator.platform),
+         KEIN Absatz: Niemand soll der Maske ansehen, dass das so geht. -->
+    <label id="einloesung-zeile" hidden><span id="einloesung-code-label">Einladungscode</span>
+      <input type="text" id="einloesung-code" autocomplete="one-time-code" maxlength="16" spellcheck="false"></label>
   </form>
-  <!-- Spec 6c / T1-Nachzug (User-Finding 10.12.): Einlöse-Formular — die
-       Kette Antrag → Freigabe → CODE hatte kein Eingabetor; /auth/redeem
-       war API-only. Eigenes kleines Formular neben dem Antrag (der
-       Medien-Weg-Dialog versteckt die Maske als Ganzes — Einlösender mit
-       MEDIA_PATH-Störung landet ohnehin hinter dem Dialog-Repair). -->
-  <form id="code-einloesung" method="post" action="#" hidden>
-    <p class="still" id="einloesung-absatz">Einladungscode erhalten?</p>
-    <label><span id="einloesung-code-label">Einladungscode</span>
-      <input type="text" id="einloesung-code" autocomplete="one-time-code" required></label>
-    <label><span id="einloesung-geraet-label">Gerätename (optional)</span>
-      <input type="text" id="einloesung-geraet" maxlength="60"></label>
-    <button type="submit" id="einloesung-knopf">Code einlösen</button>
-    <p class="still" hidden id="einloesung-fehler"></p>
-  </form>
-  <p class="still" hidden id="antrag-erfolg"></p>
-  <p class="still" hidden id="antrag-fehler"></p>
+  <p class="still" hidden id="anmeldung-meldung"></p>
 </section>
 
 <noscript><p>Der Betrachter benötigt JavaScript.</p></noscript>
