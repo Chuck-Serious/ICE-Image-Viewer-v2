@@ -671,7 +671,11 @@
   let dargestellterPfad = null;
 
   /* #41 Teil B: der kleine Indikator an EINER Stelle (darstelleMeta-
-     daten + Erfolgs-Erneuerung des Datums-Edits rufen beide hier). */
+     daten + Erfolgs-Erneuerung des Datums-Edits rufen beide hier).
+     Sichtbarkeit minimalinvasiv: OFFEN/NICHT_SCHREIBBAR fallen auf,
+     SYNCHRONISIERT erscheint dezent als Bestätigungstext (nicht STILL
+     versteckt — der lesbare Zustand kostet eine Zeile, erspart Rätsel-
+     raten, warum der Slot gerade existiert); NULL verborgen. */
   function zeigeDatumSyncIndikator(flag) {
     const feld = ELEMENT["md-datums-sync"];
     if (!feld) return;
