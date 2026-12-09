@@ -15,14 +15,14 @@
       }
     },
     "nav": {
-      "zum_panel": "Administration göffne"
+      "zum_panel": "Administration uff mache"
     }
   },
   "leer": {
-    "keine_alben": "Es sind kei Alben für dä Betrachter sichtbar.",
-    "album_leer": "Daes Album hät kei sichtbari Bilder.",
-    "ansicht_leer": "Für daesi Ansicht gits kei Treffer.",
-    "anmeldung": "Bitte am Portaal aamelde, um Bilder zg luege."
+    "keine_alben": "Es sind kei Foteli für di do.",
+    "album_leer": "Das Album hät keini Bilder.",
+    "ansicht_leer": "Bi däm Filter hets kei Bilder.",
+    "anmeldung": "Bitte am Aamelde, um Foteli z gseh."
   },
   "filter": {
     "alles_gesehen": "Alles gsää – i dem Album gids kei ungseenigi Bilder mee."
