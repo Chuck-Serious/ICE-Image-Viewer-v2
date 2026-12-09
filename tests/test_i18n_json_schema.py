@@ -137,6 +137,7 @@ TEILEN_VARIANTE_KEYS = frozenset({
     "variante.frage",
     "variante.jpg",
     "variante.heic",
+    "variante.abbrechen",
 })
 
 

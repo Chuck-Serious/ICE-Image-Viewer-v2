@@ -161,6 +161,7 @@ def test_template_traegt_dialog_mit_buttons_und_skriptreihe():
     html = VIEWER_HTML.read_text(encoding="utf-8")
     for element_id in (
         "variante-dialog", "variante-frage", "variante-jpg", "variante-heic",
+        "variante-abbrechen",
     ):
         assert f'id="{element_id}"' in html, f"Dialog-Element {element_id} fehlt"
     share_tag = html.index('src="/static/js/share-logik.js')
@@ -183,6 +184,91 @@ def test_viewer_verdrahtet_dialog_und_merkung():
 
 
 ADMIN_HTML = APP_ORDNER / "templates" / "admin.html"
+
+
+def test_varianten_dialog_abbrechen_gate_und_transfersperre():
+    """#40 Quality-Review-Nachtrag, Strukturnägel (Hausmuster: property-
+    verankerte String-Asserts, Ankerfenster grosszügig):
+
+    - Abbrechen-KNOPF im Varianten-Dialog: schliesst OHNE Download und
+      ohne Merkung, Fokus-Rückkehr auf den Auslöser (knopf-download ist
+      der EINZIGE Auslöser des Dialogs — 'Teilen' wie 'Herunterladen'
+      tragen denselben Knopf, wie beschrifteTeilenOberflaeche zeigt).
+      Die ABBRUCH-Entscheidung ist reine Dialog-Verdrahtung und bleibt
+      darum bewusst NICHT in share-logik.js (dort leben nur die
+      DOM-freien Datei-/Wahl-Prädikate); genagelt wird die Naht.
+    - ESCAPE schliesst den offenen Dialog VOR den Zonen-Zweigen — der
+      Dialog ist ein Overlay ÜBER den Zonen, Escape räumt zuerst ihn
+      ab. Knopf und Escape fahren denselben Schlussweg (keine
+      Doppellogik à la zwei versteck-Blockweisen).
+    - PFEILTASTEN-GATE: solange der Dialog offen ist, feuern die
+      globalen Kurzbefehle nicht. Ohne Gate bleibt der Fokus auf einem
+      Dialog-BUTTON liegen → Pfeile erreichen den Dispatcher und
+      BLÄTTERN HINTERRÜCKS hinter dem Overlay → varianteAuswahlItem
+      wird stale und die Wahl lädt das alte Bild. Das FRISCHHALTEN der
+      Wahl beim Anzeigewechsel ist KEINE Lösung (das Race sitzt beim
+      Wechsel selbst, nicht an der Referenz) — nur ein EINZIGES Gate
+      vor dem Dispatch stoppt es zuverlässig.
+    - TRANSFERSPERRE: liefereDateiOderTeile sperrt beide Auslöser
+      (Teilen-/Download-Knopf UND die Dialog-Buttons) während des
+      Fetch — Doppelklicks dürfen KEINE parallelen Full-Body-Fetches
+      starten; Freigabe im finally (Erfolgs- wie Fehlerpfad inkl.
+      401/503-Frührückkehren), mit Erinnerung des alten Disabled-Stands
+      (der Knopf gehorcht rechte_anwenden und darf nicht blind auf
+      'enabled' zurückgesetzt werden).
+    """
+    js = VIEWER_JS.read_text(encoding="utf-8")
+
+    # ── 1) Abbrechen: benannte Schlusshilfe, Knopf fährt sie ──
+    assert "function schliesseVariantenDialog()" in js, (
+        "Abbrechen hat keinen benannten Schlussweg (Doppellogik-Gefahr)")
+    abbrechen_ste = js.index('"variante-abbrechen"')
+    naehte = js[abbrechen_ste:]
+    assert 'addEventListener("click", schliesseVariantenDialog)' in naehte, (
+        "Abbrechen-Knopf fährt nicht die gemeinsame Schlusshilfe")
+    hilfe = js.split("function schliesseVariantenDialog")[1][:600]
+    assert 'ELEMENT["knopf-download"].focus()' in hilfe, (
+        "Schlusshilfe gibt den Fokus nicht auf den Auslöser zurück")
+    assert "varianteAuswahlItem = null" in hilfe, (
+        "Schlusshilfe verwirft die laufende Wahl nicht")
+    assert "liefereDateiOderTeile" not in hilfe, (
+        "Abbrechen stösst doch einen Transfer an (kein Abbruch)")
+
+    # ── 2) Escape: Dialog-Zweig VOR den Zonen-Zweigen ──
+    escape_ste = js.index('ereignis.key === "Escape"')
+    esc = js[escape_ste:escape_ste + 1200]
+    assert "schliesseVariantenDialog" in esc, (
+        "Escape schliesst den offenen Varianten-Dialog nicht")
+    assert esc.index('"variante-dialog"') < esc.index('offen-einstellungen'), (
+        "Escape behandelt die Zonen VOR dem Dialog-Overlay")
+
+    # ── 3) Pfeiltasten-Gate: EIN Gate zwischen Guards und Dispatch ──
+    handler = js.split('document.addEventListener("keydown"')[1]
+    modifier_guard = handler.find("ereignis.ctrlKey")
+    gate = handler.find('!ELEMENT["variante-dialog"].hidden')
+    erster_dispatch = handler.find('case "arrowright"')
+    assert gate != -1, "Dialog-Gate fehlt im keydown-Handler"
+    assert -1 < modifier_guard < gate < erster_dispatch, (
+        "Das Dialog-Gate liegt nicht zwischen den Guards und dem Dispatch "
+        "(EIN Gate, keine Doppellogik in den Einzelfällen)")
+
+    # ── 4) Transfersperre: beide Auslöser, Erinnerung, finally-Freigabe ──
+    transfer = (js.split("async function liefereDateiOderTeile")[1]
+                  .split("let varianteAuswahlItem")[0])
+    sperr_teil = transfer.split("try {")[0]
+    for ausloeser in ("knopf-download", "variante-jpg", "variante-heic"):
+        assert f'ELEMENT["{ausloeser}"]' in sperr_teil, (
+            f"Auslöser {ausloeser} wird während des Transfers nicht gesperrt")
+    assert "warGesperrt" in sperr_teil, (
+        "Sperrung ohne Erinnerung des alten Disabled-Stands (rechte_anwenden "
+        "würde durch ein blindes Enable übergangen)")
+    assert "finally" in transfer, (
+        "Freigabe der Auslöser nicht im finally (Fehlerpfad lässt den Knopf "
+        "gesperrt zurück)")
+    rueckgabe = transfer.split("finally")[1]
+    assert "warGesperrt" in rueckgabe, (
+        "finally räumt nicht mit der Erinnerung auf (Blind-Enable oder "
+        "dauerhafte Sperre)")
 
 
 def test_admin_logout_raeumt_varianten_wahl():
