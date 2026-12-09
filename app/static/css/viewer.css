@@ -306,6 +306,27 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 #exif-fehler-dialog h1 { font-size: 20px; margin: 0; }
 #exif-fehler-dialog .knopfleiste { display: flex; gap: 8px; }
 
+/* ─── #40 Teil 2: Varianten-Dialog „JPG oder HEIC?" ───
+   GLEICHES Deckmuster wie #exif-fehler-dialog (Overlap-Direktdarstellung,
+   [hidden]-Regel oben hält ihn verborgen, solange er nicht gebraucht wird;
+   solange er offen ist, gated das Keydown-NaviGate die globale Navigation,
+   siehe viewer.js Guard 4). */
+#variante-dialog {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: var(--farbe-bg);
+  z-index: 55;
+  padding: 24px;
+}
+#variante-dialog h1 { font-size: 20px; margin: 0; }
+#variante-dialog .knopfleiste { display: flex; gap: 8px; }
+
 /* Build-Badge: DAUERHAFT sichtbar (User-Beschluss) — fixed über allem,
    auch über dem opaken Leerzustand-Overlay (z-Index 50), das es zuvor
    auf der Anmeldeseite schluckte. Bottom-right, unaufdringlich. */
