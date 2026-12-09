@@ -1091,11 +1091,46 @@
         melde("Aktion abgelehnt (" + antwort.status + ") " + JSON.stringify(korpus));
         return;
       }
+      /* User-Finding 10.12.: Die Freigabe-Antwort TRAEGT den Einloese-
+         code (freigabe_kern → {email, code}) — ihn wegschluckt war der
+         Grund, warum der Code fuer den Admin unsichtbar blieb (nur
+         DB-Zeile). Success-Bodies anderer Aktionen sind leer oder
+         unkritisch; hier wird der Code weitergereicht, mit
+         Copy-Button (navigator.clipboard) daneben. */
+      const korpusOk = await antwort.json().catch(() => null);
+      if (korpusOk && typeof korpusOk.code === "string") {
+        zeigeInviteCode(korpusOk.code);
+      }
     } catch (fehler) {
       melde("Netzwerkfehler bei der Aktion.");
       return;
     }
     await ladeBenutzer();
+  }
+
+  function zeigeInviteCode(code) {
+    rueckmeldung.innerHTML = "";
+    const beschreibung = document.createElement("span");
+    beschreibung.textContent = "Einladungscode für "; /* bleibt DE bis TB-23a */
+    rueckmeldung.appendChild(beschreibung);
+    const codeKnospe = document.createElement("code");
+    codeKnospe.textContent = code;
+    rueckmeldung.appendChild(codeKnospe);
+    const kopie = document.createElement("button");
+    kopie.type = "button";
+    kopie.textContent = "Kopieren";
+    kopie.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(code);
+        kopie.textContent = "Kopiert!";
+      } catch (_) {
+        /* Clipboard-Gate (Firefox-Erlaubnis, Non-Secure-Kontext):
+           Code bleibt markierbar im Fluss — Auswahl genügt. */
+        kopie.textContent = "Bitte manuell markieren";
+      }
+      setTimeout(() => { kopie.textContent = "Kopieren"; }, 2500);
+    });
+    rueckmeldung.appendChild(kopie);
   }
 
   document.getElementById("admin-inhalt").addEventListener("click", (ereignis) => {

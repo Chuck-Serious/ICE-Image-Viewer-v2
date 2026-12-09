@@ -1025,3 +1025,23 @@ def test_zugang_antrag_handler_und_i18n_konsum():
     # Beschriftung nach i18n-Bereitschaft (TB-23a-Mechanik).
     assert "beschrifteZugangAntrag()" in js, (
         "beschrifteZugangAntrag wird im Boot nicht aufgerufen")
+
+
+def test_freigabe_zeigt_einladungscode_im_panel():
+    """User-Finding 10.12.: Der Freigabe-Endpoint liefert {email, code},
+    aber das Panel warf die Antwort weg — der Einladungscode war für den
+    Admin unsichtbar (nur DB-Zeile), die ADR-0003-Kette endete als
+    Sackgasse. schickeAktion reicht den Code weiter, zeigeInviteCode
+    zeigt ihn mit Kopier-Knopf (Clipboard-Fallback ehrlich)."""
+    tpl = (WEB_STATIC.parent / "templates" / "admin.html").read_text(
+        encoding="utf-8")
+    schicke = tpl.split("async function schickeAktion")[1].split(
+        "function zeigeInviteCode")[0]
+    assert "korpusOk.code" in schicke and "zeigeInviteCode(" in schicke, (
+        "schickeAktion reicht den Freigabe-Code nicht weiter")
+    anzeigen = tpl.split("function zeigeInviteCode")[1].split(
+        'document.getElementById("admin-inhalt")')[0]
+    assert "navigator.clipboard.writeText" in anzeigen, (
+        "Kein Kopier-Weg für den Einladungscode")
+    assert "Bitte manuell markieren" in anzeigen, (
+        "Clipboard-Fallback fehlt (Firefox kann Clipboard verwehren)")
