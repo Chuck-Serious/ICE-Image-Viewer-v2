@@ -30,6 +30,13 @@
   "anmeldung": {
     "titel": "Sign in"
   },
+  "antrag": {
+    "absatz": "No account? Request access – once an administrator approves, you will receive an invitation code.",
+    "email_label": "Email",
+    "knopf": "Request access",
+    "erfolg": "Request received. Once an administrator approves, you will receive an invitation code.",
+    "fehler": "Request failed – please try again later."
+  },
   "blattern": {
     "wrap_am_ende": "That was the last picture – back to the beginning.",
     "wrap_am_anfang": "Back at the start of the overview – jump to the last picture here."

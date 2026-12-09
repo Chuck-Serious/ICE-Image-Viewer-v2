@@ -83,6 +83,13 @@
     datumsync_synchronisiert: "datumsync.synchronisiert",
     datumsync_offen: "datumsync.offen",
     datumsync_nicht_schreibbar: "datumsync.nicht_schreibbar",
+    // Spec 6c / T1: Zugangs-Antrag an der Anmeldemaske (Erfolg statt
+    // Formular, Fehlerzeile sonst; 422 'E-Mail fehlt' deckt fehler ab).
+    antrag_absatz: "antrag.absatz",
+    antrag_email_label: "antrag.email_label",
+    antrag_knopf: "antrag.knopf",
+    antrag_erfolg: "antrag.erfolg",
+    antrag_fehler: "antrag.fehler",
   };
 
   const TEXTE = new Proxy(Object.seal({}), {
@@ -174,6 +181,9 @@
     "md-datums-sync", /* #41 Teil B: Datums-Sync-Indikator */
     "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
     "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
+    // Spec 6c / T1: Zugangs-Antrag an der Anmeldemaske (ADR-0003-Haupttor).
+    "zugang-antrag", "antrag-absatz", "antrag-email", "antrag-email-label",
+    "antrag-knopf", "antrag-erfolg", "antrag-fehler",
     "leerzustand-ok", "leerzustand-medien-hinweis",
     // POLISH 0.8: Admin-Einstieg (Einstellungszone + Leerzustand-Link) und
     // OK-Knopf neben dem X der Einstellungszone. leerzustand-panel-link ist
@@ -1617,6 +1627,37 @@
     }
   });
 
+  /* ── Spec 6c / T1: Zugangs-Antrag (ADR-0003-Haupttor) ────────────────────
+     Schickt die E-Mail an /auth/request-access (202); Erfolg wechselt auf
+     die Bestätigung (statt Formular), jeder Misserfolg — auch 422
+     'E-Mail fehlt' — zeigt die i18n-Fehlerzeile und lässt das Formular
+     zeigen. Rein FE-Hook auf die bestehende Route — Outbox/Service-Seite
+     kommt erst mit T4/T5 (Welle 6c). */
+
+  ELEMENT["zugang-antrag"].addEventListener("submit", async (ereignis) => {
+    ereignis.preventDefault();
+    const email = ELEMENT["antrag-email"].value.trim();
+    if (!email) return;
+    ELEMENT["antrag-fehler"].hidden = true;
+    try {
+      const antwort = await fetch("/auth/request-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (antwort.ok) {
+        ELEMENT["zugang-antrag"].hidden = true;
+        ELEMENT["antrag-erfolg"].hidden = false;
+        ELEMENT["antrag-erfolg"].textContent = TEXTE.antrag_erfolg;
+        return;
+      }
+    } catch (_) {
+      // Netzwerkstörung → gleiche ehrliche Fehlerzeile wie 4xx/5xx.
+    }
+    ELEMENT["antrag-fehler"].hidden = false;
+    ELEMENT["antrag-fehler"].textContent = TEXTE.antrag_fehler;
+  });
+
   function herichteAnmeldung() {
     zustand.benutzer = null;
     // TB-11a (#42): Session-Tod räumt den Slideshow-Takt mit ab —
@@ -1628,6 +1669,11 @@
     document.body.classList.add("vor-anmeldung");
     zeigeLeerzustand(TEXTE.leer_anmeldung, TEXTE.anmeldung_titel);
     ELEMENT["dev-anmeldung"].hidden = false;
+    // Spec 6c / T1: Antrag ebenso aufbauen und Zustände des Vor-Besuchs
+    // zurücksetzen (Hygiene-Paar zum Erfolg-Fall im Handler oben).
+    ELEMENT["zugang-antrag"].hidden = false;
+    ELEMENT["antrag-erfolg"].hidden = true;
+    ELEMENT["antrag-fehler"].hidden = true;
   }
 
   /* ── TB-26b (#31): Ansichtsoption 'Nur Geloeschte' ──────────────────────
@@ -1669,6 +1715,16 @@
       okKnopf.textContent = TEXTE.ansicht_ok;
       okKnopf.setAttribute("aria-label", TEXTE.ansicht_ok);
     }
+  }
+
+  /* ── Spec 6c / T1: Antragsformular beschriften (TB-23a-Mechanik) ──────
+     Template-Texte sind Fallback vor der Sprachdatei; die eigentlichen
+     Labels kommen hier nach i18n-Bereitschaft (Boot). */
+  function beschrifteZugangAntrag() {
+    if (!ELEMENT["zugang-antrag"]) return;
+    ELEMENT["antrag-absatz"].textContent = TEXTE.antrag_absatz;
+    ELEMENT["antrag-email-label"].textContent = TEXTE.antrag_email_label;
+    ELEMENT["antrag-knopf"].textContent = TEXTE.antrag_knopf;
   }
 
   /* ── TB-11a (#42): filmbandgebundene Diaschau ──────────────────────────
@@ -1824,6 +1880,8 @@
     }
     // POLISH 0.8: Admin-Einstiege + OK-Knopf beschriften (nach i18n-Bereitschaft).
     beschrifteAdminEinstiege();
+    // Spec 6c / T1: Zugangs-Antrag beschriften (nach i18n-Bereitschaft).
+    beschrifteZugangAntrag();
     // TB-11a (#42): Slideshow-Knopf + Dauer-Select beschriften (i18n).
     beschrifteSlideshow();
     // #40 Teil 2: Download-/Teilen-Knopf (Fähigkeit-ehrlich) + Varianten-

@@ -30,6 +30,13 @@
   "anmeldung": {
     "titel": "Connexion"
   },
+  "antrag": {
+    "absatz": "Pas de compte ? Demandé l'accès – une fois approuvé par un administrateur, tu recevras un code d'invitation.",
+    "email_label": "Courriel",
+    "knopf": "Demander l'accès",
+    "erfolg": "Demande bien arrivée. Une fois approuvée par un administrateur, tu recevras un code d'invitation.",
+    "fehler": "Échec de la demande – réessaie plus tard."
+  },
   "blattern": {
     "wrap_am_ende": "C’était la dernière image – retour au début.",
     "wrap_am_anfang": "De nouveau au début de la vue – ici, va à la dernière image."

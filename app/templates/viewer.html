@@ -265,6 +265,19 @@
     <label>E-Mail <input type="email" id="dev-email" autocomplete="username" required></label>
     <button type="submit">Anmelden</button>
   </form>
+  <!-- Spec 6c / T1: Zugangs-Antrag (ADR-0003-Haupttor) als Geschwister
+       NACH dem Dev-Formular — zeigt wie dieses in herichteAnmeldung auf,
+       überlebt aber zeigeMedienWegDialog (wie der Panel-Link oben):
+       der Antragspath bleibt im MEDIA_PATH-Störfall nutzbar. Labels sind
+       Fallback vor der Sprachdatei, beschrifteZugangAntrag() i18nt sie. -->
+  <form id="zugang-antrag" method="post" action="#" hidden>
+    <p class="still" id="antrag-absatz">Kein Konto? Beantrage Zugang.</p>
+    <label><span id="antrag-email-label">E-Mail</span>
+      <input type="email" id="antrag-email" autocomplete="email" required></label>
+    <button type="submit" id="antrag-knopf">Zugang beantragen</button>
+    <p class="still" hidden id="antrag-fehler"></p>
+  </form>
+  <p class="still" hidden id="antrag-erfolg"></p>
 </section>
 
 <noscript><p>Der Betrachter benötigt JavaScript.</p></noscript>
