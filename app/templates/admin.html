@@ -26,16 +26,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Administration – ICE Bildbetrachter</title>
 <style>
-  /* Minimal-Skin des Wirts (TB-19a); kein Anspruch auf Finalität. */
-  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 60rem; padding: 1rem; color: #1c1c1e; background: #fafafa; }
-  header.admin-kopf { border-bottom: 1px solid #ccc; padding-bottom: .5rem; margin-bottom: 1rem; }
+  /* Minimal-Skin des Wirts (TB-19a); kein Anspruch auf Finalität.
+     User-Befund 09.12.: Hell/Dunkel über Variablen — die Dunkelwerte
+     hängen an body[data-theme="dunkel"] und werden aus dem BETRACHTER-
+     Theme gespeist (Inline-Script unter <body>, Schlüssel 'ice.theme',
+     Fallback prefers-color-scheme — dieselbe Kette wie viewer.js). */
+  :root { --flaeche:#fafafa; --tinte:#1c1c1e; --linie:#ccc; --karte:#fff; --kartenlinie:#ddd; --still:#777; --implizit:#888; --zeile:#f7f7fb; }
+  body[data-theme="dunkel"] { --flaeche:#1e1f24; --tinte:#e4e5e8; --linie:#45484f; --karte:#272a31; --kartenlinie:#3a3d45; --still:#9aa0a8; --implizit:#8b909a; --zeile:#30333b; }
+  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 60rem; padding: 1rem; color: var(--tinte); background: var(--flaeche); }
+  header.admin-kopf { border-bottom: 1px solid var(--linie); padding-bottom: .5rem; margin-bottom: 1rem; }
   header.admin-kopf h1 { margin: 0; font-size: 1.4rem; }
   nav.admin-nav { display: flex; gap: 1rem; margin-bottom: 1.5rem; }
   /* TB-19b/19e/19g werden die Items aktivieren (disabled-Platzhalter). */
-  nav.admin-nav a { color: #999; text-decoration: none; padding: .25rem .5rem; border: 1px solid transparent; border-radius: 4px; cursor: not-allowed; }
-  nav.admin-nav a.aktiv { color: inherit; cursor: pointer; border-color: #ccc; }
-  section.slot { background: #fff; border: 1px dashed #ddd; border-radius: 6px; min-height: 3rem; margin-bottom: 1rem; padding: .75rem; }
-  .still { color: #777; font-size: .85rem; }
+  nav.admin-nav a { color: var(--still); text-decoration: none; padding: .25rem .5rem; border: 1px solid transparent; border-radius: 4px; cursor: not-allowed; }
+  nav.admin-nav a.aktiv { color: inherit; cursor: pointer; border-color: var(--linie); }
+  section.slot { background: var(--karte); border: 1px dashed var(--kartenlinie); border-radius: 6px; min-height: 3rem; margin-bottom: 1rem; padding: .75rem; }
+  .still { color: var(--still); font-size: .85rem; }
   /* TB-19e Betriebsbereich (minimaler Inline-Skin wie TB-19a): */
   #slot-betrieb h2 { margin: 0 0 .5rem; font-size: 1.1rem; }
   #betrieb-watcher-status[data-status="aktiv"] { color: #1a7f37; }
@@ -45,9 +51,9 @@
   #betrieb-rescan-statistik dt { float: left; clear: left; width: 9rem; color: #777; }
   #betrieb-rescan-statistik dd { margin: 0 0 .25rem 9.5rem; }
   #betrieb-rescan-fehler { color: #8a1f1f; font-size: .9rem; }
-  #benutzer-tabelle td.flags-implizit { color: #888; }
+  #benutzer-tabelle td.flags-implizit { color: var(--implizit); }
   #benutzer-tabelle .flags-implizit-hinweis { font-size: .8rem; font-style: italic; }
-  tr.flag-editor-zeile > td { background: #f7f7fb; }
+  tr.flag-editor-zeile > td { background: var(--zeile); }
   .flag-editor-formular { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; }
   .flag-editor-formular label { white-space: nowrap; }
   .flag-editor-formular fieldset { border: 0; margin: 0; padding: 0; }
@@ -1010,7 +1016,13 @@
     melde("");
   }
 
-  ELEMENT["logo-upload-button"].addEventListener("click", async () => {
+  // User-Befund 09.12.: Die Dateiwahl allein ("Öffnen" im Datei-Explorer)
+  // legte NICHT los — der zusätzliche "Hochladen"-Klick war leicht zu
+  // übersehen. Der Upload startet jetzt BEI DER DATEIWAHL (change); der
+  // Knopf bleibt daneben als gleichwertiger zweiter Weg (Rollensymmetrie,
+  // gleiche Routine — Doppelklicks sind harmlos: Button-Eingriff/Erfolg
+  // räumt feld.value auf, ein leerer Lauf meldet 'ohne Datei').
+  async function ladeHoch() {
     const feld = ELEMENT["logo-upload-datei"];
     if (!feld.files || feld.files.length === 0) {
       melde(text("upload_ohne_datei"));
@@ -1044,7 +1056,9 @@
     }
     /* Re-Fetch des Listings statt Zwangs-Rescan (ADR-0012): */
     await ladeLogoListe();
-  });
+  }
+  ELEMENT["logo-upload-button"].addEventListener("click", ladeHoch);
+  ELEMENT["logo-upload-datei"].addEventListener("change", ladeHoch);
 
   ELEMENT["logo-tabellenkoerper"].addEventListener("click", async (ereignis) => {
     const knopf = ereignis.target.closest("button[data-datei]");
@@ -1075,6 +1089,26 @@
   /* Render-on-load (wie Betriebs-/Benutzerbereich): */
   void ladeLogoListe();
 })();
+</script>
+
+<!-- POLISH 09.12. (User-Befund): Administration übernimmt das Theme des
+     Betrachters — Schlüssel 'ice.theme' (viewer.js THEME_SPEICHER); ohne
+     Eintrag zählt prefers-color-scheme (identische Kette wie dort).
+     Bewusst EIGENER, LETZTER Scriptblock: Die Seam-Tests zählen 'genau
+     ein Script-Block je Bereich' (Split an <script) — ein früher Block im
+     Kopf schlösse das Körper-Markup des Benutzerbereichs mit ein und
+     sprengte den Zähling. Ein kurzes Blitz-Fenster (hell vor dunkel)
+     beim Laden ist akzeptiert — der Switch ist reiner Attribut-Setzer. -->
+<script>
+  (function () {
+    "use strict";
+    var gespeichert = null;
+    try { gespeichert = localStorage.getItem("ice.theme"); } catch (_) {}
+    var dunkel = gespeichert
+      ? gespeichert === "dunkel"
+      : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    if (dunkel) document.body.dataset.theme = "dunkel";
+  })();
 </script>
 
 </body>
