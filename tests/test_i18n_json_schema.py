@@ -125,3 +125,26 @@ def test_polish_08_keys_in_allen_vier_sprachen():
             f"ansicht.ok fehlt/verstümmelt in {sprache}.json")
         assert keys["admin.nav.zum_panel"].strip(), (
             f"admin.nav.zum_panel fehlt/leer in {sprache}.json")
+
+
+#: #40 Teil 2 (Welle 6b): Keyspace Download-/Share-Knopf + Varianten-Dialog
+#: ('JPG oder HEIC?', Default-Vorschlag JPG). Presence-Nagel im
+#: GELOESCHTE_KEYS-Muster — die Vier-Sprach-Identität nagelt der
+#: allgemeine Keymengen-Test oben; Verschwinden soll hier laut schlagen.
+TEILEN_VARIANTE_KEYS = frozenset({
+    "teilen.knopf",
+    "download.knopf",
+    "variante.frage",
+    "variante.jpg",
+    "variante.heic",
+})
+
+
+def test_teilen_und_varianten_keyspace_in_allen_vier_sprachen():
+    for sprache in SPRACHEN:
+        keys = set(_flach(_lade(sprache)))
+        fehlen = TEILEN_VARIANTE_KEYS - keys
+        assert not fehlen, f"{sprache}.json fehlt: {sorted(fehlen)}"
+        # Kollisionsschutz: die Fragen-Stelle ist GENAU der eine
+        # Varianten-Dialogtext (kein generisches 'Nach format fragen').
+        assert _lade(sprache)["variante"]["frage"].strip()
