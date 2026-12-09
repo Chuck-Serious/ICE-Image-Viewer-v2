@@ -14,8 +14,17 @@ SQLite selbst per WAL parallele Zugriffe koordiniert.
 import sqlite3
 
 
+#: #43a (Welle 6b, Block 1, Befund C): Schreibwettbewerb Bulk-Rescan ↔
+#: Seen-Writer — die App-Connections warten DEFINIERT auf die Schreib-
+#: sperre, statt sofort 'database is locked' zu produzieren. Benannte
+#: Konstante, KEIN Env-Override (Creep-Regel); Empfehlungswert der
+#: Welle-6b-Spec: 5000 ms.
+BUSY_TIMEOUT_MS = 5000
+
+
 def open_database(db_path: str) -> sqlite3.Connection:
     """Öffnet die SQLite-Datenbank und schaltet den WAL-Modus ein."""
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
     return conn

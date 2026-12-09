@@ -17,6 +17,19 @@ from app.exif_ops import exiftool_da, get_datetime_original
 from app.media_scan import album_of
 from app.views_state import ensure_views_schema
 
+#: #43a (Welle 6b, Block 1, Befund C): Transaktionsumfang des Ingest —
+#: stückweise Committierung je SCAN-Batch. Bisher hielt der Ingest die
+#: Schreibtransaktion über den GESAMTen Loop offen (inkl. exiftool-Spawns
+#: je neuem/geändertem File); parall laufende seen-UPSERTs stießen auf
+#: 'database is locked' (500er). Konvention (bindend, Welle-6b-Spec):
+#: BEGIN IMMEDIATE am Batch-Start (Writer-Lock früh und ehrlich holen,
+#: statt den Konflikt erst am COMMIT zu erleben), conn.commit() nach
+#: JEDEM Batch von INGEST_BATCH_GROESSE Scan-Einträgen. Die Statistik
+#: zählt WEITERHIN über den GESAMTen Lauf (Idempotenz-Kontrakte TB-4
+#: bleiben unverändert). Konstante im Modul-Kopf, KEIN Env-Override
+#: (Creep-Regel).
+INGEST_BATCH_GROESSE = 128
+
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS images (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -107,7 +120,7 @@ def ingest(
     conn: sqlite3.Connection,
     root: str | None = None,
 ) -> dict[str, int]:
-    """Idempotenter Upserter ueber die Scan-Ergebnisse.
+    """Idempotenter Upserter über die Scan-Ergebnisse.
 
     - Neue Pfade werden angelegt (added).
     - Bekannte Pfade werden aktualisiert, sobald mtime/Album/Loesch-
@@ -126,6 +139,24 @@ def ingest(
     Album/Reaktivierung) sowie Altbestand mit NULL ("Nacht-Rescan
     fuellt NULLs auf"); NULL-Ergebnis (kein EXIF, defekte Lesung)
     bleibt legitim und kostet den Retry beim naechsten Rescan.
+
+    #43a (Welle 6b, Block 1, Befund C) — Transaktionsumfang: Der Lauf
+    gliedert sich in zwei Phasen:
+
+    1. LESERPHASE (ohne Schreibsperre): je Pfad einmalig mtime-Stat und
+       — nur bei Lesepflicht (neu/geändert/NULL-Aufnahme) — der
+       exiftool-Spawn. Die teuren Dateisystem-/Subprozess-Kosten liegen
+       damit AUSSERHALB jeglicher Schreibtransaktion; ein 128er-Batch
+       hält den Writer-Lock nur noch für reine DML (Microsekunden statt
+       Sekunden-Spawns).
+    2. SCHREIBPHASE je BATCH (INGEST_BATCH_GROESSE Scan-Einträgen):
+       BEGIN IMMEDIATE am Batch-Start, alle DML des Batches, dann
+       conn.commit() — ein paralleler Seen-Writer kommt je Batch-Grenze
+       vorbei (Dual-Writer-Probe, tests/test_ingest_lock_wettbewerb.py).
+
+    Die Statistik (added/updated/deleted_soft) zählt WEITERHIN über den
+    GESAMTen Lauf — die Batch-Grenzen sind beobachtbar UNSICHTBAR
+    (Idempotenz-Kontrakte TB-4, Dubletten-Abwehr Befund 2026-12-09).
     """
     ensure_schema(conn)
     jetzt = _jetzt_iso()
@@ -141,21 +172,16 @@ def ingest(
         )
     }
 
-    added = updated = 0
-    gescannt: set[str] = set()
-    for path_rel in scan_result:
-        if path_rel in gescannt:
-            # Dublette IM SCAN-ERGEBNIS (Befund 2026-12-09: im
-            # Uebergangsfenster eines VPS-Neustarts mit halb gemountetem
-            # LUKS-Ziel lieferte der Scanner denselben Pfad zweimal; der
-            # zweite INSERT krachte auf UNIQUE(images.path_rel) und hob
-            # den Rescan in einen 500). Defensiv hier abfangen, am EINEN
-            # Kern, weil alle Rescan-Herkuenfte (serve/watcher/cli)
-            # durch ingest laufen. Ein einmal gesehener Pfad zaehlt
-            # weiterhin GENAU EINMAL — weder Statistik noch Bestand
-            # veraendern sich gegenüber einem dublettenfreien Scan.
-            continue
-        gescannt.add(path_rel)
+    # ── Phase 1: Leserphase — Scan deduplizieren, mtime + EXIF lesen.
+    # dict.fromkeys behält die Scan-Reihenfolge und wirft Dubletten im
+    # SCAN-ERGEBNIS raus (Befund 2026-12-09; Guard am EINEN Kern, weil
+    # alle Rescan-Herkünfte serve/watcher/cli durch ingest laufen): ein
+    # einmal gesehener Pfad zählt GENAU EINMAL — weder Statistik noch
+    # Bestand ändern sich gegenüber einem dublettenfreien Scan.
+    eindeutig: list[str] = list(dict.fromkeys(scan_result))
+
+    verarbeitet: dict[str, tuple] = {}
+    for path_rel in eindeutig:
         album = album_of(path_rel)
         mtime: float | None = None
         datei: str | None = None
@@ -175,38 +201,80 @@ def ingest(
         )
         if lies_aufnahme:
             aufnahme = _lese_aufnahme(datei)
-        if alt is None:
-            conn.execute(
-                "INSERT INTO images (path_rel, album, mtime, scanned_at,"
-                " aufgenommen) VALUES (?, ?, ?, ?, ?)",
-                (path_rel, album, mtime, jetzt, aufnahme),
-            )
-            added += 1
-            continue
-        album_alt, mtime_alt, deleted_alt, aufnahme_alt = alt
-        if album_alt != album or mtime != mtime_alt or deleted_alt is not None:
-            conn.execute(
-                "UPDATE images SET album = ?, mtime = ?, scanned_at = ?,"
-                " deleted_at = NULL, aufgenommen = ? WHERE path_rel = ?",
-                (album, mtime, jetzt, aufnahme, path_rel),
-            )
-            updated += 1
-        elif aufnahme is not None and aufnahme != aufnahme_alt:
-            # Stiller Backfill (NULL-Auffuellung), ohne den updated-Zaehler
-            # zu verruecken — Struktur bleibt, nur Indexinhalt reichert sich.
-            conn.execute(
-                "UPDATE images SET aufgenommen = ? WHERE path_rel = ?",
-                (aufnahme, path_rel),
-            )
+        verarbeitet[path_rel] = (album, mtime, aufnahme)
 
-    # Soft-Delete: indizierte, aktive Bilder, die der Scan nicht mehr sieht.
-    fehlend = [(p,) for p in bestaand if p not in gescannt and bestaand[p][2] is None]
-    deleted_soft = len(fehlend)
-    if fehlend:
-        conn.executemany(
-            "UPDATE images SET deleted_at = ? WHERE path_rel = ?",
-            [(jetzt, p[0]) for p in fehlend],
-        )
+    # ── Phase 2: Schreibphase je Batch — BEGIN IMMEDIATE am Batch-Start,
+    # Commit je INGEST_BATCH_GROESSE Einträgen; Statistik über den Lauf.
+    def _batch_beginn() -> None:
+        # Defensive: ein noch offenes Delayed-Transaction (z. B. DDL-
+        # Nachhall des Ensure) wird festgeschrieben, damit BEGIN
+        # IMMEDIATE nicht an 'within a transaction' scheitert.
+        if conn.in_transaction:
+            conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+
+    added = updated = 0
+    try:
+        _batch_beginn()
+        for bearbeitet, path_rel in enumerate(verarbeitet, start=1):
+            album, mtime, aufnahme = verarbeitet[path_rel]
+            alt = bestaand.get(path_rel)
+            if alt is None:
+                conn.execute(
+                    "INSERT INTO images (path_rel, album, mtime, scanned_at,"
+                    " aufgenommen) VALUES (?, ?, ?, ?, ?)",
+                    (path_rel, album, mtime, jetzt, aufnahme),
+                )
+                added += 1
+            else:
+                album_alt, mtime_alt, deleted_alt, aufnahme_alt = alt
+                if (
+                    album_alt != album
+                    or mtime != mtime_alt
+                    or deleted_alt is not None
+                ):
+                    conn.execute(
+                        "UPDATE images SET album = ?, mtime = ?,"
+                        " scanned_at = ?, deleted_at = NULL, aufgenommen = ?"
+                        " WHERE path_rel = ?",
+                        (album, mtime, jetzt, aufnahme, path_rel),
+                    )
+                    updated += 1
+                elif aufnahme is not None and aufnahme != aufnahme_alt:
+                    # Stiller Backfill (NULL-Auffuellung), ohne den
+                    # updated-Zaehler zu verruecken — Struktur bleibt,
+                    # nur Indexinhalt reichert sich.
+                    conn.execute(
+                        "UPDATE images SET aufgenommen = ? WHERE path_rel = ?",
+                        (aufnahme, path_rel),
+                    )
+            if bearbeitet % INGEST_BATCH_GROESSE == 0:
+                conn.commit()
+                _batch_beginn()
+
+        # Soft-Delete: indizierte, aktive Bilder, die der Scan nicht mehr sieht.
+        fehlend = [
+            (p,) for p in bestaand
+            if p not in verarbeitet and bestaand[p][2] is None
+        ]
+        deleted_soft = len(fehlend)
+        if fehlend:
+            conn.executemany(
+                "UPDATE images SET deleted_at = ? WHERE path_rel = ?",
+                [(jetzt, p[0]) for p in fehlend],
+            )
+        conn.commit()
+    except Exception:
+        # Nur die OFFENE Teil-Batch-Rückstand zurückrollen; bereits
+        # committete Batches bleiben (Stückwechsel-Konvention). Der
+        # Fehler selbst wandert unverändert zum Rufenden (500er-Vertrag).
+        try:
+            if conn.in_transaction:
+                conn.rollback()
+        except sqlite3.Error:
+            pass
+        raise
+
     return {"added": added, "updated": updated, "deleted_soft": deleted_soft}
 
 

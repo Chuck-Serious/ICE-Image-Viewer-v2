@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from app.catalog import INGEST_BATCH_GROESSE, ingest
+from app.catalog import INGEST_BATCH_GROESSE, ensure_schema, ingest
 from app.db import BUSY_TIMEOUT_MS, open_database
 from app.schema import init_database
 from app.views_state import ensure_views_schema, markiere_gesehen
@@ -122,6 +122,7 @@ def test_dual_writer_probe_bulk_ingest_neben_seen_writes(tmp_path):
     seed = open_database(db_pfad)
     try:
         init_database(seed)
+        ensure_schema(seed)  # images/private_marks (Portal-Schema allein reicht nicht)
         ensure_views_schema(seed)
         seed.executemany(
             "INSERT INTO images (path_rel, album, scanned_at)"
@@ -138,6 +139,7 @@ def test_dual_writer_probe_bulk_ingest_neben_seen_writes(tmp_path):
     fertig = threading.Event()
     protokoll: list[tuple] = []          # ('ingest'|'seen', start, ende, …)
     schreib_fehler: list[str] = []
+    laeuft_fehler: list[str] = []
     seen_erfolge: set[int] = set()
 
     def laeuft_ingest() -> dict:
@@ -150,6 +152,9 @@ def test_dual_writer_probe_bulk_ingest_neben_seen_writes(tmp_path):
             ende = time.monotonic()
             protokoll.append(("ingest", start, ende))
             return statistik
+        except Exception as fehler:  # noqa: BLE001 — sichtbar machen, nicht fressen
+            laeuft_fehler.append(f"{type(fehler).__name__}: {fehler}")
+            raise
         finally:
             fertig.set()
             conn_a.close()
@@ -171,6 +176,10 @@ def test_dual_writer_probe_bulk_ingest_neben_seen_writes(tmp_path):
                     seen_erfolge.add(bild_id)
                 except (sqlite3.OperationalError, sqlite3.IntegrityError) as fehler:
                     schreib_fehler.append(f"{type(fehler).__name__}: {fehler}")
+                # Realistisches Tempo (Slideshow-Abstand skaliert): kleine
+                # Luken zwischen den Writes — der Ingest-Lauf bekommt die
+                # Batch-Grenzen FAIR zu fassen (kein Mikrosekunden-Verhungern).
+                time.sleep(0.001)
         finally:
             conn_b.close()
 
@@ -188,15 +197,20 @@ def test_dual_writer_probe_bulk_ingest_neben_seen_writes(tmp_path):
     assert not thread_a.is_alive() and not thread_b.is_alive(), \
         "Dual-Writer-Probe hing im Deadlock/Busy-Endlos"
 
-    # Kein Lock-/Integritaetsfehler auf der Seen-Seite:
+    # Kein Lock-/Integritaetsfehler auf der Seen-Seite, kein Ingest-Fehler:
     assert schreib_fehler == [], (
         f"Seen-Writer stieß auf {len(schreib_fehler)} Fehler, "
         f"z. B. {schreib_fehler[:3]}"
     )
+    assert laeuft_fehler == [], (
+        f"Ingest-Lauf meldete {len(laeuft_fehler)} Fehler: {laeuft_fehler}"
+    )
 
-    # Statistik über den gesamten Lauf, Batch-Grenzen unsichtbar:
+    # Statistik über den gesamten Lauf, Batch-Grenzen unsichtbar; die
+    # 200er Alt-Kohorte wird vom Scannen der NEU-Pfade weich gelöscht
+    # (Soft-Delete-Kontrakt, TB-4) — deleted_soft zählt sie mit:
     statistik = ingest_ergebnis[0]
-    assert statistik == {"added": 5000, "updated": 0, "deleted_soft": 0}
+    assert statistik == {"added": 5000, "updated": 0, "deleted_soft": 200}
 
     # Überlappungsnagel: ein seen-Commit liegt INNERHALB des Ingest-
     # fensters — nur mit stückweisem Committen möglich.
