@@ -1186,6 +1186,13 @@
   document.getElementById("nav-abmelden").addEventListener("click", async function (e) {
     e.preventDefault();
     await fetch("/auth/logout", { method: "POST" }).catch(function () {});
+    try {
+      /* Gleicher Sitzungs-Scope wie im Betrachter-Logout (viewer.js,
+         raeumeVariantenWahlAuf): die Varianten-Wahl ("JPG oder HEIC?",
+         ShareLogik.SPEICHER_SCHLUESSEL) stirbt mit der Anmeldung —
+         der naechste Nutzer erbt keine Download-Praeferenz. */
+      localStorage.removeItem("ice.download.variante");
+    } catch (_) { /* Speicher verweigert → nichts zu raeumen */ }
     window.location.href = "/";
   });
 </script>

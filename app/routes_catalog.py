@@ -375,7 +375,14 @@ def bild_download(
         media_type = "image/jpeg"
     else:
         extension = os.path.splitext(path_rel)[1].lower()
-        media_type = _MIME_BY_EXTENSION.get(extension, "application/octet-stream")
+        if extension in (".heic", ".heif"):
+            # iOS-Web-Share nimmt Files nur mit echtem MIME an — ein HEIC als
+            # octet-stream würde navigator.share jedes Mal ablehnen. Die
+            # ANZEIGE bleibt bewusst beim octet-stream (Renderfähigkeit
+            # variiert je Browser; angezeigt wird ohnehin der JPG-Zwilling).
+            media_type = "image/heic"
+        else:
+            media_type = _MIME_BY_EXTENSION.get(extension, "application/octet-stream")
     return FileResponse(
         ausgeliefert,
         media_type=media_type,

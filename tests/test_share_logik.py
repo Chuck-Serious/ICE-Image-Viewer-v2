@@ -180,3 +180,17 @@ def test_viewer_verdrahtet_dialog_und_merkung():
     # Fallback-Träger: anchor-download mit download-Attribut.
     assert '"download"' in js or "'download'" in js, (
         "Fallback-Anchor ohne download-Attribut")
+
+
+ADMIN_HTML = APP_ORDNER / "templates" / "admin.html"
+
+
+def test_admin_logout_raeumt_varianten_wahl():
+    """Der Panel-Logout (Finding 1, nav-abmelden) muss denselben Sitzungs-
+    Scope wahr machen wie der Betrachter-Logout: ohne Räumung würde der
+    nächste Browser-Nutzer die Varianten-Präferenz erben."""
+    html = ADMIN_HTML.read_text(encoding="utf-8")
+    abmelden = html.index("nav-abmelden")
+    fleck = html[abmelden:]
+    assert 'localStorage.removeItem("ice.download.variante")' in fleck, (
+        "Admin-Logout räumt die Varianten-Merkung nicht (Sitzungs-Scope)")

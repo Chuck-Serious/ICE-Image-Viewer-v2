@@ -257,6 +257,9 @@ def test_download_heic_variante_streamt_original(ui):
     assert resp.content == HEIC_A_BYTES
     disposition = resp.headers["content-disposition"]
     assert "IMG_0001.heic" in disposition
+    # Echtes MIME für iOS-Web-Share (octet-stream würde navigator.share
+    # jederzeit ablehnen); die ANZEIGE serviert weiter octet-stream.
+    assert resp.headers["content-type"].startswith("image/heic")
 
 
 def test_download_ohne_variante_liefert_die_einzige_datei(ui):
