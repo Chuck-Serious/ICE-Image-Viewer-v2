@@ -1,0 +1,13 @@
+[Unit]
+Description=ICE-Image-Viewer v2 nächtliches Pflegefenster (Timer, 04:00)
+
+[Timer]
+# Nächtlich um 04:00 (Welle-6b-Spec Block 3). Persistent=true: nachholender
+# Lauf nach Sleep/Shutdown (ein verpasster Lauf wird beim nächsten
+# Hochfahren nachgeholt).
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+Unit=ice-viewer-pflege.service
+
+[Install]
+WantedBy=timers.target

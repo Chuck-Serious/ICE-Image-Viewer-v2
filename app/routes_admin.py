@@ -555,6 +555,11 @@ def betriebsstatus(request: Request) -> dict:
 # App-Crash ist ausgeschlossen (breiter Fang im _systemctl-Seam).
 _UNIT_TIMER = "ice-viewer-rescan.timer"
 _UNIT_SERVICE = "ice-viewer-rescan.service"
+# #36 (Welle 6b, Block 3): zweites Tripel für das Nacht-Pflegefenster —
+# gleiche _systemctl-List-argv-Seam, gleiche Status-Klassifizierung nach
+# AUSGABE-TOK, Aktivierung NUR übers Panel (Konvention TB-19f).
+_PFLEGE_UNIT_TIMER = "ice-viewer-pflege.timer"
+_PFLEGE_UNIT_SERVICE = "ice-viewer-pflege.service"
 _UNIT_DEPLOY_VERZEICHNIS = Path(__file__).resolve().parent.parent / "deploy"
 _UNIT_INSTALL_VERZEICHNIS = Path.home() / ".config" / "systemd" / "user"
 
@@ -587,11 +592,14 @@ def _systemctl(argumente: list[str]) -> subprocess.CompletedProcess:
         raise _SystemdFehler(str(fehler)) from fehler
 
 
-def _units_installieren() -> None:
-    """Kopiert die TB-14-Units nach ~/.config/systemd/user/
-    (idempotent — copy2 überschreibt harmlos beim erneuten Aktivieren)."""
+def _units_installieren(*unit_namen: str) -> None:
+    """Kopiert die Unit-Dateien nach ~/.config/systemd/user/
+    (idempotent — copy2 überschreibt harmlos beim erneuten Aktivieren).
+    Ohne Argumente: das Rescan-Paar (TB-14-Vorgaben, Kompatibilität)."""
+    if not unit_namen:
+        unit_namen = (_UNIT_SERVICE, _UNIT_TIMER)
     _UNIT_INSTALL_VERZEICHNIS.mkdir(parents=True, exist_ok=True)
-    for name in (_UNIT_SERVICE, _UNIT_TIMER):
+    for name in unit_namen:
         quelle = _UNIT_DEPLOY_VERZEICHNIS / name
         if not quelle.is_file():
             raise _UnitDateiFehler(str(quelle))
@@ -642,29 +650,18 @@ def _parse_naechster_lauf(list_timers_ausgabe: str) -> str | None:
     return treffer.group(0) if treffer else None
 
 
-@betrieb_router.get("/timer")
-def timer_status() -> dict:
-    """Tripel-Status (TB-19f): is-enabled + is-active + list-timers
-    (--no-legend) zum Nacht-Rescan-Timer; Antwort {'zustand'
+def _timer_status_fuer(unit_timer: str) -> dict:
+    """Tripel-Status für EINE Timer-Unit: is-enabled + is-active +
+    list-timers (--no-legend); Antwort {'zustand'
     ('aktiv'/'inaktiv'/'nicht-installiert'), 'is_enabled', 'is_active',
     'naechster_lauf' (YYYY-MM-DD HH:MM:SS | None)}. systemd nicht
-    erreichbar → strukturierte Fehlerantwort (503)."""
-    try:
-        is_enabled = _interpretiere_is_enabled(
-            _systemctl(["is-enabled", _UNIT_TIMER]))
-        is_active = _interpretiere_is_active(
-            _systemctl(["is-active", _UNIT_TIMER]))
-        naechster_lauf = _parse_naechster_lauf(
-            _systemctl(
-                ["list-timers", "--no-legend", _UNIT_TIMER]).stdout or "")
-    except _SystemdFehler as fehler:
-        raise HTTPException(
-            status_code=503,
-            detail=fehlertext(
-                "admin.betrieb.timer.systemd_unerreichbar",
-                {"meldung": str(fehler)},
-            ),
-        ) from fehler
+    erreichbar → _SystemdFehler (Endpunkt übersetzt in 503)."""
+    is_enabled = _interpretiere_is_enabled(
+        _systemctl(["is-enabled", unit_timer]))
+    is_active = _interpretiere_is_active(
+        _systemctl(["is-active", unit_timer]))
+    naechster_lauf = _parse_naechster_lauf(
+        _systemctl(["list-timers", "--no-legend", unit_timer]).stdout or "")
     if is_enabled == "nicht-installiert":
         zustand = "nicht-installiert"
     elif is_active == "active":
@@ -679,6 +676,25 @@ def timer_status() -> dict:
     }
 
 
+@betrieb_router.get("/timer")
+def timer_status() -> dict:
+    """Tripel-Status (TB-19f): is-enabled + is-active + list-timers
+    (--no-legend) zum Nacht-Rescan-Timer; Antwort wie
+    :func:`_timer_status_fuer`. systemd nicht erreichbar → strukturierte
+    Fehlerantwort (503)."""
+    try:
+        ergebnis = _timer_status_fuer(_UNIT_TIMER)
+    except _SystemdFehler as fehler:
+        raise HTTPException(
+            status_code=503,
+            detail=fehlertext(
+                "admin.betrieb.timer.systemd_unerreichbar",
+                {"meldung": str(fehler)},
+            ),
+        ) from fehler
+    return ergebnis
+
+
 @betrieb_router.post("/timer/aktivieren")
 def timer_aktivieren() -> dict:
     """Panelseitige Aktivierung (Issue #24-AC, 'nie von Hand enablen'):
@@ -686,7 +702,7 @@ def timer_aktivieren() -> dict:
     User-Kontext (systemctl --user), ohne sudo. Fehler → strukturiert
     (unit_fehlt / systemd_unerreichbar / systemctl_fehlgeschlagen)."""
     try:
-        _units_installieren()
+        _units_installieren(_UNIT_SERVICE, _UNIT_TIMER)
         _lauf_oder_fehler(["daemon-reload"], "daemon-reload")
         _lauf_oder_fehler(["enable", "--now", _UNIT_TIMER], "enable")
     except _UnitDateiFehler as fehler:
@@ -718,6 +734,75 @@ def timer_deaktivieren() -> dict:
                               {"meldung": str(fehler)}),
         ) from fehler
     return {"name": _UNIT_TIMER, "deaktiviert": True}
+
+
+# ════════ Nacht-Pflegefenster-Timer-Ensure (#36, Welle 6b, Block 3) ════════
+#
+# Zweites Tripel im Betriebsbereich — PARITÄTISCH zum TB-19f-Tripel
+# (gleiche _systemctl-Seam, gleiche Klassifizierung, gleiche
+# Fehlercontract-Policy), eigene fehlertext-Keys im
+# admin.betrieb.pflege.timer.*-Namensraum. Unit-Paar: deploy/
+# ice-viewer-pflege.{service,timer} (OnCalendar 04:00, User-Kontext,
+# TimeoutStartSec-Deckel 30 min). Endzustand nach Wellentests:
+# DEAKTIVIERT (Konvention — Aktivierung NUR über diese Knöpfe).
+
+
+@betrieb_router.get("/pflege-timer")
+def pflege_timer_status() -> dict:
+    """Tripel-Status für den Pflege-Timer (analog GET /timer)."""
+    try:
+        return _timer_status_fuer(_PFLEGE_UNIT_TIMER)
+    except _SystemdFehler as fehler:
+        raise HTTPException(
+            status_code=503,
+            detail=fehlertext(
+                "admin.betrieb.pflege.timer.systemd_unerreichbar",
+                {"meldung": str(fehler)},
+            ),
+        ) from fehler
+
+
+@betrieb_router.post("/pflege-timer/aktivieren")
+def pflege_timer_aktivieren() -> dict:
+    """Panelseitige Aktivierung des Pflege-Timers (analog TB-19f-Muster)."""
+    try:
+        _units_installieren(_PFLEGE_UNIT_SERVICE, _PFLEGE_UNIT_TIMER)
+        _lauf_oder_fehler(["daemon-reload"], "daemon-reload")
+        _lauf_oder_fehler(
+            ["enable", "--now", _PFLEGE_UNIT_TIMER], "enable")
+    except _UnitDateiFehler as fehler:
+        raise HTTPException(
+            status_code=503,
+            detail=fehlertext("admin.betrieb.pflege.timer.unit_fehlt",
+                              {"datei": Path(str(fehler)).name}),
+        ) from fehler
+    except _SystemdFehler as fehler:
+        raise HTTPException(
+            status_code=503,
+            detail=fehlertext(
+                "admin.betrieb.pflege.timer.systemd_unerreichbar",
+                {"meldung": str(fehler)},
+            ),
+        ) from fehler
+    return {"name": _PFLEGE_UNIT_TIMER, "aktiviert": True}
+
+
+@betrieb_router.post("/pflege-timer/deaktivieren")
+def pflege_timer_deaktivieren() -> dict:
+    """Panelseitige Deaktivierung des Pflege-Timers (Unit-Dateien
+    bleiben liegen, wie im TB-19f-Muster)."""
+    try:
+        _lauf_oder_fehler(
+            ["disable", "--now", _PFLEGE_UNIT_TIMER], "disable")
+    except _SystemdFehler as fehler:
+        raise HTTPException(
+            status_code=503,
+            detail=fehlertext(
+                "admin.betrieb.pflege.timer.systemd_unerreichbar",
+                {"meldung": str(fehler)},
+            ),
+        ) from fehler
+    return {"name": _PFLEGE_UNIT_TIMER, "deaktiviert": True}
 
 
 class NewUserIn(BaseModel):

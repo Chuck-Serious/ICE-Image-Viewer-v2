@@ -162,6 +162,26 @@
     </p>
     <!-- Fehler-/Meldezeile des Timer-Tripels (role=status): -->
     <p id="betrieb-timer-fehler" role="status" hidden></p>
+    <!-- ═══ #36 (Welle 6b): Nacht-Pflegefenster-Tripel ═══
+         Viertes Tripel neben Watcher-Status + Rescan + Rescan-Timer;
+         gleiche Section, gleiches IIFE, gleiche _systemctl-Seam —
+         Aktivierung läuft ÜBERS PANEL, nie von Hand. Endzustand nach
+         Wellentests: DEAKTIVIERT (Konvention). -->
+    <p>
+      <!-- TODO(i18n): key admin.betrieb.pflege.timer.label -->
+      Pflege-Timer:
+      <strong id="betrieb-pflege-timer-status" data-zustand="">…</strong>
+      <!-- TODO(i18n): key admin.betrieb.pflege.timer.aktivieren.button -->
+      <button id="betrieb-pflege-timer-aktivieren" type="button">Aktivieren</button>
+      <!-- TODO(i18n): key admin.betrieb.pflege.timer.deaktivieren.button -->
+      <button id="betrieb-pflege-timer-deaktivieren" type="button">Deaktivieren</button>
+    </p>
+    <p class="still">
+      <!-- TODO(i18n): key admin.betrieb.pflege.timer.naechster_lauf.label -->
+      Nächster Lauf: <span id="betrieb-pflege-timer-naechster-lauf">–</span>
+    </p>
+    <!-- Fehler-/Meldezeile des Pflege-Tripels (role=status): -->
+    <p id="betrieb-pflege-timer-fehler" role="status" hidden></p>
   </section>
   <!-- ════════ Logo-Verwaltung (TB-19g, Issue #25) ════════
        Pflege des Logo-POOLS: Bilddateien direkt im MEDIA_PATH-Root
@@ -242,6 +262,16 @@
       "systemctl-{operation} fehlgeschlagen.",
   });
 
+  /* #36 (Welle 6b): Backend-Fehlerkeys des Pflege-Timer-Tripels →
+     Panel-Bausteine (eigener Namensraum, gleiche Policy): */
+  const PFLEGE_TIMER_FEHLER_TEXTE = Object.freeze({
+    "admin.betrieb.pflege.timer.systemd_unerreichbar":
+      "systemd nicht erreichbar: {meldung}",
+    "admin.betrieb.pflege.timer.unit_fehlt": "Timer-Unit fehlt: {datei}",
+    "admin.betrieb.pflege.timer.systemctl_fehlgeschlagen":
+      "systemctl-{operation} fehlgeschlagen.",
+  });
+
   /* Objektmodell app/medien_watcher.py: die vier möglichen Zustände. */
   const WATCHER_ZUSTAENDE = Object.freeze({
     "aktiv": "watcher_aktiv",
@@ -261,6 +291,10 @@
     "betrieb-timer-status", "betrieb-timer-aktivieren",
     "betrieb-timer-deaktivieren", "betrieb-timer-naechster-lauf",
     "betrieb-timer-fehler",
+    // #36 (Welle 6b): Pflege-Timer-Tripel (gleiche IIFE):
+    "betrieb-pflege-timer-status", "betrieb-pflege-timer-aktivieren",
+    "betrieb-pflege-timer-deaktivieren",
+    "betrieb-pflege-timer-naechster-lauf", "betrieb-pflege-timer-fehler",
   ]) {
     ELEMENT[id] = document.getElementById(id);
   }
@@ -360,18 +394,16 @@
      strukturierte Antwort {key, platzhalter} — hier gegen
      TIMER_FEHLER_TEXTE aufgelöst. */
 
-  function timerFehlertext(schluessel, platzhalter) {
-    let wert = Object.prototype.hasOwnProperty.call(TIMER_FEHLER_TEXTE, schluessel)
-      ? TIMER_FEHLER_TEXTE[schluessel] : schluessel;
-    for (const [name, inhalt] of Object.entries(platzhalter || {})) {
-      wert = wert.split(`{${name}}`).join(inhalt);
-    }
-    return wert;
-  }
-
   function zeigeTimerFehler(nachricht) {
     ELEMENT["betrieb-timer-fehler"].textContent = nachricht;
     ELEMENT["betrieb-timer-fehler"].hidden = false;
+  }
+
+  /* #36 (Welle 6b): die Meldezeile des Pflege-Tripels separat —
+     gleiche Semantik, eigene Element-IDs. */
+  function zeigePflegeTimerFehler(nachricht) {
+    ELEMENT["betrieb-pflege-timer-fehler"].textContent = nachricht;
+    ELEMENT["betrieb-pflege-timer-fehler"].hidden = false;
   }
 
   function timerZustandsLabel(zustand) {
@@ -380,60 +412,96 @@
     return text("timer_status_nicht_installiert");
   }
 
-  async function ladeTimerStatus() {
-    try {
-      const antwort = await fetch("/api/admin/betrieb/timer");
-      if (!antwort.ok) throw new Error(String(antwort.status));
-      const zustand = await antwort.json();
-      ELEMENT["betrieb-timer-status"].dataset.zustand = zustand.zustand;
-      ELEMENT["betrieb-timer-status"].textContent =
-        timerZustandsLabel(zustand.zustand);
-      ELEMENT["betrieb-timer-naechster-lauf"].textContent =
-        zustand.naechster_lauf ?? "–";
-      /* Knopf-Parität: bereits aktiviert → Aktivieren sinnlos leer;
-         nicht installiert → Deaktivieren ohne Gegenstand. */
-      ELEMENT["betrieb-timer-aktivieren"].disabled =
-        zustand.zustand === "aktiv";
-      ELEMENT["betrieb-timer-deaktivieren"].disabled =
-        zustand.zustand !== "inaktiv" && zustand.zustand !== "aktiv";
-      return zustand;
-    } catch (fehler) {
-      zeigeTimerFehler(text("timer_status_fehler"));
-      return undefined;
-    }
-  }
-
-  async function stoessereTimerAktion(endpunktURL) {
-    ELEMENT["betrieb-timer-fehler"].hidden = true;
-    try {
-      const antwort = await fetch(endpunktURL, { method: "POST" });
-      if (!antwort.ok) {
-        const koerper = await antwort.json().catch(() => null);
-        const detail = koerper?.detail;
-        if (detail && typeof detail === "object" && detail.key) {
-          zeigeTimerFehler(
-            timerFehlertext(detail.key, detail.platzhalter));
-        } else {
-          zeigeTimerFehler(text("timer_aktion_fehler",
-            { status: String(antwort.status) }));
-        }
+  /* #36 (Welle 6b): das Tripel-Verhalten GENERICHT — EINE Maschine,
+     zwei Instanzen (Rescan-Timer TB-19f, Pflege-Timer #36), je Instanz
+     Element-IDs, Endpunkt-Basis, Fehler-Anzeiger und Fehler-Map. */
+  function baueTimerTripel(instanz) {
+    async function lade() {
+      try {
+        const antwort = await fetch(instanz.endpunktBasis);
+        if (!antwort.ok) throw new Error(String(antwort.status));
+        const zustand = await antwort.json();
+        instanz.status.dataset.zustand = zustand.zustand;
+        instanz.status.textContent = timerZustandsLabel(zustand.zustand);
+        instanz.lauf.textContent = zustand.naechster_lauf ?? "–";
+        /* Knopf-Parität: bereits aktiviert → Aktivieren sinnlos leer;
+           nicht installiert → Deaktivieren ohne Gegenstand. */
+        instanz.aktivieren.disabled = zustand.zustand === "aktiv";
+        instanz.deaktivieren.disabled =
+          zustand.zustand !== "inaktiv" && zustand.zustand !== "aktiv";
+        return zustand;
+      } catch (fehler) {
+        instanz.zeigeFehler(text("timer_status_fehler"));
+        return undefined;
       }
-    } catch (fehler) {
-      zeigeTimerFehler(text("timer_aktion_fehler", { status: "?" }));
-    } finally {
-      /* Frischer Status (auch nach Erfolg — Knopf-Parität, nächster Lauf): */
-      await ladeTimerStatus();
     }
+
+    async function stosseAktion(endpunktURL) {
+      instanz.fehler.hidden = true;
+      try {
+        const antwort = await fetch(endpunktURL, { method: "POST" });
+        if (!antwort.ok) {
+          const koerper = await antwort.json().catch(() => null);
+          const detail = koerper?.detail;
+          if (detail && typeof detail === "object" && detail.key) {
+            let wert = Object.prototype.hasOwnProperty.call(
+              instanz.fehlerTexte, detail.key)
+              ? instanz.fehlerTexte[detail.key] : detail.key;
+            for (const [name, inhalt] of Object.entries(
+                detail.platzhalter || {})) {
+              wert = wert.split(`{${name}}`).join(inhalt);
+            }
+            instanz.zeigeFehler(wert);
+          } else {
+            instanz.zeigeFehler(text("timer_aktion_fehler",
+              { status: String(antwort.status) }));
+          }
+        }
+      } catch (fehler) {
+        instanz.zeigeFehler(text("timer_aktion_fehler", { status: "?" }));
+      } finally {
+        /* Frischer Status (auch nach Erfolg — Knopf-Parität): */
+        await lade();
+      }
+    }
+
+    instanz.aktivieren.addEventListener("click",
+      () => stosseAktion(instanz.aktivierenURL));
+    instanz.deaktivieren.addEventListener("click",
+      () => stosseAktion(instanz.deaktivierenURL));
+    return lade;
   }
 
-  ELEMENT["betrieb-timer-aktivieren"].addEventListener("click",
-    () => stoessereTimerAktion("/api/admin/betrieb/timer/aktivieren"));
-  ELEMENT["betrieb-timer-deaktivieren"].addEventListener("click",
-    () => stoessereTimerAktion("/api/admin/betrieb/timer/deaktivieren"));
+  const ladeTimerStatus = baueTimerTripel({
+    endpunktBasis: "/api/admin/betrieb/timer",
+    aktivierenURL: "/api/admin/betrieb/timer/aktivieren",
+    deaktivierenURL: "/api/admin/betrieb/timer/deaktivieren",
+    status: ELEMENT["betrieb-timer-status"],
+    aktivieren: ELEMENT["betrieb-timer-aktivieren"],
+    deaktivieren: ELEMENT["betrieb-timer-deaktivieren"],
+    lauf: ELEMENT["betrieb-timer-naechster-lauf"],
+    fehler: ELEMENT["betrieb-timer-fehler"],
+    zeigeFehler: zeigeTimerFehler,
+    fehlerTexte: TIMER_FEHLER_TEXTE,
+  });
+
+  const ladePflegeTimerStatus = baueTimerTripel({
+    endpunktBasis: "/api/admin/betrieb/pflege-timer",
+    aktivierenURL: "/api/admin/betrieb/pflege-timer/aktivieren",
+    deaktivierenURL: "/api/admin/betrieb/pflege-timer/deaktivieren",
+    status: ELEMENT["betrieb-pflege-timer-status"],
+    aktivieren: ELEMENT["betrieb-pflege-timer-aktivieren"],
+    deaktivieren: ELEMENT["betrieb-pflege-timer-deaktivieren"],
+    lauf: ELEMENT["betrieb-pflege-timer-naechster-lauf"],
+    fehler: ELEMENT["betrieb-pflege-timer-fehler"],
+    zeigeFehler: zeigePflegeTimerFehler,
+    fehlerTexte: PFLEGE_TIMER_FEHLER_TEXTE,
+  });
 
   /* Render-on-load (AC #23); Auto-Refresh bewusst NICHT (Nice-to-have). */
   void ladeBetriebsstatus();
   void ladeTimerStatus();
+  void ladePflegeTimerStatus();
 })();
 </script>
 

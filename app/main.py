@@ -43,6 +43,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         """Beim Start das Portalschema idempotent anlegen (TB-2, ADR-0006)."""
+        # #36 (Welle 6b, Block 3): BOOT-Räumer des Wartungsmodus — eine
+        # hängengebliebene Marke (Crash im Pflege-Lauf, finally nie erreicht)
+        # stirbt beim Neustart, bevor irgendein Nutzer den Voll-503 sieht.
+        from app.wartung import hebe_wartungsmodus_aus
+
+        hebe_wartungsmodus_aus(
+            application.state.settings.db_path, protokolliere_rest=True
+        )
         conn = open_database(application.state.settings.db_path)
         try:
             init_database(conn)
@@ -68,13 +76,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/healthz", tags=["Betrieb"])
     def healthz() -> dict:
-        """Liveness-Check: der Prozess lebt und kennt seine Konfiguration."""
+        """Liveness-Check: der Prozess lebt und kennt seine Konfiguration.
+
+        #36 (Welle 6b, Block 3): ``wartung`` spiegelt das Modus-Bit des
+        Pflegefensters — der Wartungsbildschirm liest es im sanften
+        Healthz-Poll und lädt nach Modus-Ende selbst neu. Feldzusatz ist
+        dokumentiert (ADR-0014).
+        """
+        from app.wartung import ist_wartungsmodus_aktiv
+
         return {
             "status": "ok",
             "service": "ice-image-viewer",
             "media_path": cfg.media_path,
             # Ticket #13 (AC): Watcher-Status sichtbar machen (ADR-0010).
             "medien_watcher": medien_watcher.status,
+            # #36: Voll-503-Wartungsmodus beobachtbar machen (Poll-Naht).
+            "wartung": ist_wartungsmodus_aktiv(cfg.db_path),
         }
 
     # Bildindex-Routen (TB-4, additive Einbindung):
@@ -136,6 +154,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ECHTE Gerätetokens über die übliche Sicherheitsschiene; AUS → 404.
     from app.dev_login import router as dev_login_router
     app.include_router(dev_login_router)
+
+    # Wartungsmodus-Gatter (#36, Welle 6b, Block 3): ALS LETZTES
+    # registriert → sitzt als äußere Middleware VOR allem anderen
+    # (Voll-503, Ausnahmen /healthz + statische Assets). Zentral an
+    # EINEM Ort (app.wartung), nicht je Route verstreut.
+    from app.wartung import installiere_wartungsgatter
+
+    installiere_wartungsgatter(app)
 
     return app
 

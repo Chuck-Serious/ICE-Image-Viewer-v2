@@ -1,0 +1,20 @@
+[Unit]
+Description=ICE-Image-Viewer v2 Nächtliche Datenbank-Pflege (einmalig, von ice-viewer-pflege.timer angestoßen)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Deckel ~30 min (Welle-6b-Spec Block 3): der Voll-503-Wartungsmodus
+# umschließt das Fenster crash-safe (finally + App-BOOT-Räumer), der
+# systemd-Start-Timeout begrenzt den Lauf zusätzlich hart.
+TimeoutStartSec=1800
+# Env-Konsistenz mit der Dauerstand-Unit (~/.config/systemd/user/
+# ice-viewer-dev.service) und dem Nacht-Rescan-Paar (ADR-0011).
+Environment=MEDIA_PATH=/mnt/Daten/Pictures
+Environment=DB_PATH=%h/ice-viewer-dev/viewer.sqlite3
+WorkingDirectory=%h/ICE-Image-Viewer-v2
+ExecStart=%h/ICE-Image-Viewer-v2/.venv/bin/python -m app.pflege_cli
+
+[Install]
+WantedBy=default.target
