@@ -9,6 +9,7 @@ Ingester ist idempotent: wiederholte Aufrufe mit gleichem Scan
 veraendern nichts (Statistik faellt auf 0, keine Duplikatzeilen).
 """
 
+import logging
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -24,6 +25,10 @@ from app.heic_zwilling import (
 )
 from app.media_scan import album_of
 from app.views_state import ensure_views_schema
+
+#: Resilienz-Logger wie in app/medienstamm.py / app/wartung.py
+#: (journalctl-freundlich, Grossbuchstaben-Keywords).
+RESILIENZ_LOGGER = logging.getLogger("ice.resilienz")
 
 #: #43a (Welle 6b, Block 1, Befund C): Transaktionsumfang des Ingest —
 #: stückweise Committierung je SCAN-Batch. Bisher hielt der Ingest die
@@ -153,13 +158,18 @@ def _lese_aufnahme(datei: str | None) -> str | None:
 
     Kein einziges Dateiproblem darf den Ingest sprengen: exiftool-Fehler
     (korrupte Bytes, Kommando-Niete) tauchen als NULL durch — der
-    naechste Rescan versucht es ohnehin wieder.
+    naechste Rescan versucht es ohnehin wieder. Review-Fix #40: das
+    gilt SINNGEMAESS auch fuer ein fehlendes exiftool-Binary
+    (FileNotFoundError ist ein OSError und wurde vorher NICHT
+    gefangen — im Phase-1b-Kreis lief es als Konvertier-Fehler durch).
+    Der Aufrufer entscheidet per exiftool_da()-Gate, ob es ueberhaupt
+    einen Versuch gibt; dieser Fang ist die defensive zweite Linie.
     """
     if datei is None:
         return None
     try:
         return get_datetime_original(datei)
-    except RuntimeError:
+    except (RuntimeError, OSError):
         return None
 
 
@@ -280,6 +290,26 @@ def ingest(
     #   einzelner Fehler killt den Lauf nicht (Ticket-Point c). Halbgare
     #   Zwillingsziele räumt der Konvertierer selbst ab.
     #
+    # Rollentrennung/Degradation (Review-Fix): Der KONVERTIERER ist
+    # pillow-heif (im Python-Prozess, binaerfrei); nur die DateTime-
+    # Original-UEBERNAHME braucht exiftool. Feilt das Binary, wird
+    # TROTZDEM konvertiert — bewusst OHNE EXIF-Transfer (Zwilling ohne
+    # Aufnahmedatum) und einmalig mit ZWILLING_OHNE_EXIFTOOL-Warnung
+    # auf ice.resilienz. Das Gate (exiftool_da) ist damit in Phase 1b
+    # SYMMETRISCH zu Phase 1; Leseschocks (RuntimeError wie OSError/
+    # fehlendes Binary) tauchen als NULL durch und kosten keinen
+    # Fehlerzaehler mehr.
+    #
+    # Datums-Rueckfall (Review-Fix): Scheitert die frische Lesung
+    # (None), faellt die Uebernahme auf das Bestands-Aufnahmedatum der
+    # DB-Zeile (Spalte ``aufgenommen``, #37-Backfill) zurueck, BEVOR der
+    # Flag gesetzt wird — ein datumsloser Zwilling mit Flag entsteht
+    # nur noch, wenn gar keine bekannte gute Datumquelle existierte
+    # (HEIC trug nie EXIF). Scheitert hingegen der KONVERTIER- oder
+    # TRANSFER-Schriftzug selbst, zaehlt zwillinge_fehler mit
+    # ZWILLING_KONVERT_FEHLT-Warnung (Pfad + Grund) und der Flag bleibt
+    # ungesetzt — der naechste Nachtlauf wiederholt sauber.
+    #
     # Der neu geschriebene Zwilling landet erst beim NÄCHSTEN physischen
     # Scan (nächster Nachtlauf) als regulärer Katalogzutritt — dieser
     # Lauf ingestet nur das HEIC selbst. Damit bleibt der Ingest strikt
@@ -293,12 +323,25 @@ def ingest(
     zwilling_aktion: dict[str, str] = {}  # path_rel -> konvertiert/registriert
     if root is not None:
         zwilling_index = bilde_zwilling_index(eindeutig)
+        #: Gate SYMMETRISCH zu Phase 1 (Review-Fix #40): das exiftool-
+        #: Binary ist nur fuer die DATUMSUEBERNAHME noetig — der
+        #: Konvertierer ist pillow-heif und binaerfrei. Ohne Binary
+        #: wird TROTZDEM konvertiert, bewusst ohne EXIF-Transfer.
+        exiftool_bereit = exiftool_da()
+        exif_degradation_gewarnt = False
         for path_rel in eindeutig:
             if not ist_heic(path_rel):
                 continue
             alt_zeile = bestaand.get(path_rel)
             if alt_zeile is not None and alt_zeile[4] == 1:
-                continue  # Flag steht: registriert/konvertiert — still.
+                # Flag-Rueckweg bewusst NICHT implementiert (Review-
+                # Kleinigkeit #40, 2026-12-09): ist ein Zwilling
+                # spaeter geloescht worden, bleibt Flag=1 — eine
+                # Nacht-Neukonvertierung wuerde ein ehemals byte-
+                # gleiches Bestands-JPG durch einen Neu-Konvertierer
+                # ersetzen (Provenienzbruch); Ruecksetzen plus
+                # Regenerieren waere ein Folgeticket.
+                continue
             zwilling = zwilling_index.get(zwilling_schluessel(path_rel))
             if zwilling is not None:
                 zwilling_aktion[path_rel] = "registriert"
@@ -306,13 +349,44 @@ def ingest(
                 continue
             datei = os.path.join(root, *path_rel.split("/"))
             ziel = os.path.splitext(datei)[0] + ZWILLING_SUFFIX
-            try:
+            # Datumsquelle in zwei Stufen (Review-Fix #40): Stufe 1 ist
+            # die frische exiftool-Lesung am Eltern-HEIC; scheitert sie
+            # (None), greift Stufe 2 — das Bestands-Aufnahmedatum der
+            # DB-Zeile (alt_zeile[3], #37-Backfill). Erst wenn BEIDE
+            # leer sind, wandert der Zwilling datumslos und mit Flag
+            # in die Welt (legitimer Fall: das HEIC trug nie EXIF).
+            # Ohne Binary entfaellt der Transfer ganz (Degradation,
+            # einmalig gewarnt); siehe Funktions-/Modul-Docstring.
+            aufnahme_zwilling: str | None = None
+            if exiftool_bereit:
                 aufnahme_zwilling = _lese_aufnahme(datei)
+                if aufnahme_zwilling is None and alt_zeile is not None:
+                    aufnahme_zwilling = alt_zeile[3]
+            elif not exif_degradation_gewarnt:
+                RESILIENZ_LOGGER.warning(
+                    "ZWILLING_OHNE_EXIFTOOL Konvertierung laeuft ohne"
+                    " Datumsuebernahme (exiftool fehlt; pillow-heif"
+                    " bleibt der Konvertierer)"
+                )
+                exif_degradation_gewarnt = True
+            try:
                 konvertiere_zu_jpg(datei, ziel)
                 if aufnahme_zwilling is not None:
                     uebernimme_datetime_original(ziel, aufnahme_zwilling)
-            except Exception:
+            except Exception as fehler:
+                # Fehlerpfad (Review-Fix #40, Punkt B): der Zaehler
+                # allein sagt dem Nachtbericht (#41) nicht, WELCHE
+                # Datei hier naechtlich haengt — Pfad und Grund stehen
+                # jetzt auf ice.resilienz (Hauskonvention, wie
+                # MEDINSTAMM_FEHLT).
                 zwilling_statistik["zwillinge_fehler"] += 1
+                RESILIENZ_LOGGER.warning(
+                    "ZWILLING_KONVERT_FEHLT Pfad=%s Grund=%s"
+                    " (Lauf laeuft weiter; Wiederholung im naechsten"
+                    " Nachtlauf)",
+                    path_rel,
+                    fehler,
+                )
                 continue
             zwilling_aktion[path_rel] = "konvertiert"
             zwilling_statistik["zwillinge_konvertiert"] += 1

@@ -14,6 +14,8 @@ pillow-heif gespeichert, Datum per exiftool geschrieben (echter
 Readout-Kreis, kein Mocking gem. ADR-0006).
 """
 
+import logging
+import shutil
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -305,6 +307,110 @@ def test_idempotenz_zweiter_durchlauf_zaehler_auf_null(heic_stamm):
                 "zwillinge_registriert": 0,
                 "zwillinge_fehler": 0,
             }
+        finally:
+            conn.close()
+
+
+# ------------------------------- Review-Fix: Gate-Asymmetrie/Datums-Rueckfall
+
+
+def test_konvertierung_laeuft_auch_ohne_exiftool_binary(
+    heic_stamm, caplog, monkeypatch
+):
+    """(Review-Fix A.1) Ohne exiftool-Binary wird TROTZDEM konvertiert
+    (pillow-heif ist der Konvertierer) — bewusst OHNE EXIF-Transfer,
+    zwillinge_fehler bleibt 0, Degradations-Warnung auf ice.resilienz.
+    Bisher lief der fehlende Binary-Fang als Konvertier-Fehler durch
+    (FileNotFoundError unter except Exception) — die Pipeline war nachts
+    stillgelegt, obwohl pillow-heif ohne Binary konvertieren kann."""
+    original_which = shutil.which
+
+    def _ohne_exiftool(name, *args, **kwargs):
+        if name == "exiftool":
+            return None
+        return original_which(name, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "which", _ohne_exiftool)
+
+    resilienz = logging.getLogger("ice.resilienz")
+    alter_propagate = resilienz.propagate
+    resilienz.propagate = True  # Defense gegen fremdes propagate=False
+    try:
+        with caplog.at_level(logging.WARNING, logger="ice.resilienz"):
+            with tempfile.TemporaryDirectory() as db_tmp:
+                conn = _verbindung(db_tmp)
+                try:
+                    statistik = ingest(
+                        scan_images(str(heic_stamm)),
+                        conn,
+                        root=str(heic_stamm),
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+    finally:
+        resilienz.propagate = alter_propagate
+    monkeypatch.undo()  # Roundtrip-Assertion mit echtem exiftool
+
+    assert statistik["zwillinge_konvertiert"] == 1
+    assert statistik["zwillinge_fehler"] == 0
+    zwilling = heic_stamm / "Urlaub" / "IMG_0001.jpg"
+    assert zwilling.is_file(), "Zwilling fehlt trotz pillow-heif"
+    # Bewusste Degradation: der Zwilling traegt KEIN DateTimeOriginal
+    # (der Transfer haette ohne Binary sowieso scheitern muessen):
+    assert get_datetime_original(str(zwilling)) is None
+    assert any(
+        "ZWILLING_OHNE_EXIFTOOL" in rekord.getMessage()
+        for rekord in caplog.records
+    ), "Degradations-Warnung ZWILLING_OHNE_EXIFTOOL fehlt"
+
+
+def test_datum_rueckfall_auf_bestandsspalte_bei_leseschock(monkeypatch):
+    """(Review-Fix A.2) EXIF-Lesung scheitert (RuntimeError -> None),
+    die DB-Zeile traegt aber ein Bestands-Aufnahmedatum (#37-Backfill):
+    die Uebernahme faellt auf jenen DB-WERT zurueck, BEVOR der Flag
+    gesetzt wird — verifiziert per exiftool-Roundtrip am Zwilling.
+    Bisher blieb der Zwilling dauerhaft datumlos bei gesetztem Flag."""
+    import app.catalog as katalog
+
+    def _leseschock(pfad):
+        raise RuntimeError("exiftool fehlgeschlagen (rc=1): simuliert")
+
+    monkeypatch.setattr(katalog, "get_datetime_original", _leseschock)
+
+    with tempfile.TemporaryDirectory() as neu:
+        stamm = Path(neu) / "media"
+        _make_heic_echt(stamm / "Urlaub", "IMG_0004.heic", EXIF_WERT)
+        conn = _verbindung(neu)
+        try:
+            # Bestandszeile MIT Aufnahmedatum seeden (#37-Backfill-
+            # Analogie): die frische Lesung wird (gemockt) scheitern,
+            # also kann nur dieser Wert den Zwilling erreicht haben.
+            katalog.ensure_schema(conn)
+            conn.execute(
+                "INSERT INTO images (path_rel, album, aufgenommen)"
+                " VALUES (?, ?, ?)",
+                ("Urlaub/IMG_0004.heic", "Urlaub", ISO_ERWARTET),
+            )
+            conn.commit()
+
+            statistik = ingest(
+                scan_images(str(stamm)), conn, root=str(stamm)
+            )
+            conn.commit()
+
+            assert statistik["zwillinge_konvertiert"] == 1
+            assert statistik["zwillinge_fehler"] == 0
+            zwilling = stamm / "Urlaub" / "IMG_0004.jpg"
+            assert zwilling.is_file()
+            # exiftool-Roundtrip: das EXIF des Zwillings traegt den
+            # DB-WERT (die frische Lesung lief per Mock None):
+            assert get_datetime_original(str(zwilling)) == ISO_ERWARTET
+            flag = conn.execute(
+                "SELECT has_jpg_zwilling FROM images WHERE path_rel = ?",
+                ("Urlaub/IMG_0004.heic",),
+            ).fetchone()[0]
+            assert flag == 1
         finally:
             conn.close()
 

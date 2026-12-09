@@ -22,6 +22,14 @@ Fehlervertrag (Ticket-Point c): eine fehlschlagende Konvertierung
 (Korruption, exiftool-Ausfall) wird vom Rufer als zwillinge_fehler
 gezaehlt und reisst den Scan-Durchlauf NICHT ab; ein halbgarer
 Zwilling wird geraeumt, damit der naechste Nachtlauf sauber wiederholt.
+
+Rollentrennung (Review-Fix #40): Der KONVERTIERER ist pillow-heif
+(im Python-Prozess, binaerfrei); die Datumsuebernahme braucht
+dagegen exiftool. Fehlt das Binary, konvertiert der Nachtlauf
+TROTZDEM — bewusst OHNE EXIF-Transfer (Degradation, Warnung
+ZWILLING_OHNE_EXIFTOOL); scheitert die DatumLESUNG, springt der
+Rueckfall auf das Bestands-Aufnahmedatum der DB-Zeile. Details:
+app.catalog.ingest, Phase 1b.
 """
 
 import os
@@ -78,7 +86,7 @@ def bilde_zwilling_index(
 
     Mapping (Ordnerteil, Basisname)-casefold -> Pfad des ERSTEN
     Kandidaten (Scan liefert sortiert, also deterministisch: bei
-   Dubletten foo.jpg/foo.jpeg gewinnt der alphabetisch erste).
+    Dubletten foo.jpg/foo.jpeg gewinnt der alphabetisch erste).
     """
     index: dict[tuple[str, str], str] = {}
     for pfad in sorted(pfade):
