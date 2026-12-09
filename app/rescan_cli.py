@@ -30,9 +30,22 @@ Aufruf::
 import argparse
 import logging
 import sys
+from datetime import datetime, timezone
 
 from app.config import load_config
-from app.medienstamm import Medienziele, guarded_rescan
+from app.medienstamm import (
+    Medienziele,
+    guarded_rescan,
+    letzte_scan_menge,
+    vergiss_scan_menge,
+)
+from app.nachtlauf import (
+    STATUS_ABGEBROCHEN,
+    STATUS_MIT_FEHLERN,
+    STATUS_OK,
+    LaufProtokoll,
+    schreibe_bericht,
+)
 
 #: Logger wie die Serve-Resilienz (journalctl --user -u … | grep MEDINSTAMM).
 LOGGER = logging.getLogger("ice.resilienz")
@@ -56,6 +69,13 @@ def naechtlicher_rescan(
     MUTET NICHTS — dieser Wrapper münzt das nur auf den Exit-Code.
     ``stat_melder`` (optional, Tests): wird bei erfolgreichem Ingest
     mit der Statistik ({added, updated, deleted_soft}) aufgerufen.
+
+    #41 (Welle 6b): Der Lauf schreibt am ENDE — im Erfolgs-, SKIP- UND
+    Crashfall (try/except/finally-Garnitur) — den Nachtlauf-Bericht
+    ATOMAR neben die DB (<db-dir>/nachtlauf-bericht.json,
+    :mod:`app.nachtlauf`); der Panel-Endpoint /api/admin/betrieb/status
+    liest die Datei cross-prozess. Bei Crash wandert die Ingest-Ausnahme
+    UNVERÄNDERT weiter (nach dem Berichtsschreiben im finally).
     """
     LOGGER.setLevel(logging.INFO)
     # Normale Logging-Konfiguration (Remediation: der Dynamic-stderr-
@@ -67,14 +87,96 @@ def naechtlicher_rescan(
             logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         LOGGER.addHandler(handler)
 
-    statistik = guarded_rescan(medienziele, "cli")
-    if statistik is None:
-        # SKIP (bindend, ADR-0011): sauber abkürzen, Exit 0, keine
-        # DB-Mutation – die Warnung kam bereits vom Kern.
+    start = datetime.now(timezone.utc)
+    protokoll = LaufProtokoll()
+    scan_fehler = 0
+    statistik: dict | None = None
+    sync_ergebnis: dict = {}
+
+    try:
+        # Medienstamm-Zähler erst VERGISSEN: ein Scan-Crash darf nicht den
+        # gescannt_gesamt-Wert des VORherigen Laufs im Bericht führen.
+        vergiss_scan_menge()
+        with protokoll:
+            statistik = guarded_rescan(medienziele, "cli")
+            if statistik is not None and stat_melder is not None:
+                stat_melder(statistik)
+        # #41 Teil B koppelt HIER seine Datums-Sync-Phase (DB→Datei) ein
+        # (separates GRÜN-Paar); ihr Zählerergebnis fließt über
+        # sync_ergebnis in die Berichtsfelder datume_*/datum_*.
+    except Exception as abbruch:
+        # Bericht-Pflicht GILT AUCH beim Crash (try/finally-Absicht #41):
+        # status 'abgebrochen', Fehlerzeile mit Kontext, Ausnahme unten
+        # unverändert weiterreichen (Exit-Vertrag ADR-0011 bleibt).
+        scan_fehler = 1
+        protokoll.sammler.zeilen.append({
+            "zeit": datetime.now(timezone.utc).isoformat(),
+            "ebene": "ERROR",
+            "text": (
+                "NACHTLAUF_ABGEBROCHEN Scan/Ingest-Phase gescheitert:"
+                f" {type(abbruch).__name__}: {abbruch}"
+            ),
+        })
+        raise
+    finally:
+        ende = datetime.now(timezone.utc)
+        sicher_statistik = statistik or {}
+        fehler_gruppen = {
+            "scan": scan_fehler,
+            # Zähler 'da, sauber zusammengeführt': conversion ist der
+            # #40-Zwilling-Zähler, datum_schreib der #41-Sync-Zähler.
+            "conversion": int(sicher_statistik.get("zwillinge_fehler", 0)),
+            "datum_schreib": int(sync_ergebnis.get("datum_fehler", 0)),
+        }
+        skip = statistik is None and scan_fehler == 0
+        gesamt_fehler = sum(fehler_gruppen.values())
+        # SKIP (Stamm fehlt) ist ein LEGITIMER Ausgang (ADR-0011: bewusst
+        # exit=0, damit der Timer keinen Fehlerstaub produziert) — die
+        # Erklärungswarning steht im Protokoll, krakeelt aber nicht jede
+        # Nacht als 'mit_fehlern' ins Panel.
+        status = (
+            STATUS_ABGEBROCHEN if scan_fehler
+            else (STATUS_OK if skip
+                  else (STATUS_MIT_FEHLERN
+                        if gesamt_fehler or protokoll.sammler.zeilen
+                        else STATUS_OK))
+        )
+        try:
+            schreibe_bericht(medienziele.db_path, {
+                "started_at": start.isoformat(),
+                "finished_at": ende.isoformat(),
+                "dauer_sekunden": round((ende - start).total_seconds(), 3),
+                "status": status,
+                "skip": skip,
+                # SKIP → ehrlich None (nichts gescannt); Crashed mit
+                # bereits beendetem Scan → der diesmalige Zählerstand.
+                "gescannt_gesamt":
+                    letzte_scan_menge() if not skip else None,
+                "added":
+                    sicher_statistik.get("added") if not skip else None,
+                "fehler": fehler_gruppen,
+                "zwillinge_konvertiert":
+                    int(sicher_statistik.get("zwillinge_konvertiert", 0)),
+                "zwillinge_registriert":
+                    int(sicher_statistik.get("zwillinge_registriert", 0)),
+                "zwillinge_fehler":
+                    int(sicher_statistik.get("zwillinge_fehler", 0)),
+                "datume_geschrieben":
+                    int(sync_ergebnis.get("datume_geschrieben", 0)),
+                "datum_nicht_schreibbar":
+                    int(sync_ergebnis.get("datum_nicht_schreibbar", 0)),
+                "fehlerprotokoll": protokoll.sammler.zeilen,
+            })
+        except OSError as bericht_weg:
+            # Der Bericht DARF nicht stummer werden, aber ein platten-
+            # kranker Lauf braucht trotzdem den Exit-Vertrag:
+            LOGGER.error(
+                "NACHTLAUF_BERICHT_UNMOEGLICH Schreiben gescheitert: %s",
+                bericht_weg,
+            )
+
+        # Der Bericht liegt; beides mündet im Exit-Vertrag 0 (ADR-0011).
         return EXIT_OK
-    if stat_melder is not None:
-        stat_melder(statistik)
-    return EXIT_OK
 
 
 def main(argv: list[str] | None = None) -> int:

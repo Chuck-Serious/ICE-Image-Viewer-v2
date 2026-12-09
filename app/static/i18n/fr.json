@@ -92,5 +92,21 @@
     "jpg": "JPG",
     "heic": "HEIC",
     "abbrechen": "Annuler"
+  },
+  "nachtbericht": {
+    "titel": "Dernière passe nocturne",
+    "kein_bericht": "Aucune passe nocturne n'a encore eu lieu.",
+    "status_ok": "OK",
+    "status_mit_fehlern": "avec erreurs",
+    "status_abgebrochen": "interrompue",
+    "gescannt": "Images scannées",
+    "dauer": "Durée",
+    "fehler": "Erreurs",
+    "keine_fehler": "Aucune erreur",
+    "neue_bilder": "Nouvelles images",
+    "zwillinge": "Jumeaux (convertis/enregistrés)",
+    "datume": "Écritures de date",
+    "datum_nicht_schreibbar": "Date non inscriptible (PNG etc.)",
+    "fehlerprotokoll": "Journal d'erreurs"
   }
 }

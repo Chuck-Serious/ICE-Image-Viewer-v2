@@ -51,6 +51,13 @@
   #betrieb-rescan-statistik dt { float: left; clear: left; width: 9rem; color: #777; }
   #betrieb-rescan-statistik dd { margin: 0 0 .25rem 9.5rem; }
   #betrieb-rescan-fehler { color: #8a1f1f; font-size: .9rem; }
+  /* #41 Nachtlauf-Bericht (gleiches dl-Muster wie die Rescan-Statistik): */
+  #betrieb-nacht-kennzahlen dt { float: left; clear: left; width: 13rem; color: #777; }
+  #betrieb-nacht-kennzahlen dd { margin: 0 0 .25rem 13.5rem; }
+  #betrieb-nacht-status[data-status="ok"] { color: #1a7f37; }
+  #betrieb-nacht-status[data-status="mit_fehlern"],
+  #betrieb-nacht-status[data-status="abgebrochen"] { color: #b45309; }
+  #betrieb-nacht-protokoll { font-size: .8rem; overflow-wrap: anywhere; }
   #benutzer-tabelle td.flags-implizit { color: var(--implizit); }
   #benutzer-tabelle .flags-implizit-hinweis { font-size: .8rem; font-style: italic; }
   tr.flag-editor-zeile > td { background: var(--zeile); }
@@ -183,6 +190,35 @@
     </p>
     <!-- Fehler-/Meldezeile des Pflege-Tripels (role=status): -->
     <p id="betrieb-pflege-timer-fehler" role="status" hidden></p>
+    <!-- ═══ #41 (Welle 6b): Nachtlauf-Bericht ═══
+         PERSISTENTES Resultat des Nachtprozesses (rescan_cli, 03:30):
+         der CLI-Lauf schreibt <db-dir>/nachtlauf-bericht.json ATOMAR
+         (tmp+rename, app/nachtlauf.py), der Status-Endpoint reicht das
+         Objekt als nachtlauf_bericht durch (cross-prozess lesbar —
+         anders als der In-Process-Cache der TB-19e-Statistik stirbt
+         der Bericht nicht mit dem Prozess). Kennzahlen nach Issue-
+         Wortlaut, Fehlerliste mit Zeitstempeln im <details>. -->
+    <section id="betrieb-nachtbericht" hidden>
+      <h3 id="betrieb-nacht-titel">Letzter Nachtlauf</h3>
+      <dl id="betrieb-nacht-kennzahlen">
+        <!-- TODO(i18n): keys nachtbericht.* (alle vier Sprachdateien) -->
+        <dt>Bilder gescannt</dt><dd id="betrieb-nacht-gescannt">–</dd>
+        <dt>Dauer</dt><dd id="betrieb-nacht-dauer">–</dd>
+        <dt>Status</dt><dd id="betrieb-nacht-status" data-status="">–</dd>
+        <dt>Fehler</dt><dd id="betrieb-nacht-fehler">–</dd>
+        <dt>Neue Bilder</dt><dd id="betrieb-nacht-added">–</dd>
+        <dt>Zwillinge (konvertiert/registriert)</dt>
+        <dd id="betrieb-nacht-zwillinge">–</dd>
+        <dt>Datumsschreibungen</dt><dd id="betrieb-nacht-datume">–</dd>
+        <dt>Datum nicht schreibbar (PNG u. ä.)</dt>
+        <dd id="betrieb-nacht-nichtschreibbar">–</dd>
+      </dl>
+      <details id="betrieb-nacht-protokoll-detail" hidden>
+        <summary id="betrieb-nacht-protokoll-summary">Fehlerprotokoll</summary>
+        <ul id="betrieb-nacht-protokoll"></ul>
+      </details>
+    </section>
+    <p id="betrieb-nacht-leer" class="still" hidden>Noch kein Nachtlauf gelaufen.</p>
   </section>
   <!-- ════════ Logo-Verwaltung (TB-19g, Issue #25) ════════
        Pflege des Logo-POOLS: Bilddateien direkt im MEDIA_PATH-Root
@@ -273,6 +309,38 @@
       "systemctl-{operation} fehlgeschlagen.",
   });
 
+  /* #41 (Welle 6b): Nachtlauf-Bericht — FE-Texte über i18n (Keyspace
+     nachtbericht.*, in ALLEN VIER Sprachdateien gepflegt) mit deutschen
+     Fallback-Bausteinen für den Ausfallfall (Fehlertext nie 'undefined',
+     Muster LOESCH_FALLBACK): */
+  const NACHTBERICHT_FALLBACK = Object.freeze({
+    "nachtbericht.titel": "Letzter Nachtlauf",
+    "nachtbericht.kein_bericht": "Noch kein Nachtlauf gelaufen.",
+    "nachtbericht.status_ok": "OK",
+    "nachtbericht.status_mit_fehlern": "mit Fehlern",
+    "nachtbericht.status_abgebrochen": "abgebrochen",
+    "nachtbericht.gescannt": "Bilder gescannt",
+    "nachtbericht.dauer": "Dauer",
+    "nachtbericht.fehler": "Fehler",
+    "nachtbericht.keine_fehler": "Keine Fehler",
+    "nachtbericht.neue_bilder": "Neue Bilder",
+    "nachtbericht.zwillinge": "Zwillinge (konvertiert/registriert)",
+    "nachtbericht.datume": "Datumsschreibungen",
+    "nachtbericht.datum_nicht_schreibbar": "Datum nicht schreibbar (PNG u. ä.)",
+    "nachtbericht.fehlerprotokoll": "Fehlerprotokoll",
+  });
+
+  /* Status → Fallback-Key (Backend-Wert bleibt Vertrag): */
+  const NACHT_STATUS_KEY = Object.freeze({
+    "ok": "nachtbericht.status_ok",
+    "mit_fehlern": "nachtbericht.status_mit_fehlern",
+    "abgebrochen": "nachtbericht.status_abgebrochen",
+  });
+  /* Bericht-Fehlergruppen im Backend-Contract (Reihenfolge egal, Summe zählt): */
+  const NACHT_FEHLER_GRUPPEN = Object.freeze([
+    "scan", "conversion", "datum_schreib",
+  ]);
+
   /* Objektmodell app/medien_watcher.py: die vier möglichen Zustände. */
   const WATCHER_ZUSTAENDE = Object.freeze({
     "aktiv": "watcher_aktiv",
@@ -296,6 +364,14 @@
     "betrieb-pflege-timer-status", "betrieb-pflege-timer-aktivieren",
     "betrieb-pflege-timer-deaktivieren",
     "betrieb-pflege-timer-naechster-lauf", "betrieb-pflege-timer-fehler",
+    // #41 (Welle 6b): Nachtlauf-Bericht:
+    "betrieb-nachtbericht", "betrieb-nacht-titel",
+    "betrieb-nacht-gescannt", "betrieb-nacht-dauer",
+    "betrieb-nacht-status", "betrieb-nacht-fehler",
+    "betrieb-nacht-added", "betrieb-nacht-zwillinge",
+    "betrieb-nacht-datume", "betrieb-nacht-nichtschreibbar",
+    "betrieb-nacht-protokoll-detail", "betrieb-nacht-protokoll-summary",
+    "betrieb-nacht-protokoll", "betrieb-nacht-leer",
   ]) {
     ELEMENT[id] = document.getElementById(id);
   }
@@ -308,6 +384,80 @@
       wert = wert.split(`{${name}}`).join(inhalt);
     }
     return wert;
+  }
+
+  /* #41: i18n-Auflösung mit deutschem Fallback (nachtText): */
+  function nachtText(schluessel) {
+    try {
+      if (window.I18N && typeof window.I18N.t === "function") {
+        const wert = window.I18N.t(schluessel);
+        if (typeof wert === "string" && wert && wert !== schluessel) {
+          return wert;
+        }
+      }
+    } catch (fehler) { /* Fallback unten */ }
+    return Object.prototype.hasOwnProperty.call(NACHTBERICHT_FALLBACK, schluessel)
+      ? NACHTBERICHT_FALLBACK[schluessel] : schluessel;
+  }
+
+  /* #41: Bericht-Rendering (render-on-load vom Status-Endpoint). */
+  function zeigeNachtbericht(bericht) {
+    const block = ELEMENT["betrieb-nachtbericht"];
+    const leer = ELEMENT["betrieb-nacht-leer"];
+    if (!block) return;
+    if (!bericht) {
+      block.hidden = true;
+      leer.textContent = nachtText("nachtbericht.kein_bericht");
+      leer.hidden = false;
+      return;
+    }
+    leer.hidden = true;
+    block.hidden = false;
+    ELEMENT["betrieb-nacht-titel"].textContent =
+      nachtText("nachtbericht.titel");
+    ELEMENT["betrieb-nacht-gescannt"].textContent =
+      bericht.gescannt_gesamt == null ? "–" : String(bericht.gescannt_gesamt);
+    ELEMENT["betrieb-nacht-dauer"].textContent =
+      bericht.dauer_sekunden == null
+        ? "–"
+        : Number(bericht.dauer_sekunden).toFixed(1) + " s";
+    const statusSchluessel = Object.prototype.hasOwnProperty.call(
+      NACHT_STATUS_KEY, bericht.status)
+      ? NACHT_STATUS_KEY[bericht.status]
+      : "nachtbericht.status_abgebrochen";
+    ELEMENT["betrieb-nacht-status"].dataset.status = bericht.status ?? "";
+    ELEMENT["betrieb-nacht-status"].textContent = nachtText(statusSchluessel);
+    const gruppen = bericht.fehler || {};
+    const fehlerSumme = NACHT_FEHLER_GRUPPEN.reduce(
+      (summe, name) => summe + Number(gruppen[name] || 0), 0);
+    ELEMENT["betrieb-nacht-fehler"].textContent = fehlerSumme > 0
+      ? String(fehlerSumme) : nachtText("nachtbericht.keine_fehler");
+    ELEMENT["betrieb-nacht-added"].textContent =
+      bericht.added == null ? "–" : String(bericht.added);
+    ELEMENT["betrieb-nacht-zwillinge"].textContent =
+      `${Number(bericht.zwillinge_konvertiert || 0)} / ${
+        Number(bericht.zwillinge_registriert || 0)}`;
+    ELEMENT["betrieb-nacht-datume"].textContent =
+      String(bericht.datume_geschrieben ?? 0);
+    ELEMENT["betrieb-nacht-nichtschreibbar"].textContent =
+      String(bericht.datum_nicht_schreibbar ?? 0);
+
+    /* Logauszug (Issue: 'gekuertzt/letzten N' — Panel zeigt 50, der
+       Bericht traegt die Liste voll): */
+    const zeilen = Array.isArray(bericht.fehlerprotokoll)
+      ? bericht.fehlerprotokoll : [];
+    const fenster = zeilen.slice(-50);
+    const liste = ELEMENT["betrieb-nacht-protokoll"];
+    liste.textContent = "";
+    for (const zeile of fenster) {
+      const punkt = document.createElement("li");
+      punkt.textContent =
+        `[${zeile.zeit ?? "–"}] ${zeile.ebene ?? ""}: ${zeile.text ?? ""}`;
+      liste.appendChild(punkt);
+    }
+    ELEMENT["betrieb-nacht-protokoll-detail"].hidden = fenster.length === 0;
+    ELEMENT["betrieb-nacht-protokoll-summary"].textContent =
+      `${nachtText("nachtbericht.fehlerprotokoll")} (${zeilen.length})`;
   }
 
   function zeigeStatistik(statistik) {
@@ -344,6 +494,7 @@
         zustand.watcher_status;
       ELEMENT["betrieb-watcher-status"].textContent = text(schluessel);
       zeigeStatistik(zustand.letztes_rescan);
+      zeigeNachtbericht(zustand.nachtlauf_bericht);
       return zustand;
     } catch (fehler) {
       ELEMENT["betrieb-rescan-fehler"].textContent =

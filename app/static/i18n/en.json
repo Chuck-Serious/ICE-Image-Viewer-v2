@@ -92,5 +92,21 @@
     "jpg": "JPG",
     "heic": "HEIC",
     "abbrechen": "Cancel"
+  },
+  "nachtbericht": {
+    "titel": "Last nightly run",
+    "kein_bericht": "No nightly run has happened yet.",
+    "status_ok": "OK",
+    "status_mit_fehlern": "with errors",
+    "status_abgebrochen": "aborted",
+    "gescannt": "Images scanned",
+    "dauer": "Duration",
+    "fehler": "Errors",
+    "keine_fehler": "No errors",
+    "neue_bilder": "New images",
+    "zwillinge": "Twins (converted/registered)",
+    "datume": "Date writes",
+    "datum_nicht_schreibbar": "Date not writable (PNG etc.)",
+    "fehlerprotokoll": "Error log"
   }
 }

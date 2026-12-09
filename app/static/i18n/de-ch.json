@@ -92,5 +92,21 @@
     "jpg": "JPG",
     "heic": "HEIC",
     "abbrechen": "Abbreche"
+  },
+  "nachtbericht": {
+    "titel": "Letschte Nachtlauf",
+    "kein_bericht": "S\u2019hitte chno Nachtlauf glaufet.",
+    "status_ok": "OK",
+    "status_mit_fehlern": "mit Fähler",
+    "status_abgebrochen": "abbroche",
+    "gescannt": "Bilder gescannt",
+    "dauer": "Duur",
+    "fehler": "Fähler",
+    "keine_fehler": "Kai Fähler",
+    "neue_bilder": "Neui Bilder",
+    "zwillinge": "Zwilling (konvertiert/registriert)",
+    "datume": "Datumsschribige",
+    "datum_nicht_schreibbar": "Datum nöd schriibbar (PNG u. ä.)",
+    "fehlerprotokoll": "Fählerprotokoll"
   }
 }

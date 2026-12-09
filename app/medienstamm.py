@@ -143,6 +143,7 @@ def guarded_rescan(ziele: Medienziele, herkunft: str) -> dict[str, int] | None:
     try:
         ensure_schema(conn)
         gescannt = scan_images(ziele.media_path)
+        merke_scan_menge(gescannt)
         statistik = ingest(gescannt, conn, root=ziele.media_path)
         conn.commit()
     finally:
@@ -180,6 +181,41 @@ def guarded_rescan(ziele: Medienziele, herkunft: str) -> dict[str, int] | None:
 
 _STATISTIK_SPERRE = threading.Lock()
 _LETZTE_STATISTIK: dict | None = None
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Scan-Mengen-Cache (#41): wie viele Pfade der Lauf GESCANN'T hat (Len der
+# Scan-Ergebnismenge vor dem Ingest) — der Bericht braucht sie als
+# 'gescannt_gesamt', die Statistik selbst führt added/updated/deleted_soft
+# nur. Mutex wie beim Statistik-Cache (Watcher-Thread vs. CLI-Prozess ist
+# ohnehin getrennt, serve/win-Watchermanager teilen den Prozess).
+# Der CLI-Nachtlauf vergisst den Stand vor JEDEM eigenen Lauf (naechtlicher
+# rescan), damit ein Scan-Crash nicht den Vorlauf-Wert berichtet.
+# ──────────────────────────────────────────────────────────────────────────
+
+_SCAN_MENGE_SPERRE = threading.Lock()
+_LETZTE_SCAN_MENGE: int | None = None
+
+
+def merke_scan_menge(gescannt: list[str]) -> None:
+    """Cacht die Scan-Ergebnismenge des GERADE laufenden Rescans."""
+    global _LETZTE_SCAN_MENGE
+    with _SCAN_MENGE_SPERRE:
+        _LETZTE_SCAN_MENGE = len(gescannt)
+
+
+def vergiss_scan_menge() -> None:
+    """Setzt den Scan-Mengen-Cache auf 'unbekannt' (None) zurück."""
+    global _LETZTE_SCAN_MENGE
+    with _SCAN_MENGE_SPERRE:
+        _LETZTE_SCAN_MENGE = None
+
+
+def letzte_scan_menge() -> int | None:
+    """Gescannter Pfad-Umfang des letzten Laufs oder None (noch keiner/
+    Scan crashte vor der Mengenbestimmung)."""
+    with _SCAN_MENGE_SPERRE:
+        return _LETZTE_SCAN_MENGE
 
 
 def _merke_statistik(statistik: dict[str, int], herkunft: str) -> None:

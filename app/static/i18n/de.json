@@ -92,5 +92,21 @@
     "jpg": "JPG",
     "heic": "HEIC",
     "abbrechen": "Abbrechen"
+  },
+  "nachtbericht": {
+    "titel": "Letzter Nachtlauf",
+    "kein_bericht": "Noch kein Nachtlauf gelaufen.",
+    "status_ok": "OK",
+    "status_mit_fehlern": "mit Fehlern",
+    "status_abgebrochen": "abgebrochen",
+    "gescannt": "Bilder gescannt",
+    "dauer": "Dauer",
+    "fehler": "Fehler",
+    "keine_fehler": "Keine Fehler",
+    "neue_bilder": "Neue Bilder",
+    "zwillinge": "Zwillinge (konvertiert/registriert)",
+    "datume": "Datumsschreibungen",
+    "datum_nicht_schreibbar": "Datum nicht schreibbar (PNG u. ä.)",
+    "fehlerprotokoll": "Fehlerprotokoll"
   }
 }

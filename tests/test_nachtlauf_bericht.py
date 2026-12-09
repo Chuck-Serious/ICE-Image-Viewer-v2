@@ -80,7 +80,7 @@ def test_schreibe_bericht_atomar_valid_json_ohne_tmp_rest(tmp_path):
 def test_lese_bericht_none_ohne_datei_und_bei_muell(tmp_path):
     """Leser: fehlende Datei (nie gelaufen) → None; kaputtes JSON → None
     (der Endpoint darf am Bericht nicht sterben)."""
-    from app.nachtlauf import lese_bericht, schreibe_bericht
+    from app.nachtlauf import bericht_pfad, lese_bericht, schreibe_bericht
 
     db_pfad = str(tmp_path / "viewer.sqlite3")
     assert lese_bericht(db_pfad) is None

@@ -194,6 +194,11 @@ def test_texte_wrapperschluessel_decken_de_json_keymenge_ab():
     # IIFE-Kontext OHNE viewer.js) — ebenfalls bewusst KEINE
     # TEXTE_KEYS-Einträge, aber ebenso NUTZERSICHT (vier Locales):
     panel_keys |= {key for key in de_flach if key.startswith("wartung.")}
+    # #41 (Welle 6b): Nachtbericht-Keys (Namespace 'nachtbericht.*') leben
+    # im Betriebsbereich-IIFE des admin.html (direkt via window.I18N.t mit
+    # deutschem Fallback, KEIN viewer.js-Proxy) — gleiche Ausnahme wie
+    # admin./wartung. über:
+    panel_keys |= {key for key in de_flach if key.startswith("nachtbericht.")}
     viewer_keys = set(de_flach) - panel_keys
     assert set(wrappings.values()) == viewer_keys, (
         "TEXTE_KEYS deckt die de.json-Keymenge nicht 1:1 ab "

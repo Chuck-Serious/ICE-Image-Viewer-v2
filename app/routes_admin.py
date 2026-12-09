@@ -22,6 +22,7 @@ from app.config import APP_VERSION
 from app.i18n import anfangssprache, fehlertext, loese_sprache
 from app.logo_pool import loesche_logo, pool_auflistung, speichere_logo
 from app.medienstamm import letzte_rescan_statistik
+from app.nachtlauf import lese_bericht
 from app.routes_auth import normalisiere_email, sitzung_aus_cookie
 from app.routes_web import statik_version, vorlagen
 from app.schema import FLAG_COLUMNS
@@ -531,13 +532,22 @@ def betriebsstatus(request: Request) -> dict:
     - letztes_rescan: Snapshot aus dem App-nahen Cache im guarded_rescan-
       Kern (app.medienstamm.letzte_rescan_statistik — KEIN Log-Parse),
       None solange kein Lauf erfolgte.
+    - nachtlauf_bericht (#41): PERSISTENTER Bericht des Nachtprozesses
+      aus der JSON-Datei neben der DB (app.nachtlauf.lese_bericht) —
+      CROSS-PROZESS lesbar, anders als der In-Process-Cache darüber,
+      der den CLI-Lauf nie sieht. None, wenn nie gelaufen / Datei fehlt /
+      unlesbar (der Endpoint darf am Nachtlauf-Rückstand nicht sterben).
     """
     watcher = getattr(request.app.state, "medien_watcher", None)
+    settings = getattr(request.app.state, "settings", None)
     return {
         "watcher_status": (
             watcher.status if watcher is not None else "unbekannt"
         ),
         "letztes_rescan": letzte_rescan_statistik(),
+        "nachtlauf_bericht": (
+            lese_bericht(settings.db_path) if settings is not None else None
+        ),
     }
 
 
