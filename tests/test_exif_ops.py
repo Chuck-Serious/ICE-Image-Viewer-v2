@@ -20,6 +20,7 @@ Tests sauber mit Message (Skip-Pfad laut Ticket).
 """
 
 import shutil
+import subprocess
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -182,9 +183,15 @@ def test_echter_roundtrip_beide_datumstags(tmp_path):
     exif_ops.set_datetime_original(bild, datetime(2021, 12, 24, 18, 0, 1))
 
     tags = {}
-    for zeile in exif_ops._run(
-        ["exiftool", "-s", "-DateTimeOriginal", "-CreateDate", str(bild)]
-    ).stdout.splitlines():
+    # Grenzstellen-Readout direkt via subprocess.run: der frühere Aufruf
+    # exif_ops._run (...) stürzte mit dem TB-23d-Merge (Wrapper-Umbau) auf
+    # AttributeError — der Test liest das Datum ECHT aus der Datei, die
+    # Argumentlisten-Grenzstelle ist oben bereits abgedeckt.
+    roundtrip = subprocess.run(
+        ["exiftool", "-s", "-DateTimeOriginal", "-CreateDate", str(bild)],
+        capture_output=True, text=True, timeout=20,
+    )
+    for zeile in roundtrip.stdout.splitlines():
         schluessel, _, wert = zeile.partition(":")
         tags[schluessel.strip()] = wert.strip()
     assert tags["DateTimeOriginal"] == "2021:12:24 18:00:01"
