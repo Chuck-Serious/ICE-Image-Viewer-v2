@@ -1023,6 +1023,8 @@ def test_auto_einloesen_bei_voller_codebreite():
 
     from app.security import generate_invite_code
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
+        encoding="utf-8")
     treffer = re.search(r"EINLOESE_CODE_LAENGE\s*=\s*(\d+)", js)
     assert treffer, "Die JS-Konstante EINLOESE_CODE_LAENGE fehlt"
     assert int(treffer.group(1)) == len(generate_invite_code()), (
@@ -1041,6 +1043,33 @@ def test_auto_einloesen_bei_voller_codebreite():
         "Nach dem Einloesen sitzt kein Reload (Sitzung bleibt kalt)")
     assert "einloesung-knopf" not in js, (
         "Der tote Einloese-Knopf lebt im JS weiter")
+    # Codelaenge bleibt UNSICHTBAR (Ergaenzung 10.12. II): kein
+    # maxlength-Attribut am Eingabefeld, keine i18n-Zeile nennt eine Zahl.
+    import json
+    import re
+    assert not re.search(r'id="einloesung-code"[^>]*maxlength', tpl), (
+        "Das Code-Feld verrät seine Breite über ein maxlength-Attribut")
+    for texte_datei in ("de", "en", "fr", "de-ch"):
+        koerper = json.loads(
+            (WEB_STATIC / "i18n" / f"{texte_datei}.json")
+            .read_text(encoding="utf-8"))
+        for wert in koerper.get("einloesung", {}).values():
+            assert not re.search(r"\d", str(wert)), (
+                f"Die einloesung-Texte ({texte_datei}) verraten eine "
+                "Zeichenbreite über eine Zahl")
+    # Paste von tausenden Zeichen flutscht: das FE schneidet INTERN auf
+    # die Arbeitsbreite, das Feld selbst faengt alles.
+    listener = js.split('ELEMENT["einloesung-code"].addEventListener')[1]
+    assert "EINLOESE_CODE_LAENGE" in listener, (
+        "Der input-Listener arbeitet nicht mit der Innenbreite")
+    # Orakel-Schutz: kurze Eingaben (z. B. '1234') werden NICHT sofort
+    # abgewiesen — benannte 5-s-Konstante, danach derselbe Fehlhinweis.
+    kurz_pfad = js.split("function pruefeCodeEingabe")[1].split(
+        "addEventListener")[0]
+    assert "EINLOESE_VERZOEGEUNG_MS" in kurz_pfad, (
+        "Die Kurzcode-Verzoegerung ist keine benannte Konstante")
+    assert "= 5000" in kurz_pfad, (
+        "Die Kurzcode-Verzoegerung traegt nicht die vereinbarten ~5 s")
     for kurz in ("antrag_absatz", "antrag_knopf", "antrag_erfolg",
                  "antrag_haengig", "antrag_fehler", "einloesung_fehler",
                  "einloesung_code_label", "anmeldung_knopf",

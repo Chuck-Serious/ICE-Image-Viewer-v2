@@ -283,3 +283,102 @@ def test_anmeldestatus_eröffnet_die_maskezustaende(portal):
     assert erkundung("erna@example.org") == "unbekannt", (
         "Nach der Einloesung wird der Status nicht neutralisiert "
         "(ein neuer Antrag muss wieder moeglich sein)")
+
+
+def _maske_rows(db_pfad, ziel):
+    conn = sqlite3.connect(db_pfad)
+    try:
+        return conn.execute(
+            "SELECT COUNT(*) FROM maske_versuche WHERE ziel = ?", (ziel,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def _saee_versuche(db_pfad, ziel, anzahl, stunden_alt):
+    """Legt Versuche zurückliegend an (ISO minus Stunden)."""
+    frueher = (datetime.now(timezone.utc) -
+               timedelta(hours=stunden_alt)).isoformat()
+    conn = sqlite3.connect(db_pfad)
+    with conn:
+        for _ in range(anzahl):
+            conn.execute(
+                "INSERT INTO maske_versuche (ip, ziel, ts)"
+                " VALUES ('testclient', ?, ?)",
+                (ziel, frueher),
+            )
+    conn.close()
+
+
+def test_einloesen_hat_eine_unsichtbare_stundensperre(portal):
+    """Ergaenzung 10.12. II (User: max. 3 Versuche/h/IP): Ueber der Limite
+    antwortet /auth/redeem EXAKT wie bei falschem Code (401, gleicher
+    Detailkoerpers) — die Sperre selbst ist nicht ablesbar, kein
+    schnellerer/zusaetzlicher Fehlerkoerper. Falschversuche werden auch
+    UEber der Limite registriert (versucht ist versucht)."""
+    seed_einladung(portal.db_pfad, "lim-abc123456789")
+    _saee_versuche(portal.db_pfad, "einloesen", 3, stunden_alt=0)
+
+    ueber_limite = portal.client.post(
+        "/auth/redeem", json={"code": "ganz-falsch!", "label": "Riegel"})
+    frisch = portal.client.post(
+        "/auth/redeem", json={"code": "lim-abc123456789", "label": "Riegel"})
+    assert ueber_limite.status_code == 401, (
+        "Ueber der Limite duerfen Codelaesie nicht anders aussehen als "
+        "falsche Codes")
+    assert frisch.status_code == 401, (
+        "Auch der gueltige Code wird oben angelunken — spaetestens beim "
+        "vielleicht nächsten Versuchsslot wieder verdeutlichbar")
+    assert _maske_rows(portal.db_pfad, "einloesen") == 5, (
+        "Abgelehnte Versuche müssen mitgezählt werden (Anti-Pendeln)")
+
+
+def test_einloesen_regelmassige_arbeit_bleibt_unbegrenzt(portal):
+    """Aeltere als eine Stunde fischen nicht mehr ins Kontingent — die
+    rollierende Stunde ist Stabilzustand, kein Kalendertags-Damm."""
+    seed_einladung(portal.db_pfad, "alt-abc123456789")
+    _saee_versuche(portal.db_pfad, "einloesen", 7, stunden_alt=2)
+    resp = portal.client.post(
+        "/auth/redeem", json={"code": "alt-abc123456789", "label": "Aktiv"})
+    assert resp.status_code == 200, (
+        "Vor-stunden alte Versuche liegen ausserhalb des Fensters und "
+        "duerfen nicht bremsen")
+
+
+def test_anmelden_max_drei_pro_stunde_je_ip(portal):
+    """Ergaenzung 10.12. II: Mehr als 3 Anmeldeversuche je Stunde und IP
+    (auch mit unterschiedlichen Adressen) — der vierte wird genauso 404
+    wie jeder andere Ausschluss, NUR eben registriert."""
+    _saee_versuche(portal.db_pfad, "anmelden", 3, stunden_alt=0)
+    for mail in ("probe-x@example.org", "probe-y@example.org"):
+        portal.client.post("/dev/login", json={"email": mail})
+    assert _maske_rows(portal.db_pfad, "anmelden") >= 5, (
+        "Ueber der Limite lauft die Registrierung weiter (Anti-Pendeln)")
+
+
+def test_erfolgserkundung_und_antrag_haben_breite_riegel(portal):
+    """Ergaenzung 10.12. II: Adressen-Kundschaft über anmeldestatus /
+    request-access wird begrenzt (Riegel 9 je Stunde/IP) —
+    im Überschreitfall verhält sich BEIDES wie 'unbekannt'/normale
+    202-Annahme, ohne INSERT: fuer die eigentliche Unterscheidung in keinem Fall lesbar."""
+    _saee_versuche(portal.db_pfad, "anmeldestatus", 9, stunden_alt=0)
+    status = portal.client.post(
+        "/auth/anmeldestatus", json={"email": "lauscher@example.org"})
+    assert status.status_code == 200
+    assert status.json()["status"] == "unbekannt", (
+        "Der Anmeldestatus-Riegel muss als 'unbekannt' durchscheinen")
+
+    _saee_versuche(portal.db_pfad, "antrag", 9, stunden_alt=0)
+    antrag = portal.client.post(
+        "/auth/request-access", json={"email": "lauscher@example.org"})
+    assert antrag.status_code == 202, (
+        "Der Antrag-Riegel muss wie die normale Annahme wirken")
+    conn = sqlite3.connect(portal.db_pfad)
+    zeilen = conn.execute(
+        "SELECT COUNT(*) FROM pending_requests WHERE email = ?",
+        ("lauscher@example.org",),
+    ).fetchone()[0]
+    conn.close()
+    assert zeilen == 0, (
+        "Im Riegel-Fall duldet die Stillannahme keinen INSERT "
+        "(sonst waere Spam trotz Limite durchgelassen)")
