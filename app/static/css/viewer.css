@@ -300,7 +300,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   justify-content: center;
   text-align: center;
   background: var(--farbe-bg);
-  z-index: 55;
+  /* Befund 09.12. (#40-Test): Modal über den Zonen (z 56) — der
+     Download-Knopf lebt IN der Einstellungszone, der Varianten-Dialog
+     darf sie überdecken statt umgekehrt; unter Badge/Caption (z 60,
+     deren „immer sichtbar"-Beschlüsse bleiben unangetastet). */
+  z-index: 58;
   padding: 24px;
 }
 #exif-fehler-dialog h1 { font-size: 20px; margin: 0; }
@@ -321,7 +325,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   justify-content: center;
   text-align: center;
   background: var(--farbe-bg);
-  z-index: 55;
+  /* Wie exif-fehler-dialog: über den Zonen (56), unter Badge/Caption (60). */
+  z-index: 58;
   padding: 24px;
 }
 #variante-dialog h1 { font-size: 20px; margin: 0; }
