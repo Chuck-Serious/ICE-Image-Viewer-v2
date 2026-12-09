@@ -927,3 +927,75 @@ def test_leerzustand_zentrale_steuerung_sichtbar():
     rueck = js.split("function zeigeLeerzustandAus")[1][:400]
     assert 'classList.remove("leer-gesehen")' in rueck, (
         "Ruecknahme der Leerzustand-Klasse fehlt in zeigeLeerzustandAus")
+
+
+def test_zugang_antrag_formular_in_der_anmeldemaske():
+    """Spec 6c / T1: Die Anmeldemaske traegt das Zugangs-Antragsformular
+    (E-Mail + Knopf) — /auth/request-access ist sonst Backend-only ohne
+    jeden Frontend-Hook (Befund 09.12.: Sackgasse, auch fuer T9)."""
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
+        encoding="utf-8")
+    formular = tpl.split('id="zugang-antrag"')[1].split("</form>")[0]
+    assert 'type="email"' in formular and 'id="antrag-email"' in formular, (
+        "Das Antragsformular traegt kein E-Mail-Feld (antrag-email)")
+    assert 'type="submit"' in formular, (
+        "Das Antragsformular hat keinen Absendeknopf")
+    # Erfolg-UI (Bestaetigungstext statt Formular) + Fehlerzeile, beide
+    # zunaechst versteckt (wie dev-anmeldung selbst).
+    assert 'id="antrag-erfolg"' in tpl and 'id="antrag-fehler"' in tpl, (
+        "Erfolgs-UI (antrag-erfolg) bzw. Fehlerzeile (antrag-fehler) fehlen")
+    vorher = tpl[max(tpl.index('id="antrag-erfolg"') - 30, 0):
+                 tpl.index('id="antrag-erfolg"')]
+    assert 'hidden' in vorher, "antrag-erfolg muss initial hidden sein"
+
+
+def test_zugang_antrag_ueberlebt_medien_weg_dialog():
+    """Spec 6c / T1: Der Antrag ist das ADR-0003-Haupttor —
+    zeigeMedienWegDialog versteckt dev-anmeldung, fasst zugang-antrag
+    aber genau wie den Panel-Link NICHT an (Antragspath bleibt im
+    Stoerfall nutzbar)."""
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
+        encoding="utf-8")
+    assert tpl.index('id="zugang-antrag"') > tpl.index('id="dev-anmeldung"'), (
+        "Antragsformular liegt VOR dev-anmeldung — als Geschwister NACH dem "
+        "Dev-Formular ist es vom Medien-Weg-Dialog nicht betroffen")
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    dialog = js.split("function zeigeMedienWegDialog")[1].split(
+        "addEventListener")[0]
+    assert 'ELEMENT["dev-anmeldung"].hidden = true;' in dialog
+    assert 'ELEMENT["zugang-antrag"]' not in dialog, (
+        "zeigeMedienWegDialog greift am Antragsformular herum")
+    # Wiederaufbau ohne Session (herichteAnmeldung): Formular sichtbar
+    # stellen, Fehler-/Erfolgzustaende vom Vorbrowser zuruecksetzen.
+    herichte = js.split("function herichteAnmeldung")[1][:900]
+    assert 'ELEMENT["zugang-antrag"].hidden = false;' in herichte, (
+        "herichteAnmeldung blendet das Antragsformular nicht wieder ein")
+    assert 'ELEMENT["antrag-erfolg"].hidden = true;' in herichte and \
+        'ELEMENT["antrag-fehler"].hidden = true;' in herichte, (
+        "herichteAnmeldung setzt Erfolg-/Fehlerzeile nicht zurueck — "
+        "der naechste anonyme Besuch erbt den Zustand des Vorgaengers")
+
+
+def test_zugang_antrag_handler_und_i18n_konsum():
+    """Spec 6c / T1: Submit-Handler schickt die E-Mail an
+    /auth/request-access (JSON, wie dev-login), schaltet bei Erfolg auf
+    die Bestaetigung, zeigt sonst die i18n-Fehlerzeile; Texte laufen ueber
+    TEXTE_KEYS (Key + Konsumstelle im selben Commit — Hausregel)."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    handler = js.split('ELEMENT["zugang-antrag"].addEventListener')[1]
+    assert 'fetch("/auth/request-access"' in handler, (
+        "Der Handler ruft nicht /auth/request-access auf")
+    assert 'JSON.stringify({ email })' in handler, (
+        "Die E-Mail wandert nicht als JSON-Body in die Anfrage")
+    assert 'ELEMENT["zugang-antrag"].hidden = true;' in handler and \
+        'ELEMENT["antrag-erfolg"].hidden = false;' in handler, (
+        "Bei Erfolg wechselt die Maske nicht auf die Bestaetigung")
+    assert "TEXTE.antrag_fehler" in handler, (
+        "Der Fehlerfall nutzt nicht den i18n-Key antrag.fehler")
+    for kurz in ("antrag_absatz", "antrag_email_label", "antrag_knopf",
+                 "antrag_erfolg", "antrag_fehler"):
+        assert f'{kurz}: "antrag.' in js, (
+            f"TEXTE_KEYS-Mapping fehlt: {kurz}")
+    # Beschriftung nach i18n-Bereitschaft (TB-23a-Mechanik).
+    assert "beschrifteZugangAntrag()" in js, (
+        "beschrifteZugangAntrag wird im Boot nicht aufgerufen")
