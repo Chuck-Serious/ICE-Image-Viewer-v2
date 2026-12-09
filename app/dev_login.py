@@ -31,7 +31,8 @@ from pydantic import BaseModel
 from sqlite3 import Connection
 
 from app.deps import get_connection
-from app.routes_auth import KEY_GESPERRT, normalisiere_email
+from app.maske_limite import ANMELDEN_LIMITE
+from app.routes_auth import KEY_GESPERRT, normalisiere_email, _maske_versuch
 from app.security import (
     COOKIE_MAX_AGE_SECONDS,
     COOKIE_NAME,
@@ -70,7 +71,17 @@ def dev_login(
         raise HTTPException(status_code=404, detail="Nicht gefunden")
 
     email = normalisiere_email(nutzlast.email)
-    if not email or email not in erlaubte:
+    if not email:
+        raise HTTPException(status_code=404, detail="Nicht gefunden")
+    # Ergaenzung 10.12. II (User: max. 3 Anmeldeversuche/h je IP, auch
+    # mit unterschiedlichen Adressen): GEZAEHLT wird VOR der Allowlist —
+    # unbekannte Adressen sind der Scan-Fall. Der vierte Versuch wird
+    # unvernehmlich wie jeder andere Ausschluss behandelt (404), aber
+    # registriert (Anti-Pendeln).
+    if not _maske_versuch(conn, request.client.host, "anmelden",
+                          ANMELDEN_LIMITE):
+        raise HTTPException(status_code=404, detail="Nicht gefunden")
+    if email not in erlaubte:
         raise HTTPException(status_code=404, detail="Nicht gefunden")
 
     benutzer = conn.execute(

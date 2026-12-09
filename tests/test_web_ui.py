@@ -1032,11 +1032,11 @@ def test_auto_einloesen_bei_voller_codebreite():
     listener = js.split('ELEMENT["einloesung-code"].addEventListener')[1]
     assert listener.lstrip().startswith('("input"'), (
         "Der Code-Auto-Weiter hoert nicht auf input-Ereignisse")
-    einloeser = js.split("async function loeseCodeEin")[1].split(
+    einloeser = js.split("async function pruefeCodeEingabe")[1].split(
         "addEventListener")[0]
     assert "EINLOESE_CODE_LAENGE" in einloeser, (
         "Der Einloesepfad gleicht nicht gegen die Codebreite")
-    redeem = js.split("async function loeseCodeEin")[1]
+    redeem = js.split("async function pruefeCodeEingabe")[1]
     assert 'fetch("/auth/redeem"' in redeem, (
         "Der Einloesepfad ruft /auth/redeem nicht auf")
     assert "location.reload()" in redeem, (
@@ -1060,16 +1060,18 @@ def test_auto_einloesen_bei_voller_codebreite():
     # Paste von tausenden Zeichen flutscht: das FE schneidet INTERN auf
     # die Arbeitsbreite, das Feld selbst faengt alles.
     listener = js.split('ELEMENT["einloesung-code"].addEventListener')[1]
-    assert "EINLOESE_CODE_LAENGE" in listener, (
-        "Der input-Listener arbeitet nicht mit der Innenbreite")
+    ruffuehrer = js.split("function rufePruefung")[1].split(
+        "addEventListener")[0]
+    assert "EINLOESE_CODE_LAENGE" in ruffuehrer, (
+        "Der input-Wege arbeitet nicht mit der Innenbreite")
     # Orakel-Schutz: kurze Eingaben (z. B. '1234') werden NICHT sofort
     # abgewiesen — benannte 5-s-Konstante, danach derselbe Fehlhinweis.
-    kurz_pfad = js.split("function pruefeCodeEingabe")[1].split(
+    assert re.search(r"EINLOESE_VERZOEGEUNG_MS\s*=\s*5000", js), (
+        "Die Kurzcode-Verzoegerung fehlt als benannte ~5-s-Konstante")
+    kurz_pfad = js.split("async function pruefeCodeEingabe")[1].split(
         "addEventListener")[0]
     assert "EINLOESE_VERZOEGEUNG_MS" in kurz_pfad, (
-        "Die Kurzcode-Verzoegerung ist keine benannte Konstante")
-    assert "= 5000" in kurz_pfad, (
-        "Die Kurzcode-Verzoegerung traegt nicht die vereinbarten ~5 s")
+        "Der Kurzcode-Weg nutzt die Verzoegerungskonstante nicht")
     for kurz in ("antrag_absatz", "antrag_knopf", "antrag_erfolg",
                  "antrag_haengig", "antrag_fehler", "einloesung_fehler",
                  "einloesung_code_label", "anmeldung_knopf",

@@ -66,6 +66,19 @@ CREATE TABLE IF NOT EXISTS invite_codes (
     expires_at TEXT NOT NULL,
     used_at TEXT
 );
+
+-- Ergaenzung 10.12. II (Missbrauch-Bremsen): Versuchsjournal der
+-- Anmeldemaske je IP und Ziel ('anmelden'/'einloesen'/'anmeldestatus'/
+-- 'antrag'), rolierende Stundensperre als COUNT ueber das Fenster.
+CREATE TABLE IF NOT EXISTS maske_versuche (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ip TEXT NOT NULL,
+    ziel TEXT NOT NULL,
+    ts TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_maske_versuche_ip_ziel_ts
+    ON maske_versuche (ip, ziel, ts);
 """
 
 # ── Spalten-Nachrüstung (ALTER-Blöcke) ────────────────────────────────────

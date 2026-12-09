@@ -1675,7 +1675,7 @@
     /* Code-Kontext: Enter im Code-Feld löst direkt ein (der Regelweg
        läuft ohne jeden Klick über den input-Listener unten). */
     if (!ELEMENT["einloesung-zeile"].hidden) {
-      await loeseCodeEin();
+      rufePruefung(false);
       return;
     }
     const email = ELEMENT["dev-email"].value.trim();
@@ -1735,10 +1735,28 @@
 
   const EINLOESE_CODE_LAENGE = 16;
 
-  async function loeseCodeEin() {
-    const code = ELEMENT["einloesung-code"].value.trim();
-    if (code.length < EINLOESE_CODE_LAENGE || loeseCodeEin.laeuft) return;
-    loeseCodeEin.laeuft = true;
+  /* Ergaenzung 10.12. II (Orakel-Schutz): Eingaben UNTER der Arbeits-
+  breite werden NICHT sofort abgewiesen — bewusste Pause, danach
+  derselbe Fehlhinweis wie bei langer Falscheingabe. Kein Hinweis
+  irgendwo nennt die Breite; das Feld schneidet Paste-Overlaufe
+  lautlos auf die Arbeitsbreite. */
+  const EINLOESE_VERZOEGEUNG_MS = 5000;
+
+  async function pruefeCodeEingabe(ueber_eingabe) {
+    if (pruefeCodeEingabe.laeuft) return;
+    const code = ELEMENT["einloesung-code"].value.trim()
+      .slice(0, EINLOESE_CODE_LAENGE);
+    if (!code) return;
+    if (code.length < EINLOESE_CODE_LAENGE && ueber_eingabe) {
+      // Kurze Eingabe (z. B. Enter mit '1234'): kein sofortiger Fehler —
+      // erst ruhig ~5 s wirken lassen, dann derselbe Fehlweg wie sonst.
+      pruefeCodeEingabe.laeuft = true;
+      await new Promise((f) =>
+        setTimeout(f, EINLOESE_VERZOEGEUNG_MS));
+      pruefeCodeEingabe.laeuft = false;
+    }
+    if (code.length < EINLOESE_CODE_LAENGE) return;
+    pruefeCodeEingabe.laeuft = true;
     try {
       const antwort = await fetch("/auth/redeem", {
         method: "POST",
@@ -1755,14 +1773,25 @@
     } catch (_) {
       // Netzwerkstörung → gleiche ehrliche Meldung wie 4xx/5xx.
     } finally {
-      loeseCodeEin.laeuft = false;
+      pruefeCodeEingabe.laeuft = false;
     }
     meldeMaske("einloesung_fehler");
     ELEMENT["einloesung-code"].select();
   }
 
+  function rufePruefung(flotte) {
+    if (ELEMENT["einloesung-code"].value.trim()
+      .length >= EINLOESE_CODE_LAENGE) {
+      pruefeCodeEingabe(false);
+    } else if (!flotte) {
+      // Nur explizite Aktion (Enter) triggert den Kurzcode-Weg; das
+      // nackte Tippen bleibt stockstill (kein Breiten-Orakel).
+      pruefeCodeEingabe(true);
+    }
+  }
+
   ELEMENT["einloesung-code"].addEventListener("input", () => {
-    loeseCodeEin();
+    rufePruefung(true);
   });
 
   function herichteAnmeldung() {

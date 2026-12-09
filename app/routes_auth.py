@@ -11,6 +11,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app.deps import get_connection, get_settings
+from app.maske_limite import (
+    ANMELDEN_LIMITE,
+    ANMELDESTATUS_RIEGEL,
+    ANTRAG_RIEGEL,
+    EINLOESE_LIMITE,
+    SLIDING_FENSTER_SEKUNDEN,
+)
 from app.i18n import ANGEBOT_SPRAECHEN, anfangssprache
 from app.security import (
     COOKIE_MAX_AGE_SECONDS,
@@ -70,6 +77,35 @@ def normalisiere_email(email: str) -> str:
     return email.strip().lower()
 
 
+def _maske_versuch(conn, ip: str, ziel: str, limite: int) -> bool:
+    """Ergaenzung 10.12. II: registriert den Versuch im rollierenden
+    Stundenfenster und teilt mit, ob die IP noch innerhalb der Limite
+    liegt. Gezaehlt wird JEDER Aufruf — auch abgelehnte und solche
+    über der Limite (sonst pendelt ein Angreifer gratis)."""
+    from datetime import timedelta
+
+    grenze = (datetime.now(timezone.utc)
+              - timedelta(seconds=SLIDING_FENSTER_SEKUNDEN)).isoformat()
+    schon = conn.execute(
+        "SELECT COUNT(*) FROM maske_versuche"
+        " WHERE ip = ? AND ziel = ? AND ts >= ?",
+        (ip, ziel, grenze),
+    ).fetchone()[0]
+    conn.execute(
+        "INSERT INTO maske_versuche (ip, ziel, ts) VALUES (?, ?, ?)",
+        (ip, ziel, jetzt_iso()),
+    )
+    # Journal-Pflege im Selbstdurchlauf: Zeilen, die weit ausserhalb des
+    # Fensters liegen, sterben hier still (Index-Range, Mikro-DML).
+    conn.execute(
+        "DELETE FROM maske_versuche WHERE ts < ?",
+        ((datetime.now(timezone.utc)
+          - timedelta(seconds=25 * 3600)).isoformat(),),
+    )
+    conn.commit()
+    return schon < limite
+
+
 class EmailIn(BaseModel):
     """Body mit einer E-Mail-Adresse."""
 
@@ -77,7 +113,8 @@ class EmailIn(BaseModel):
 
 
 @router.post("/request-access", status_code=202)
-def request_access(payload: EmailIn, conn=Depends(get_connection)) -> dict:
+def request_access(payload: EmailIn, request: Request,
+                   conn=Depends(get_connection)) -> dict:
     """Nimmt eine Zugangsanfrage entgegen → pending_request (ADR-0003).
 
     Der Admin sieht die Anfrage unter /admin/pending und kann sie freigeben;
@@ -86,6 +123,11 @@ def request_access(payload: EmailIn, conn=Depends(get_connection)) -> dict:
     email = normalisiere_email(payload.email)
     if not email:
         raise HTTPException(status_code=422, detail="E-Mail fehlt")
+    # Ergaenzung 10.12. II: breiter Anti-Scan-Riegel — im Ueberschreitfall
+    # still 202 ohne INSERT (fuer den Aufrufer unlesbar).
+    if not _maske_versuch(conn, request.client.host, "antrag",
+                          ANTRAG_RIEGEL):
+        return {"status": "pending"}
     # User-Finding 10.12.: Wiederholungsklicks/(Re-)Submits hatten BLIND
     # inserted — zwei offene Anmeldungen fuers dieselbe E-Mail im Panel.
     # Idempotenz pro OFFENER Anfrage: liegt fuer die E-Mail bereits eine
@@ -106,7 +148,8 @@ def request_access(payload: EmailIn, conn=Depends(get_connection)) -> dict:
 
 
 @router.post("/anmeldestatus")
-def anmeldestatus(payload: EmailIn, conn=Depends(get_connection)) -> dict:
+def anmeldestatus(payload: EmailIn, request: Request,
+                  conn=Depends(get_connection)) -> dict:
     """Zustandserkundung der Progressiv-Enthuellung (Spec-Ergaenzung 10.12.).
 
     Die Maske kuendigt nach einer Anmelden-Ablehnung nur DEN naechsten
@@ -119,6 +162,11 @@ def anmeldestatus(payload: EmailIn, conn=Depends(get_connection)) -> dict:
     """
     email = normalisiere_email(payload.email)
     if not email:
+        return {"status": "unbekannt"}
+    # Ergaenzung 10.12. II: Riegel — im Ueberschreitfall 'unbekannt'
+    # (wie kein Antrag; Adressen-Kundschaft lohnt nicht).
+    if not _maske_versuch(conn, request.client.host, "anmeldestatus",
+                          ANMELDESTATUS_RIEGEL):
         return {"status": "unbekannt"}
     offen = conn.execute(
         "SELECT 1 FROM pending_requests WHERE email = ? AND status = 'pending'"
@@ -149,6 +197,15 @@ def redeem(payload: RedeemIn, response: Response, request: Request,
     geht nur als HttpOnly-Cookie an den Client; in devices.token_hash liegt
     ausschließlich der SHA256-Hash.
     """
+    # Ergaenzung 10.12. II: Einloesensperre — über der Limite antwortet
+    # der Endpunkt EXAKT wie bei falschem Code (kein Orakel, keine
+    # Aufzaehlung); gezaehlt werden auch scheiternde Versuche.
+    if not _maske_versuch(conn, request.client.host, "einloesen",
+                          EINLOESE_LIMITE):
+        raise HTTPException(
+            status_code=401,
+            detail="Unbekannter oder bereits benutzter Code")
+
     code_zeile = conn.execute(
         "SELECT id, user_id, expires_at, used_at FROM invite_codes WHERE code = ?",
         (payload.code,),

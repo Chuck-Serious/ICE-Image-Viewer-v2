@@ -348,12 +348,29 @@ def test_einloesen_regelmassige_arbeit_bleibt_unbegrenzt(portal):
 def test_anmelden_max_drei_pro_stunde_je_ip(portal):
     """Ergaenzung 10.12. II: Mehr als 3 Anmeldeversuche je Stunde und IP
     (auch mit unterschiedlichen Adressen) — der vierte wird genauso 404
-    wie jeder andere Ausschluss, NUR eben registriert."""
+    wie jeder andere Ausschluss, NUR eben registriert. Eigener Client
+    mit EINGESCHALTETEM Dev-Gate: der Feature-aus-Fruh-404 kostet
+    bewusst nichts (toter Endpunkt ist kein Anmeldeversuch)."""
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+
+    settings = Settings(
+        media_path=str(portal.db_pfad.parent / "images"),
+        db_path=str(portal.db_pfad),
+        admin_token="test-admin-token",
+        cookie_secure=False,
+        dev_autologin_emails=(
+            "probe-x@example.org", "probe-y@example.org"),
+    )
     _saee_versuche(portal.db_pfad, "anmelden", 3, stunden_alt=0)
-    for mail in ("probe-x@example.org", "probe-y@example.org"):
-        portal.client.post("/dev/login", json={"email": mail})
+    mit_gate = TestClient(create_app(settings=settings))
+    with mit_gate:
+        for mail in ("probe-x@example.org", "probe-y@example.org"):
+            mit_gate.post("/dev/login", json={"email": mail})
     assert _maske_rows(portal.db_pfad, "anmelden") >= 5, (
-        "Ueber der Limite lauft die Registrierung weiter (Anti-Pendeln)")
+        "Ueber der Limite laeuft die Registrierung weiter (Anti-Pendeln)")
 
 
 def test_erfolgserkundung_und_antrag_haben_breite_riegel(portal):
