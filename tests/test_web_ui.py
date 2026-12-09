@@ -1095,6 +1095,15 @@ def test_freigabe_zeigt_einladungscode_im_panel():
         "function zeigeInviteCode")[0]
     assert "korpusOk.code" in schicke and "zeigeInviteCode(" in schicke, (
         "schickeAktion reicht den Freigabe-Code nicht weiter")
+    # User-Finding 10.12. II („Code erscheint nicht"): ladeBenutzer()
+    # endet in melde("") — demselben Absatz, in den zeigeInviteCode
+    # malt. Der Code darf ERST nach dem Listen-Reload gezeigt werden;
+    # die Reihenfolge wird hier festgenagelt.
+    liste_erst = schicke.index("await ladeBenutzer()")
+    code_danach = schicke.index("zeigeInviteCode(")
+    assert liste_erst < code_danach, (
+        "zeigeInviteCode muss NACH ladeBenutzer laufen (sonst wischt "
+        "deren melde(\"\") den Code sofort wieder weg)")
     anzeigen = tpl.split("function zeigeInviteCode")[1].split(
         'document.getElementById("admin-inhalt")')[0]
     assert "navigator.clipboard.writeText" in anzeigen, (
