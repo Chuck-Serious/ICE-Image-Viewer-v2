@@ -1,17 +1,17 @@
 {
   "admin": {
     "users": {
-      "letzter_admin": "{email} ist der letzte Administrator und kann nicht gelöscht werden.",
+      "letzter_admin": "{email} isch dr einzig verblibeni Admin und ka nid glöscht wärde.",
       "loeschen": {
-        "knopf": "Löschen",
-        "frage": "Benützer {email} definitiv löschen?",
-        "warnung": "Zu diesem Konto bestehen {gesamt} Bildmarkierungen (gesehen/Favorit/privat).",
-        "keine_marker": "Dieses Konto hat keine Bildmarkierungen.",
-        "marker_mit": "Markierungen mitlöschen (gesehen/Favorit/privat)",
-        "bestaetigen": "Definitiv löschen",
-        "abbrechen": "Abbrechen",
-        "erfolg": "Benützer {email} gelöscht ({marker} Markierungen entfernt).",
-        "fehler": "Löschen fehlgeschlagen (HTTP {status})."
+        "knopf": "Lösche",
+        "frage": "Das Konto {email} definitiv lösche?",
+        "warnung": "Zu däm Konto gits {gesamt} Bildbeschribige (geseh/Favorit/privat).",
+        "keine_marker": "Das Konto het kei Bildbeschribige.",
+        "marker_mit": "Beschribige mitlösche (geseh/Favorit/privat)",
+        "bestaetigen": "Definitiv lösche",
+        "abbrechen": "Abbräche",
+        "erfolg": "Konto {email} glöscht ({marker} Beschriebige entfernt).",
+        "fehler": "Fehler bim lösche (HTTP {status})."
       }
     },
     "nav": {
@@ -22,36 +22,36 @@
     "keine_alben": "Es sind kei Foteli für di do.",
     "album_leer": "Das Album hät keini Bilder.",
     "ansicht_leer": "Bi däm Filter hets kei Bilder.",
-    "anmeldung": "Bitte am Aamelde, um Foteli z gseh."
+    "anmeldung": "Bitte Aamelde, um Foteli z gseh."
   },
   "filter": {
-    "alles_gesehen": "Alles gsää – i dem Album gids kei ungseenigi Bilder mee."
+    "alles_gesehen": "Alles gseh – i dem Album hesch alles gseh."
   },
   "anmeldung": {
     "titel": "Aameldig"
   },
   "blattern": {
-    "wrap_am_ende": "Das isch ds letscht Bild – wider uf Aafang.",
-    "wrap_am_anfang": "Wider am Aafang vo dr Übersicht – da gaats zum letscht Bild."
+    "wrap_am_ende": "Das isch d letscht Bild – wider ufe Aafang.",
+    "wrap_am_anfang": "Wider am Aafang vo dr Übersicht – also zum letschte Bild."
   },
   "fehler": {
-    "medien_weg": "Medienordner nid erreichbar – ybinde (LUKS) und Syti neu laade.",
-    "devlogin_aus": "Aamei-Autologin isch nid aktiviert (Umgebigsvaariable DEV_AUTOLOGIN_EMAILS?).",
-    "aktion_fehler": "Aktion het nid klapt – bitte nomau versueche.",
-    "mutation_titel": "EXIF-Aanderig nid gspiichert",
-    "medium_readonly": "Ds Spiichermedium isch schribgschützt – d Aanderig a {pfad} isch nid gspiichert wore.",
+    "medien_weg": "Medienordner nid erreichbar – ybinde (LUKS) und Syte neu laade.",
+    "devlogin_aus": "Autologin isch nid aktiviert (Umgebigsvariable DEV_AUTOLOGIN_EMAILS?).",
+    "aktion_fehler": "Aktion het nid klappt – bitte nomol probiere.",
+    "mutation_titel": "EXIF-Änderig hets nid gspiicheret",
+    "medium_readonly": "S Spiichermedium isch schribgschützt – d Aanderig a {pfad} isch nid gspiichert wore.",
     "medium_full": "Ds Spiichermedium isch voll – d Aanderig a {pfad} het nid chöne gspiichert werde.",
     "mutation_failed": "D Aanderig a {pfad} isch schiefgange – si isch nid gspiichert wore.",
-    "mutation_retry": "Nomau versueche"
+    "mutation_retry": "Nomol probiere"
   },
   "privat": {
-    "setzen_ok": "Bild as privat markiert.",
-    "loesen_ok": "Privat-Markierig entfernt.",
+    "setzen_ok": "Bild as privat markiere.",
+    "loesen_ok": "Privat-Markierig wäg näh.",
     "option": "Nur Privati"
   },
   "favorit": {
-    "an": "Als Favorit markiert.",
-    "aus": "Favorit entfernt."
+    "an": "Bild als Favorit markiere.",
+    "aus": "Markierig Favorit wäg näh."
   },
   "slideshow": {
     "start": "Diashow starte",
@@ -59,10 +59,10 @@
     "dauer_label": "Duur (Sekunde)"
   },
   "sitzung": {
-    "abgemeldet": "Abgmeldet."
+    "abgemeldet": "Abgmäldet."
   },
   "ansicht": {
-    "angewandt": "Ansicht aagwändet – Streife startet bim erschte Treffer.",
+    "angewandt": "Filter aagwändet – Streife startet bim erschte Treffer.",
     "ok": "OK"
   },
   "album": {
@@ -72,8 +72,8 @@
   "geloeschte": {
     "option": "Nur Gelöschti",
     "knopf": "Wider härstelle",
-    "hinweis_datei_fehlt": "Datei fählt – foilts bim nächste Rescan ändgütig weg.",
+    "hinweis_datei_fehlt": "Datei fählt – Wird bim nächste Rescan ändgütig glöscht.",
     "tooltip": "Glöscht am {zeit}",
-    "wiederherstellen_ok": "Bild wider härgestellt."
+    "wiederherstellen_ok": "Bild wieder härgestellt."
   }
 }
