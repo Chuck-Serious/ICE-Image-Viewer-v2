@@ -51,3 +51,21 @@ def test_verbindung_ist_thread_uebergreifend_schliessbar(tmp_path):
     a.start(); b.start(); a.join(timeout=5); b.join(timeout=5)
 
     assert a.is_alive() is False and b.is_alive() is False, "Deadlock im Thread-Handshake"
+
+
+def test_busy_timeout_am_connection_fabrikat_genagelt(tmp_path):
+    """#43a (Welle 6b, Block 1, Befund C): die App-Connections tragen
+    PRAGMA busy_timeout als benannte Konstante (5000 ms) — Writers warten
+    definiert, statt sofort 'database is locked' zu produzieren. Genagelt
+    am Fabrikat: der PRAGMA-Readout liest den Konstantwert zurück; die
+    Konstante selbst steht im Modul-Kopf (KEIN Env-Override, Creep-Regel).
+    """
+    from app.db import BUSY_TIMEOUT_MS
+
+    assert BUSY_TIMEOUT_MS == 5000
+    conn = open_database(str(tmp_path / "genagelt.sqlite3"))
+    try:
+        wert = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        assert wert == BUSY_TIMEOUT_MS
+    finally:
+        conn.close()
