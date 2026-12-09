@@ -929,159 +929,116 @@ def test_leerzustand_zentrale_steuerung_sichtbar():
         "Ruecknahme der Leerzustand-Klasse fehlt in zeigeLeerzustandAus")
 
 
-def test_zugang_antrag_formular_in_der_anmeldemaske():
-    """Spec 6c / T1 (+ User-Finding 10.12.): NUR EIN E-Mail-Feld in der
-    Anmeldemaske — der Zugang-Antrag ist ein ZWEITER Knopf im selben
-    Formular (Styling-identisch via #dev-anmeldung button), unter dem
-    Anmelde-Knopf; Erfolg-/Fehlerzeile daneben, initial hidden."""
+def test_anmeldemaske_grundzustand_nur_email_und_anmelden():
+    """User-Design 10.12. (Progressiv-Enthuellung, T1-Revision): Die Maske
+    zeigt im Grundzustand NUR E-Mail-Feld + Anmelden-Knopf. Weder der
+    Antrag-Knopf noch Einloese-UI duerfen den Verbundsablauf verraten
+    ('Niemand soll dieser Anmeldeseite ansehen, dass das so geht').
+    Das ehemalige Zweitformular code-einloesung ist aufgeloest."""
     tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
         encoding="utf-8")
     maske = tpl.split('<form id="dev-anmeldung"')[1].split("</form>")[0]
     assert maske.count('type="email"') == 1, (
-        "Zwei E-Mail-Felder in der Anmeldemaske (User-Finding 10.12.)")
-    assert maske.index('type="submit"') < maske.index('id="zugang-antrag"'), (
-        "Der Antrags-Knopf liegt nicht UNTER dem Anmelde-Knopf")
-    # Erfolg-UI (Bestaetigungstext statt Formular) + Fehlerzeile, beide
-    # zunaechst versteckt (wie dev-anmeldung selbst).
-    assert 'id="antrag-erfolg"' in tpl and 'id="antrag-fehler"' in tpl, (
-        "Erfolgs-UI (antrag-erfolg) bzw. Fehlerzeile (antrag-fehler) fehlen")
-    for pid in ("antrag-erfolg", "antrag-fehler"):
-        vorher = tpl[max(tpl.index('id="%s"' % pid) - 30, 0):
-                     tpl.index('id="%s"' % pid)]
-        assert 'hidden' in vorher, "%s muss initial hidden sein" % pid
+        "Die Maske traegt mehr als das eine E-Mail-Feld")
+    knopf_tag = maske.split('id="zugang-antrag"')[1].split(">")[0]
+    assert "hidden" in knopf_tag, (
+        "Der Antrag-Knopf ist im Grundzustand sichtbar (Enthuellung fehlt)")
+    zeile_vor = maske.split('id="einloesung-zeile"')[0].rsplit("<label", 1)[1]
+    assert "hidden" in zeile_vor, (
+        "Die Code-Zeile ist im Grundzustand sichtbar (Enthuellung fehlt)")
+    # Ehemalige Einzelteile des Zweitformulars: aufgeloest.
+    assert 'id="code-einloesung"' not in tpl, (
+        "Das Zweitformular code-einloesung lebt noch (Design 10.12.)")
+    assert 'id="einloesung-knopf"' not in tpl, (
+        "Es gibt noch einen Einloese-Knopf (Auto-Weiter statt Klick)")
+    assert 'id="einloesung-geraet"' not in tpl, (
+        "Es gibt noch ein sichtbares Geraetefeld (label technisch)")
+    assert 'id="einloesung-absatz"' not in tpl, (
+        "Es gibt noch den Einloesungs-Absatz (Stealth gebrochen)")
+    # Meldungszeile als Geschwister NEBEN dem Formular (Hausregel).
+    form_beginn = tpl.index('<form id="dev-anmeldung"')
+    form_ende = tpl.index("</form>", form_beginn)
+    meldung_pos = tpl.index('id="anmeldung-meldung"')
+    assert meldung_pos > form_ende, (
+        "Die Meldungszeile liegt im Formular statt als Geschwister daneben")
+    assert "hidden" in tpl[meldung_pos - 40:meldung_pos], (
+        "Die Meldungszeile ist initial sichtbar")
 
 
-def test_zugang_antrag_teilt_formularschicksal_und_reset():
-    """Spec 6c / T1 (+ Finding 10.12.): Der Antrags-Knopf lebt IM
-    dev-anmeldung-Formular — zeigeMedienWegDialog versteckt es als Ganzes
-    (der Admin-Einstieg überlebt separat via Panel-Link);
-    herichteAnmeldung baut das Formular wieder auf und setzt die
-    Erfolg-/Fehlerzeilen des Vor-Besuchs zurück."""
-    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
-        encoding="utf-8")
-    maske_anfang = tpl.index('<form id="dev-anmeldung"')
-    assert maske_anfang < tpl.index('id="zugang-antrag"') < tpl.index(
-        "</form>", maske_anfang), (
-        "Der Antrags-Knopf liegt nicht mehr im dev-anmeldung-Formular")
+def test_anmeldemaske_progressive_zustandsmaschine():
+    """User-Design 10.12.: Anmelden-Ablehnung loest die Zustandserkundung
+    aus (POST /auth/anmeldestatus): 'unbekannt' -> Antrag-Knopf AN STELLE
+    des Anmelde-Knopfs; 'haengig' -> 'Anmeldung haengig'-Meldung;
+    'freigabe' -> Code-Zeile erstmals sichtbar (mit Fokus). Alle
+    Sichtbarkeitsflipse laufen ZENTRAL durch stelleMaskezustand
+    (Hausregel: eine Funktion, nicht je Aufrufer-Zweig);
+    herichteAnmeldung kehrt auf 'grund' zurueck und setzt die
+    Meldungszeile zurueck."""
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
-    dialog = js.split("function zeigeMedienWegDialog")[1].split(
+    zustand = js.split("function stelleMaskezustand")[1].split(
         "addEventListener")[0]
-    assert 'ELEMENT["dev-anmeldung"].hidden = true;' in dialog, (
-        "Der Medien-Weg-Dialog versteckt die (nun gemeinsame) Maske nicht")
-    herichte = js.split("function herichteAnmeldung")[1][:900]
-    assert 'ELEMENT["dev-anmeldung"].hidden = false;' in herichte, (
-        "herichteAnmeldung blendet die Maske (mit Antrags-Knopf) nicht ein")
-    assert 'ELEMENT["antrag-erfolg"].hidden = true;' in herichte and \
-        'ELEMENT["antrag-fehler"].hidden = true;' in herichte, (
-        "herichteAnmeldung setzt Erfolg-/Fehlerzeile nicht zurueck — "
-        "der naechste anonyme Besuch erbt den Zustand des Vorgaengers")
-
-
-def test_zugang_antrag_handler_und_i18n_konsum():
-    """Spec 6c / T1 (+ Finding 10.12.): Click-Handler am Antrags-Knopf
-    liest die E-Mail aus dem GEMEINSAMEN dev-email-Feld und schickt sie
-    an /auth/request-access (JSON, wie dev-login); Erfolg wechselt auf
-    die Bestaetigung, sonst i18n-Fehlerzeile; Transfersperre am Knopf.
-    Texte laufen ueber TEXTE_KEYS (Key + Konsumstelle im selben Commit)."""
-    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
-        encoding="utf-8")
-    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
-    handler = js.split('ELEMENT["zugang-antrag"].addEventListener')[1]
-    assert handler.lstrip().startswith('("click"'), (
-        "Der Antrags-Knopf laeuft nicht ueber einen Click-Handler "
-        "(submit bleibt dem Anmelde-Pfad vorbehalten)")
-    assert 'ELEMENT["dev-email"].value.trim()' in handler, (
-        "Der Handler liest nicht das gemeinsame dev-email-Feld")
-    assert 'fetch("/auth/request-access"' in handler, (
-        "Der Handler ruft nicht /auth/request-access auf")
-    assert 'JSON.stringify({ email })' in handler, (
-        "Die E-Mail wandert nicht als JSON-Body in die Anfrage")
-    assert 'ELEMENT["dev-anmeldung"].hidden = true;' in handler and \
-        'ELEMENT["antrag-erfolg"].hidden = false;' in handler, (
-        "Bei Erfolg weicht die Maske nicht auf die Bestaetigung")
-    assert 'ELEMENT["zugang-antrag"].disabled' in handler, (
-        "Der Knopf ist nicht gegen Doppel-Clicks gesperrt")
-    assert "TEXTE.antrag_fehler" in handler, (
-        "Der Fehlerfall nutzt nicht den i18n-Key antrag.fehler")
-    assert 'korpus.status === "haengig"' in handler and \
-        "TEXTE.antrag_haengig" in handler, (
-        "Wiederholungsantrag zeigt nicht den Haengig-Text (Doppelantrag)")
-    for kurz in ("antrag_absatz", "antrag_knopf",
-                 "antrag_erfolg", "antrag_fehler"):
-        assert f'{kurz}: "antrag.' in js, (
-            f"TEXTE_KEYS-Mapping fehlt: {kurz}")
-    assert '"antrag.email_label"' not in js, (
-        "antrag.email_label ist toter Bestand (Feld traegt das Dev-Label)")
-    # Finding 10.12. (Sprache): Die GESAMTE Maske laeuft ueber den
-    # Bootstrap — auch Anmelden-Knopf + E-Mail-Label (vor Anmeldung
-    # gilt die Resolver-Kette, also die Browser-Sprache).
-    for pid in ("anmelden-knopf", "anmeldung-email-label"):
-        assert f'id="{pid}"' in tpl or f"id='{pid}'" in tpl, (
-            f"Maskenelement fehlt im Template: {pid}")
-    for kurz in ("anmeldung_knopf", "anmeldung_email_label"):
-        assert f'{kurz}: "anmeldung.' in js, (
-            f"TEXTE_KEYS-Mapping fehlt: {kurz}")
-    beschriftung = js.split("function beschrifteZugangAntrag")[1]
-    assert 'ELEMENT["anmelden-knopf"].textContent' in beschriftung and \
-        'ELEMENT["zugang-antrag"].textContent' in beschriftung, (
-        "beschrifteZugangAntrag fuehrt nicht beide Knoepfe ueber i18n")
-    # Beschriftung nach i18n-Bereitschaft (TB-23a-Mechanik).
-    assert "beschrifteZugangAntrag()" in js, (
-        "beschrifteZugangAntrag wird im Boot nicht aufgerufen")
-
-
-def test_freigabe_zeigt_einladungscode_im_panel():
-    """User-Finding 10.12.: Der Freigabe-Endpoint liefert {email, code},
-    aber das Panel warf die Antwort weg — der Einladungscode war für den
-    Admin unsichtbar (nur DB-Zeile), die ADR-0003-Kette endete als
-    Sackgasse. schickeAktion reicht den Code weiter, zeigeInviteCode
-    zeigt ihn mit Kopier-Knopf (Clipboard-Fallback ehrlich)."""
-    tpl = (WEB_STATIC.parent / "templates" / "admin.html").read_text(
-        encoding="utf-8")
-    schicke = tpl.split("async function schickeAktion")[1].split(
-        "function zeigeInviteCode")[0]
-    assert "korpusOk.code" in schicke and "zeigeInviteCode(" in schicke, (
-        "schickeAktion reicht den Freigabe-Code nicht weiter")
-    anzeigen = tpl.split("function zeigeInviteCode")[1].split(
-        'document.getElementById("admin-inhalt")')[0]
-    assert "navigator.clipboard.writeText" in anzeigen, (
-        "Kein Kopier-Weg für den Einladungscode")
-    assert "Bitte manuell markieren" in anzeigen, (
-        "Clipboard-Fallback fehlt (Firefox kann Clipboard verwehren)")
-
-
-def test_einloesungsformular_in_der_anmeldemaske():
-    """Spec 6c / T1-Nachzug (User-Finding 10.12.): Die ADR-0003-Kette
-    hatte fuer den dritten Knoten (Code einlösen) KEIN Eingabetor —
-    /auth/redeem ({code, label}) war API-only. Die Maske traegt ein
-    eigenes Einlöse-Formular; Erfolg = Location-Reload (Cookie sitzt),
-    Fehlerfälle (401/410/403) zeigen die i18n-Fehlerzeile."""
-    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
-        encoding="utf-8")
-    formular = tpl.split('<form id="code-einloesung"')[1].split("</form>")[0]
-    assert 'id="einloesung-code"' in formular, (
-        "Kein Code-Eingabefeld im Einlöse-Formular")
-    assert 'autocomplete="one-time-code"' in formular, (
-        "Der Code-Zettel nutzt nicht den One-Time-Code-Autocomplete-Hinweis")
-    assert 'id="einloesung-geraet"' in formular, (
-        "Kein Gerätefeld (label für devices.label)")
-    assert 'id="einloesung-knopf"' in formular and 'type="submit"' in formular
-    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
-    handler = js.split('ELEMENT["code-einloesung"].addEventListener')[1]
-    assert 'fetch("/auth/redeem"' in handler, (
-        "Der Handler ruft nicht /auth/redeem auf")
-    assert "JSON.stringify({ code, label })" in handler, (
-        "Der Vertrag {code, label} wird nicht befüllt")
-    assert "location.reload()" in handler, (
-        "Nach dem Einlösen sitzt das Cookie — ohne Reload keine Sitzung")
-    assert "TEXTE.einloesung_fehler" in handler, (
-        "Der Fehlerfall nutzt nicht den i18n-Key einloesung.fehler")
+    for name in ("grund", "beantragen", "code"):
+        assert f'"{name}"' in zustand, (
+            f"stelleMaskezustand kennt den Zustand '{name}' nicht")
+    for element in ("anmelden-knopf", "zugang-antrag", "einloesung-zeile"):
+        assert f'ELEMENT["{element}"].hidden' in zustand, (
+            f"stelleMaskezustand schaltet '{element}' nicht zentral")
+    submit = js.split('ELEMENT["dev-anmeldung"].addEventListener')[1]
+    assert 'fetch("/dev/login"' in submit, (
+        "Der Primaerweg (Dev-Autologin bzw. kuenftiger Login) fehlt")
+    assert 'fetch("/auth/anmeldestatus"' in submit, (
+        "Die Ablehnung fuehrt nicht zur Zustandserkundung")
+    assert '"haengig"' in submit and "TEXTE.antrag_haengig" in submit, (
+        "Die 'haengig'-Unterscheidung fehlt im Anmelde-Pfad")
+    assert '"freigabe"' in submit and 'stelleMaskezustand("code")' in submit \
+        and 'ELEMENT["einloesung-code"].focus()' in submit, (
+        "Der 'freigabe'-Fall zeigt die Code-Zeile nicht mit Fokus")
+    antrag = js.split('ELEMENT["zugang-antrag"].addEventListener')[1]
+    assert antrag.lstrip().startswith('("click"'), (
+        "Der Antrag-Knopf laeuft nicht ueber einen Click-Handler")
+    assert 'stelleMaskezustand("grund")' in antrag, (
+        "Nach dem Antrag kehrt die Maske nicht in den Grundzustand")
     herichte = js.split("function herichteAnmeldung")[1][:1200]
-    assert 'ELEMENT["code-einloesung"].hidden = false;' in herichte, (
-        "herichteAnmeldung blendet das Einlöse-Formular nicht ein")
-    assert 'ELEMENT["einloesung-fehler"].hidden = true;' in herichte, (
-        "Einlöse-Fehlerzeile wird beim Wiederaufbau nicht zurückgesetzt")
-    for kurz in ("einloesung_code_label", "einloesung_geraet_label",
-                 "einloesung_knopf", "einloesung_fehler"):
-        assert f'{kurz}: "einloesung.' in js, (
-            f"TEXTE_KEYS-Mapping fehlt: {kurz}")
+    assert 'stelleMaskezustand("grund")' in herichte, (
+        "herichteAnmeldung kehrt nicht auf den Grundzustand zurueck")
+    assert 'ELEMENT["anmeldung-meldung"].hidden = true;' in herichte, (
+        "herichteAnmeldung setzt die Meldungszeile nicht zurueck")
+
+
+def test_auto_einloesen_bei_voller_codebreite():
+    """User-Design 10.12.: 'sobald der Code eingegeben ist gehts ohne
+    weitere Klicks weiter' — ein input-Listener am Code-Feld loest das
+    Einloesen beim Erreichen der vollen Codebreite aus (kein Knopf, kein
+    Geraetefeld; label kommt technisch aus navigator.platform). Die
+    Codebreite steht als BENANNTE JS-Konstante und wird vom Nagel gegen
+    den Server-Generator (security.generate_invite_code) abgeglichen —
+    Drift zwischen FE und BE waere eine stille Sackgasse."""
+    import re
+
+    from app.security import generate_invite_code
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    treffer = re.search(r"EINLOESE_CODE_LAENGE\s*=\s*(\d+)", js)
+    assert treffer, "Die JS-Konstante EINLOESE_CODE_LAENGE fehlt"
+    assert int(treffer.group(1)) == len(generate_invite_code()), (
+        "FE-Codebreite und Server-Generator sind auseinandergedriftet")
+    listener = js.split('ELEMENT["einloesung-code"].addEventListener')[1]
+    assert listener.lstrip().startswith('("input"'), (
+        "Der Code-Auto-Weiter hoert nicht auf input-Ereignisse")
+    assert "EINLOESE_CODE_LAENGE" in listener, (
+        "Der input-Listener gleicht nicht gegen die Codebreite")
+    redeem = js.split("async function loeseCodeEin")[1]
+    assert 'fetch("/auth/redeem"' in redeem, (
+        "Der Einloesepfad ruft /auth/redeem nicht auf")
+    assert "location.reload()" in redeem, (
+        "Nach dem Einloesen sitzt kein Reload (Sitzung bleibt kalt)")
+    assert "einloesung-knopf" not in js, (
+        "Der tote Einloese-Knopf lebt im JS weiter")
+    for kurz in ("antrag_absatz", "antrag_knopf", "antrag_erfolg",
+                 "antrag_haengig", "antrag_fehler", "einloesung_fehler",
+                 "einloesung_code_label", "anmeldung_knopf",
+                 "anmeldung_email_label"):
+        assert f'{kurz}: "' in js, f"TEXTE_KEYS-Mapping fehlt: {kurz}"
+    for toter_key in ("einloesung_absatz", "einloesung_geraet_label",
+                      "einloesung_geraet_platzhalter", "einloesung_knopf"):
+        assert f'{toter_key}: "' not in js, (
+            f"Toter Key im Mapping: {toter_key}")

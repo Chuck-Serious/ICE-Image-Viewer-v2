@@ -250,3 +250,36 @@ def test_redeem_gueltiger_code_setzt_cookie_und_geraetezeile(portal):
     assert label == "iPhone Lisa"
     assert token_hash == hashlib.sha256(token.encode()).hexdigest()
     assert token_hash != token  # niemals Klartext in der DB
+
+
+def test_anmeldestatus_eröffnet_die_maskezustaende(portal):
+    """User-Design 10.12. (Probe-Endpoint der Progressiv-Enthuellung):
+    POST /auth/anmeldestatus meldet dem FE, welcher Folgeschritt fuer
+    die E-Mail existiert — 'unbekannt' vor allem, 'haengig' nach Antrag,
+    'freigabe' nach Freigabe (unbenutzter, unabgelaufener Code), wieder
+    'unbekannt' nach Einloesung. Das dev-login-404 bleibt unangetastet
+    (bewusst kein Rueckschluss dort — die Erkundung ist eigener Vertrag)."""
+    c = portal.client
+
+    def erkundung(email):
+        return c.post("/auth/anmeldestatus",
+                      json={"email": email}).json()["status"]
+
+    assert erkundung("erna@example.org") == "unbekannt"
+
+    assert c.post("/auth/request-access",
+                  json={"email": "erna@example.org"}).status_code == 202
+    assert erkundung("ERNA@example.org ") == "haengig", (
+        "Normalisierte Wiederhol-Erkundung sieht die offene Anfrage nicht")
+
+    freigabe = c.post("/admin/approve", json={"email": "erna@example.org"},
+                      headers={"X-Admin-Token": "test-admin-token"})
+    assert freigabe.status_code == 200
+    assert erkundung("erna@example.org") == "freigabe", (
+        "Nach der Freigabe bleibt der Einloese-Schritt verborgen")
+
+    c.post("/auth/redeem",
+           json={"code": freigabe.json()["code"], "label": "Nagel-Geraet"})
+    assert erkundung("erna@example.org") == "unbekannt", (
+        "Nach der Einloesung wird der Status nicht neutralisiert "
+        "(ein neuer Antrag muss wieder moeglich sein)")
