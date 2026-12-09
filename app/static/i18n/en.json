@@ -36,6 +36,7 @@
     "absatz": "No account? Request access – once an administrator approves, you will receive an invitation code.",
     "knopf": "Request access",
     "erfolg": "Request received. Once an administrator approves, you will receive an invitation code.",
+    "haengig": "A request for this address is already pending. The invitation code will arrive once it has been approved.",
     "fehler": "Request failed – please try again later."
   },
   "einloesung": {

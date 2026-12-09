@@ -36,6 +36,7 @@
     "absatz": "Kein Konto? Beantrage Zugang – nach der Freigabe durch einen Administrator erhältst du einen Einladungscode.",
     "knopf": "Zugang beantragen",
     "erfolg": "Anfrage eingegangen. Nach der Freigabe durch einen Administrator erhältst du einen Einladungscode.",
+    "haengig": "Für diese Adresse liegt bereits eine Anfrage vor – sie ist noch hängig. Der Einladungscode kommt, sobald freigegeben ist.",
     "fehler": "Antrag fehlgeschlagen – bitte später erneut versuchen."
   },
   "einloesung": {

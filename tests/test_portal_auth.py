@@ -127,6 +127,33 @@ def test_logout_loescht_geraetezeile_und_cookie(portal):
     assert portal.client.cookies.get("device_token") in (None, "")
 
 
+def test_request_access_offene_anfrage_ist_idempotent(portal):
+    """User-Finding 10.12.: Ein erneuter Antrag fuer DIESELBE E-Mail
+    erzeugt KEINE zweite pending-Zeile mehr — der Wiederholungsklick
+    bestaetigt nur (Antwort status='haengig'), das Panel zeigt eine
+    offene Anfrage, nicht ein Vielfaches; Gross-/Kleinschreibung und
+    Whitespace spielen durch die Normalisierung keine Rolle."""
+    erst = portal.client.post(
+        "/auth/request-access", json={"email": "ida@example.org"}
+    )
+    assert erst.status_code == 202
+    assert erst.json()["status"] == "pending"
+
+    nochmals = portal.client.post(
+        "/auth/request-access", json={"email": "IDA@example.org "}
+    )
+    assert nochmals.status_code == 202
+    assert nochmals.json()["status"] == "haengig"
+
+    conn = sqlite3.connect(portal.db_pfad)
+    anzahl = conn.execute(
+        "SELECT COUNT(*) FROM pending_requests WHERE email = ?",
+        ("ida@example.org",),
+    ).fetchone()[0]
+    conn.close()
+    assert anzahl == 1
+
+
 def test_approve_erzeugt_einloesbaren_code_end_to_end(portal):
     """Anfrage → Freigabe (Code im Antwortbody) → Einlösung, integriert (ADR-0003)."""
     assert portal.client.post(

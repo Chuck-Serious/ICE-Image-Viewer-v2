@@ -36,6 +36,7 @@
     "absatz": "Pas de compte ? Demandé l'accès – une fois approuvé par un administrateur, tu recevras un code d'invitation.",
     "knopf": "Demander l'accès",
     "erfolg": "Demande bien arrivée. Une fois approuvée par un administrateur, tu recevras un code d'invitation.",
+    "haengig": "Une demande pour cette adresse est déjà en attente. Le code d'invitation arrivera dès qu'elle sera approuvée.",
     "fehler": "Échec de la demande – réessaie plus tard."
   },
   "einloesung": {

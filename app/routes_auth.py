@@ -86,6 +86,17 @@ def request_access(payload: EmailIn, conn=Depends(get_connection)) -> dict:
     email = normalisiere_email(payload.email)
     if not email:
         raise HTTPException(status_code=422, detail="E-Mail fehlt")
+    # User-Finding 10.12.: Wiederholungsklicks/(Re-)Submits hatten BLIND
+    # inserted — zwei offene Anmeldungen fuers dieselbe E-Mail im Panel.
+    # Idempotenz pro OFFENER Anfrage: liegt fuer die E-Mail bereits eine
+    # pending-Zeile, wird NICHT noch eine erzeugt; der Antwort-status
+    # 'haengig' lässt das FE den passenden Text ("noch hängig") zeigen.
+    offen = conn.execute(
+        "SELECT id FROM pending_requests WHERE email = ? AND status = 'pending'",
+        (email,),
+    ).fetchone()
+    if offen is not None:
+        return {"status": "haengig"}
     conn.execute(
         "INSERT INTO pending_requests (email, requested_at, status) VALUES (?, ?, 'pending')",
         (email, jetzt_iso()),

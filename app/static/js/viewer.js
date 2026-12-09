@@ -88,6 +88,7 @@
     antrag_absatz: "antrag.absatz",
     antrag_knopf: "antrag.knopf",
     antrag_erfolg: "antrag.erfolg",
+    antrag_haengig: "antrag.haengig",
     antrag_fehler: "antrag.fehler",
     // Finding 10.12. (Sprache): Anmelden-Knopf + E-Mail-Label der Maske
     // (waren von jeher hartkodiert DE — jetzt über den i18n-Bootstrap).
@@ -1664,9 +1665,16 @@
         body: JSON.stringify({ email }),
       });
       if (antwort.ok) {
+        /* Finding 10.12. (Doppelantrag): Der Server unterscheidet neu
+           'pending' (frisch) und 'haengig' (lag schon vor, keine zweite
+           Zeile) — der Bestätigungstext folgt der Wahrheit. */
+        const korpus = await antwort.json().catch(() => ({}));
         ELEMENT["dev-anmeldung"].hidden = true;
         ELEMENT["antrag-erfolg"].hidden = false;
-        ELEMENT["antrag-erfolg"].textContent = TEXTE.antrag_erfolg;
+        ELEMENT["antrag-erfolg"].textContent =
+          korpus.status === "haengig"
+            ? TEXTE.antrag_haengig
+            : TEXTE.antrag_erfolg;
         return;
       }
     } catch (_) {

@@ -1003,6 +1003,9 @@ def test_zugang_antrag_handler_und_i18n_konsum():
         "Der Knopf ist nicht gegen Doppel-Clicks gesperrt")
     assert "TEXTE.antrag_fehler" in handler, (
         "Der Fehlerfall nutzt nicht den i18n-Key antrag.fehler")
+    assert 'korpus.status === "haengig"' in handler and \
+        "TEXTE.antrag_haengig" in handler, (
+        "Wiederholungsantrag zeigt nicht den Haengig-Text (Doppelantrag)")
     for kurz in ("antrag_absatz", "antrag_knopf",
                  "antrag_erfolg", "antrag_fehler"):
         assert f'{kurz}: "antrag.' in js, (
