@@ -78,7 +78,7 @@
   },
   "wartung": {
     "titel": "Wartig",
-    "hinweis": "Am Bildserver wird grad pplegt – die Siite ladt vo se.ch neu, so bald d Wartig fertig isch.",
+    "hinweis": "Im Server lauft grad e Wartig – die Website ladet automatisch neu, so bald d Wartig fertig isch.",
     "knopf": "Neu lade"
   }
 }
