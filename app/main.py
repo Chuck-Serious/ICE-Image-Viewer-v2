@@ -28,10 +28,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # (Graceful Degrade, siehe app/medien_watcher.py); fehlt der
     # Medienstamm, wartet die event-basierte Recovery (Eltern-Observer).
     from app.medien_watcher import MedienWatcher
-    from app.medienstamm import Medienziele
+    from app.medienstamm import Medienziele, rueste_resilienz_protokoll_auf
 
     medien_watcher = MedienWatcher(
         Medienziele(media_path=cfg.media_path, db_path=cfg.db_path))
+
+    # Befund 2026-12-09: ice.resilienz erreichte journald nie (kein
+    # Handler -> INFO wie RESCAN_STATISTIK fiel still weg). Einmal pro
+    # Prozess anrichten, VOR dem Watcher-Start, damit die Rekke
+    # MEDINSTAMM_FEHLT / RESCAN_STATISTIK / DATEI_FEHLT_SOFTDELETE im
+    # Live-Betrieb garantiert sichtbar ist (ADR-0011/0012-Vertraege).
+    rueste_resilienz_protokoll_auf()
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):

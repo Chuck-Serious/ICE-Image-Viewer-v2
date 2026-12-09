@@ -37,6 +37,40 @@ from app.media_scan import scan_images
 #: RESCAN_STATISTIK).
 RESCAN_LOGGER = logging.getLogger("ice.resilienz")
 
+_PROTOKOLL_HANDLER: logging.Handler | None = None
+
+
+class _ResilienzStreamHandler(logging.StreamHandler):
+    """StreamHandler mit Marke: eindeutige Identifikation unseres Handlers
+    für die Idempotenzgarantie (fremde Handler, etwa pytest-Capture, dürfen
+    daneben existieren, ohne unsere Idempotenz zu verfälschen)."""
+
+
+def rueste_resilienz_protokoll_auf() -> None:
+    """Haengt EINEN stderr-Handler an ice.resilienz (idempotent).
+
+    Befund 2026-12-09: Unter dem Dauerstand (systemd-User-Unit, uvicorn)
+    hatte der Logger keinen Handler — Pythons lastResort gaukelt zwar
+    WARNING-Durchlass vor, INFO-Zeilen (RESCAN_STATISTIK) fielen aber
+    still unter den Tisch und die Observability-Vertraege aus
+    ADR-0011/0012 waren im Betrieb halbfunktionsfaehig. Der Handler
+    schreibt auf stderr (landet dort wie uvicorns eigene Loggers in
+    journald); ``propagate=False`` verhindert Doppelausspielungen, falls
+    jemand (z. B. ein Test) an root logger dreht.
+    """
+    global _PROTOKOLL_HANDLER
+    if _PROTOKOLL_HANDLER is None:
+        import sys
+
+        handler = _ResilienzStreamHandler(sys.stderr)
+        handler.setFormatter(
+            logging.Formatter("%(levelname)s %(name)s %(message)s"))
+        _PROTOKOLL_HANDLER = handler
+    if _PROTOKOLL_HANDLER not in RESCAN_LOGGER.handlers:
+        RESCAN_LOGGER.addHandler(_PROTOKOLL_HANDLER)
+    RESCAN_LOGGER.setLevel(logging.INFO)
+    RESCAN_LOGGER.propagate = False
+
 #: Gueltige Herkunfts-Identitaeten des Kerns (fuer Contract-Checks).
 MEDINSTAMM_HERKUENSTE = frozenset({"serve", "watcher", "cli"})
 
