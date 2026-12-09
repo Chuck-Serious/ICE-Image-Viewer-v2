@@ -83,10 +83,9 @@
     datumsync_synchronisiert: "datumsync.synchronisiert",
     datumsync_offen: "datumsync.offen",
     datumsync_nicht_schreibbar: "datumsync.nicht_schreibbar",
-    // Spec 6c / T1: Zugangs-Antrag an der Anmeldemaske (Erfolg statt
-    // Formular, Fehlerzeile sonst; 422 'E-Mail fehlt' deckt fehler ab).
+    // Spec 6c / T1 (+ Finding 10.12.): Keys des Antrags-Knopfs (absatz =
+    // Vorausschau als title/aria-label am Knopf, kein eigener Absatz).
     antrag_absatz: "antrag.absatz",
-    antrag_email_label: "antrag.email_label",
     antrag_knopf: "antrag.knopf",
     antrag_erfolg: "antrag.erfolg",
     antrag_fehler: "antrag.fehler",
@@ -181,9 +180,9 @@
     "md-datums-sync", /* #41 Teil B: Datums-Sync-Indikator */
     "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
     "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
-    // Spec 6c / T1: Zugangs-Antrag an der Anmeldemaske (ADR-0003-Haupttor).
-    "zugang-antrag", "antrag-absatz", "antrag-email", "antrag-email-label",
-    "antrag-knopf", "antrag-erfolg", "antrag-fehler",
+    // Spec 6c / T1 (+ User-Finding 10.12.): Antragsknopf IM Anmelde-
+    // formular — E-Mail kommt aus dem bestehenden dev-email-Feld.
+    "zugang-antrag", "antrag-erfolg", "antrag-fehler",
     "leerzustand-ok", "leerzustand-medien-hinweis",
     // POLISH 0.8: Admin-Einstieg (Einstellungszone + Leerzustand-Link) und
     // OK-Knopf neben dem X der Einstellungszone. leerzustand-panel-link ist
@@ -1627,18 +1626,19 @@
     }
   });
 
-  /* ── Spec 6c / T1: Zugangs-Antrag (ADR-0003-Haupttor) ────────────────────
-     Schickt die E-Mail an /auth/request-access (202); Erfolg wechselt auf
-     die Bestätigung (statt Formular), jeder Misserfolg — auch 422
-     'E-Mail fehlt' — zeigt die i18n-Fehlerzeile und lässt das Formular
-     zeigen. Rein FE-Hook auf die bestehende Route — Outbox/Service-Seite
-     kommt erst mit T4/T5 (Welle 6c). */
+  /* ── Spec 6c / T1 (+ User-Finding 10.12.): Zugangs-Antrag als ZWEITER
+     Knopf im Anmeldeformular ────────────────────────────────────────────
+     Ein E-Mail-Feld für beide Wege; die E-Mail stammt aus dev-email.
+     Erfolg: Formular (Anmelden + Antrag) weicht, Bestätigung erscheint.
+     Jeder Misserfolg — auch 422 'E-Mail fehlt' — zeigt die i18n-Fehler-
+     zeile und lässt das Formular stehen. Rein FE-Hook auf die bestehende
+     Route; Outbox/Service-Seite kommt mit T4/T5 (Welle 6c). */
 
-  ELEMENT["zugang-antrag"].addEventListener("submit", async (ereignis) => {
-    ereignis.preventDefault();
-    const email = ELEMENT["antrag-email"].value.trim();
+  ELEMENT["zugang-antrag"].addEventListener("click", async () => {
+    const email = ELEMENT["dev-email"].value.trim();
     if (!email) return;
     ELEMENT["antrag-fehler"].hidden = true;
+    ELEMENT["zugang-antrag"].disabled = true;
     try {
       const antwort = await fetch("/auth/request-access", {
         method: "POST",
@@ -1646,13 +1646,15 @@
         body: JSON.stringify({ email }),
       });
       if (antwort.ok) {
-        ELEMENT["zugang-antrag"].hidden = true;
+        ELEMENT["dev-anmeldung"].hidden = true;
         ELEMENT["antrag-erfolg"].hidden = false;
         ELEMENT["antrag-erfolg"].textContent = TEXTE.antrag_erfolg;
         return;
       }
     } catch (_) {
       // Netzwerkstörung → gleiche ehrliche Fehlerzeile wie 4xx/5xx.
+    } finally {
+      ELEMENT["zugang-antrag"].disabled = false;
     }
     ELEMENT["antrag-fehler"].hidden = false;
     ELEMENT["antrag-fehler"].textContent = TEXTE.antrag_fehler;
@@ -1669,9 +1671,9 @@
     document.body.classList.add("vor-anmeldung");
     zeigeLeerzustand(TEXTE.leer_anmeldung, TEXTE.anmeldung_titel);
     ELEMENT["dev-anmeldung"].hidden = false;
-    // Spec 6c / T1: Antrag ebenso aufbauen und Zustände des Vor-Besuchs
+    // Spec 6c / T1 (+ Finding 10.12.): Antrags-Knopf lebt im Formular und
+    // kehrt mit diesem zurück; Erfolg-/Fehlerzustande des Vor-Besuchs
     // zurücksetzen (Hygiene-Paar zum Erfolg-Fall im Handler oben).
-    ELEMENT["zugang-antrag"].hidden = false;
     ELEMENT["antrag-erfolg"].hidden = true;
     ELEMENT["antrag-fehler"].hidden = true;
   }
@@ -1717,14 +1719,15 @@
     }
   }
 
-  /* ── Spec 6c / T1: Antragsformular beschriften (TB-23a-Mechanik) ──────
-     Template-Texte sind Fallback vor der Sprachdatei; die eigentlichen
-     Labels kommen hier nach i18n-Bereitschaft (Boot). */
+  /* ── Spec 6c / T1 (+ Finding 10.12.): Antragsknopf beschriften ────────
+     Label via i18n (Fallback-Text im Template); die Vorausschau ('Was
+     passiert nach dem Antrag?') lebt als title/aria-label am Knopf —
+     sichtbar genug, ohne die Maske mit Dauer-Text zu belasten. */
   function beschrifteZugangAntrag() {
     if (!ELEMENT["zugang-antrag"]) return;
-    ELEMENT["antrag-absatz"].textContent = TEXTE.antrag_absatz;
-    ELEMENT["antrag-email-label"].textContent = TEXTE.antrag_email_label;
-    ELEMENT["antrag-knopf"].textContent = TEXTE.antrag_knopf;
+    ELEMENT["zugang-antrag"].textContent = TEXTE.antrag_knopf;
+    ELEMENT["zugang-antrag"].title = TEXTE.antrag_absatz;
+    ELEMENT["zugang-antrag"].setAttribute("aria-label", TEXTE.antrag_absatz);
   }
 
   /* ── TB-11a (#42): filmbandgebundene Diaschau ──────────────────────────

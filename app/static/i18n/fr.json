@@ -32,7 +32,6 @@
   },
   "antrag": {
     "absatz": "Pas de compte ? Demandé l'accès – une fois approuvé par un administrateur, tu recevras un code d'invitation.",
-    "email_label": "Courriel",
     "knopf": "Demander l'accès",
     "erfolg": "Demande bien arrivée. Une fois approuvée par un administrateur, tu recevras un code d'invitation.",
     "fehler": "Échec de la demande – réessaie plus tard."

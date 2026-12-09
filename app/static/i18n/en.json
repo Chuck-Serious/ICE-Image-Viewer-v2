@@ -32,7 +32,6 @@
   },
   "antrag": {
     "absatz": "No account? Request access – once an administrator approves, you will receive an invitation code.",
-    "email_label": "Email",
     "knopf": "Request access",
     "erfolg": "Request received. Once an administrator approves, you will receive an invitation code.",
     "fehler": "Request failed – please try again later."

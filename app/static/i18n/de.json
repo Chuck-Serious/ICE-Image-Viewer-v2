@@ -32,7 +32,6 @@
   },
   "antrag": {
     "absatz": "Kein Konto? Beantrage Zugang – nach der Freigabe durch einen Administrator erhältst du einen Einladungscode.",
-    "email_label": "E-Mail",
     "knopf": "Zugang beantragen",
     "erfolg": "Anfrage eingegangen. Nach der Freigabe durch einen Administrator erhältst du einen Einladungscode.",
     "fehler": "Antrag fehlgeschlagen – bitte später erneut versuchen."

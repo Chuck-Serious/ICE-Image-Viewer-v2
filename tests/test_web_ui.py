@@ -930,46 +930,47 @@ def test_leerzustand_zentrale_steuerung_sichtbar():
 
 
 def test_zugang_antrag_formular_in_der_anmeldemaske():
-    """Spec 6c / T1: Die Anmeldemaske traegt das Zugangs-Antragsformular
-    (E-Mail + Knopf) — /auth/request-access ist sonst Backend-only ohne
-    jeden Frontend-Hook (Befund 09.12.: Sackgasse, auch fuer T9)."""
+    """Spec 6c / T1 (+ User-Finding 10.12.): NUR EIN E-Mail-Feld in der
+    Anmeldemaske — der Zugang-Antrag ist ein ZWEITER Knopf im selben
+    Formular (Styling-identisch via #dev-anmeldung button), unter dem
+    Anmelde-Knopf; Erfolg-/Fehlerzeile daneben, initial hidden."""
     tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
         encoding="utf-8")
-    formular = tpl.split('id="zugang-antrag"')[1].split("</form>")[0]
-    assert 'type="email"' in formular and 'id="antrag-email"' in formular, (
-        "Das Antragsformular traegt kein E-Mail-Feld (antrag-email)")
-    assert 'type="submit"' in formular, (
-        "Das Antragsformular hat keinen Absendeknopf")
+    maske = tpl.split('<form id="dev-anmeldung"')[1].split("</form>")[0]
+    assert maske.count('type="email"') == 1, (
+        "Zwei E-Mail-Felder in der Anmeldemaske (User-Finding 10.12.)")
+    assert maske.index('type="submit"') < maske.index('id="zugang-antrag"'), (
+        "Der Antrags-Knopf liegt nicht UNTER dem Anmelde-Knopf")
     # Erfolg-UI (Bestaetigungstext statt Formular) + Fehlerzeile, beide
     # zunaechst versteckt (wie dev-anmeldung selbst).
     assert 'id="antrag-erfolg"' in tpl and 'id="antrag-fehler"' in tpl, (
         "Erfolgs-UI (antrag-erfolg) bzw. Fehlerzeile (antrag-fehler) fehlen")
-    vorher = tpl[max(tpl.index('id="antrag-erfolg"') - 30, 0):
-                 tpl.index('id="antrag-erfolg"')]
-    assert 'hidden' in vorher, "antrag-erfolg muss initial hidden sein"
+    for pid in ("antrag-erfolg", "antrag-fehler"):
+        vorher = tpl[max(tpl.index('id="%s"' % pid) - 30, 0):
+                     tpl.index('id="%s"' % pid)]
+        assert 'hidden' in vorher, "%s muss initial hidden sein" % pid
 
 
-def test_zugang_antrag_ueberlebt_medien_weg_dialog():
-    """Spec 6c / T1: Der Antrag ist das ADR-0003-Haupttor —
-    zeigeMedienWegDialog versteckt dev-anmeldung, fasst zugang-antrag
-    aber genau wie den Panel-Link NICHT an (Antragspath bleibt im
-    Stoerfall nutzbar)."""
+def test_zugang_antrag_teilt_formularschicksal_und_reset():
+    """Spec 6c / T1 (+ Finding 10.12.): Der Antrags-Knopf lebt IM
+    dev-anmeldung-Formular — zeigeMedienWegDialog versteckt es als Ganzes
+    (der Admin-Einstieg überlebt separat via Panel-Link);
+    herichteAnmeldung baut das Formular wieder auf und setzt die
+    Erfolg-/Fehlerzeilen des Vor-Besuchs zurück."""
     tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
         encoding="utf-8")
-    assert tpl.index('id="zugang-antrag"') > tpl.index('id="dev-anmeldung"'), (
-        "Antragsformular liegt VOR dev-anmeldung — als Geschwister NACH dem "
-        "Dev-Formular ist es vom Medien-Weg-Dialog nicht betroffen")
+    maske_anfang = tpl.index('<form id="dev-anmeldung"')
+    assert maske_anfang < tpl.index('id="zugang-antrag"') < tpl.index(
+        "</form>", maske_anfang), (
+        "Der Antrags-Knopf liegt nicht mehr im dev-anmeldung-Formular")
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
     dialog = js.split("function zeigeMedienWegDialog")[1].split(
         "addEventListener")[0]
-    assert 'ELEMENT["dev-anmeldung"].hidden = true;' in dialog
-    assert 'ELEMENT["zugang-antrag"]' not in dialog, (
-        "zeigeMedienWegDialog greift am Antragsformular herum")
-    # Wiederaufbau ohne Session (herichteAnmeldung): Formular sichtbar
-    # stellen, Fehler-/Erfolgzustaende vom Vorbrowser zuruecksetzen.
+    assert 'ELEMENT["dev-anmeldung"].hidden = true;' in dialog, (
+        "Der Medien-Weg-Dialog versteckt die (nun gemeinsame) Maske nicht")
     herichte = js.split("function herichteAnmeldung")[1][:900]
-    assert 'ELEMENT["zugang-antrag"].hidden = false;' in herichte, (
-        "herichteAnmeldung blendet das Antragsformular nicht wieder ein")
+    assert 'ELEMENT["dev-anmeldung"].hidden = false;' in herichte, (
+        "herichteAnmeldung blendet die Maske (mit Antrags-Knopf) nicht ein")
     assert 'ELEMENT["antrag-erfolg"].hidden = true;' in herichte and \
         'ELEMENT["antrag-fehler"].hidden = true;' in herichte, (
         "herichteAnmeldung setzt Erfolg-/Fehlerzeile nicht zurueck — "
@@ -977,25 +978,35 @@ def test_zugang_antrag_ueberlebt_medien_weg_dialog():
 
 
 def test_zugang_antrag_handler_und_i18n_konsum():
-    """Spec 6c / T1: Submit-Handler schickt die E-Mail an
-    /auth/request-access (JSON, wie dev-login), schaltet bei Erfolg auf
-    die Bestaetigung, zeigt sonst die i18n-Fehlerzeile; Texte laufen ueber
-    TEXTE_KEYS (Key + Konsumstelle im selben Commit — Hausregel)."""
+    """Spec 6c / T1 (+ Finding 10.12.): Click-Handler am Antrags-Knopf
+    liest die E-Mail aus dem GEMEINSAMEN dev-email-Feld und schickt sie
+    an /auth/request-access (JSON, wie dev-login); Erfolg wechselt auf
+    die Bestaetigung, sonst i18n-Fehlerzeile; Transfersperre am Knopf.
+    Texte laufen ueber TEXTE_KEYS (Key + Konsumstelle im selben Commit)."""
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
     handler = js.split('ELEMENT["zugang-antrag"].addEventListener')[1]
+    assert handler.lstrip().startswith('("click"'), (
+        "Der Antrags-Knopf laeuft nicht ueber einen Click-Handler "
+        "(submit bleibt dem Anmelde-Pfad vorbehalten)")
+    assert 'ELEMENT["dev-email"].value.trim()' in handler, (
+        "Der Handler liest nicht das gemeinsame dev-email-Feld")
     assert 'fetch("/auth/request-access"' in handler, (
         "Der Handler ruft nicht /auth/request-access auf")
     assert 'JSON.stringify({ email })' in handler, (
         "Die E-Mail wandert nicht als JSON-Body in die Anfrage")
-    assert 'ELEMENT["zugang-antrag"].hidden = true;' in handler and \
+    assert 'ELEMENT["dev-anmeldung"].hidden = true;' in handler and \
         'ELEMENT["antrag-erfolg"].hidden = false;' in handler, (
-        "Bei Erfolg wechselt die Maske nicht auf die Bestaetigung")
+        "Bei Erfolg weicht die Maske nicht auf die Bestaetigung")
+    assert 'ELEMENT["zugang-antrag"].disabled' in handler, (
+        "Der Knopf ist nicht gegen Doppel-Clicks gesperrt")
     assert "TEXTE.antrag_fehler" in handler, (
         "Der Fehlerfall nutzt nicht den i18n-Key antrag.fehler")
-    for kurz in ("antrag_absatz", "antrag_email_label", "antrag_knopf",
+    for kurz in ("antrag_absatz", "antrag_knopf",
                  "antrag_erfolg", "antrag_fehler"):
         assert f'{kurz}: "antrag.' in js, (
             f"TEXTE_KEYS-Mapping fehlt: {kurz}")
+    assert '"antrag.email_label"' not in js, (
+        "antrag.email_label ist toter Bestand (Feld traegt das Dev-Label)")
     # Beschriftung nach i18n-Bereitschaft (TB-23a-Mechanik).
     assert "beschrifteZugangAntrag()" in js, (
         "beschrifteZugangAntrag wird im Boot nicht aufgerufen")
