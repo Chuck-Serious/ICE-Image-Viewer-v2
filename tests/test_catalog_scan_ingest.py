@@ -196,3 +196,31 @@ def test_ingest_belebt_wieder_auftauchende_datei_erneut(bilder_stamm):
             assert zeile[0] is None
         finally:
             conn.close()
+
+
+# --------------------------------------- Befund 2026-12-09: Dubletten im Scan
+
+
+def test_ingest_vertraegt_dubletten_im_scanergebnis(bilder_stamm):
+    """Dublette im SCAN-ERGEBNIS darf den Ingest nicht in die Luft jagen.
+
+    Beobachtet 2026-12-09 (VPS-Neustart, Uebergangsfenster des
+    LUKS-Remounts): der Scanner lieferte denselben Pfad zweimal und der
+    zweite INSERT krachte auf UNIQUE(images.path_rel) ->
+    sqlite3.IntegrityError -> 500 am Rescan-Endpunkt. Defensive
+    Abwehr am EINEN Kern (ingest), weil alle Rescan-Herkuenfte
+    (serve/watcher/cli) durch ihn laufen.
+    """
+    scan = scan_images(str(bilder_stamm))
+    scan_mit_dublette = scan + ["Urlaub2025/bild.jpg"]
+
+    conn = sqlite3.connect(":memory:")
+    try:
+        statistik = ingest(scan_mit_dublette, conn, root=str(bilder_stamm))
+
+        # Je Pfad GENAU EINE Zeile; die Dublette wird nicht doppelt gezählt:
+        assert statistik["added"] == len(scan)
+        zeilen = conn.execute("SELECT COUNT(*) FROM images").fetchone()[0]
+        assert zeilen == len(scan)
+    finally:
+        conn.close()

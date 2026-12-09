@@ -144,6 +144,17 @@ def ingest(
     added = updated = 0
     gescannt: set[str] = set()
     for path_rel in scan_result:
+        if path_rel in gescannt:
+            # Dublette IM SCAN-ERGEBNIS (Befund 2026-12-09: im
+            # Uebergangsfenster eines VPS-Neustarts mit halb gemountetem
+            # LUKS-Ziel lieferte der Scanner denselben Pfad zweimal; der
+            # zweite INSERT krachte auf UNIQUE(images.path_rel) und hob
+            # den Rescan in einen 500). Defensiv hier abfangen, am EINEN
+            # Kern, weil alle Rescan-Herkuenfte (serve/watcher/cli)
+            # durch ingest laufen. Ein einmal gesehener Pfad zaehlt
+            # weiterhin GENAU EINMAL — weder Statistik noch Bestand
+            # veraendern sich gegenüber einem dublettenfreien Scan.
+            continue
         gescannt.add(path_rel)
         album = album_of(path_rel)
         mtime: float | None = None
