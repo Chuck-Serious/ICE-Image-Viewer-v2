@@ -35,6 +35,7 @@ Fachbegriffe des Projekts. Neue Begriffe sofort ergänzen (Consumer-Regeln: `doc
 | **Leerzustand** | Bildfreie Overlay-Fläche, solange kein Bild geladen ist: Anmeldemaske, Hinweise/Fehlerdialoge (z. B. Medienordner nicht erreichbar), „Alles gesehen“. Der Admin-Einstieg „Administration öffnen“ (nur mit Admin-Session gerendert) lebt hier dauerhaft sichtbar. |
 | **Ansichtsfilter** | Auswahl in der Einstellungs-Zone (Alle/Ungesehen/Gesehen/Favoriten, für Admins u. Markierer zusätzlich Nur-Privat/Nur-Gelöschte), die den Filmstreifen streng SELEKTIERT: Filterwechsel bestimmt die sichtbare Menge neu und springt zum ersten Treffer. Filter sind Selektionen, keine Positionshilfen (User-Entscheid 2026-12-08). |
 | **Admin-Panel** | Verwaltungsoberfläche unter `/admin` (Benutzer, Flags, Betrieb, Logos). Einstieg: Leerzustand der Anmeldemaske sowie Eintrag in der Einstellungs-Zone — beide nur mit Adminrechten sichtbar. |
+| **Testversion** | Laufende Entwicklungsinstanz des Viewers auf Port 8000 (systemd-User-Unit `ice-viewer-dev.service`, DB `~/ice-viewer-dev`, Linger aktiv); dient als Teststand für Abnahmen, Runtime-Checks und den nächtlichen Rescan. Hieß früher „Dauerstand" (bestehende ältere Dokumente und Kommentare noch nicht umbenannt). |
 
 ### Eltern-Observer (Watcher-Recovery)
 
