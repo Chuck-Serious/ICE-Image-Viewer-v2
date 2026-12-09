@@ -80,5 +80,16 @@
     "titel": "Wartig",
     "hinweis": "Im Server lauft grad e Wartig – die Website ladet automatisch neu, so bald d Wartig fertig isch.",
     "knopf": "Neu lade"
+  },
+  "download": {
+    "knopf": "Herunterlade"
+  },
+  "teilen": {
+    "knopf": "Täile"
+  },
+  "variante": {
+    "frage": "JPG oder HEIC?",
+    "jpg": "JPG",
+    "heic": "HEIC"
   }
 }

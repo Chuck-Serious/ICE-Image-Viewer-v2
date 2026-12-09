@@ -80,5 +80,16 @@
     "titel": "Maintenance",
     "hinweis": "Le serveur photo est en cours de maintenance – cette page se recharge automatiquement dès que la maintenance est terminée.",
     "knopf": "Recharger"
+  },
+  "download": {
+    "knopf": "Télécharger"
+  },
+  "teilen": {
+    "knopf": "Partager"
+  },
+  "variante": {
+    "frage": "JPG ou HEIC ?",
+    "jpg": "JPG",
+    "heic": "HEIC"
   }
 }

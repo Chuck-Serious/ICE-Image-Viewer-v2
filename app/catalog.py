@@ -614,7 +614,8 @@ def list_images_page(
     ).fetchone()[0]
     offset = (page - 1) * page_size
     zeilen = conn.execute(
-        "SELECT i.path_rel, i.album, i.taken_at, i.aufgenommen FROM images i"
+        "SELECT i.path_rel, i.album, i.taken_at, i.aufgenommen,"
+        " i.has_jpg_zwilling FROM images i"
         " WHERE i.album = ? AND i.deleted_at IS NULL" + filter_sql +
         " ORDER BY i.path_rel LIMIT ? OFFSET ?",
         (album, *filter_params, page_size, offset),
@@ -625,8 +626,9 @@ def list_images_page(
         "page_size": page_size,
         "total": gesamt,
         "items": [
-            {"path_rel": p, "album": a, "taken_at": t, "aufgenommen": auf}
-            for p, a, t, auf in zeilen
+            {"path_rel": p, "album": a, "taken_at": t, "aufgenommen": auf,
+             "has_jpg_zwilling": zwilling}
+            for p, a, t, auf, zwilling in zeilen
         ],
     }
 
@@ -638,7 +640,8 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
     private_marks, ADR-0006).
     """
     zeile = conn.execute(
-        "SELECT id, path_rel, album, taken_at, aufgenommen FROM images"
+        "SELECT id, path_rel, album, taken_at, aufgenommen,"
+        " has_jpg_zwilling FROM images"
         " WHERE path_rel = ? AND deleted_at IS NULL",
         (path_rel,),
     ).fetchone()
@@ -650,6 +653,10 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
         "album": zeile[2],
         "taken_at": zeile[3],
         "aufgenommen": zeile[4],
+        # #40 Teil 2: Flag ride along — der Serve mapped bei gesetztem
+        # Flag die ANZEIGE auf den JPG-Zwilling (Studie und Wahl des
+        # Ortes im bilddatei-Docstring).
+        "has_jpg_zwilling": zeile[5],
     }
 
 
@@ -799,7 +806,8 @@ def list_all_images_page(
     offset = (page - 1) * page_size
     zeilen = conn.execute(
         _quersicht_anfrage(
-            "i.path_rel, i.album, i.taken_at, i.aufgenommen",
+            "i.path_rel, i.album, i.taken_at, i.aufgenommen,"
+            " i.has_jpg_zwilling",
             filter_sql,
             abschluss=" ORDER BY i.album, i.path_rel LIMIT ? OFFSET ?",
         ),
@@ -841,8 +849,9 @@ def list_all_images_page(
         "page_size": page_size,
         "total": gesamt,
         "items": [
-            {"path_rel": p, "album": a, "taken_at": t, "aufgenommen": auf}
-            for p, a, t, auf in zeilen
+            {"path_rel": p, "album": a, "taken_at": t, "aufgenommen": auf,
+             "has_jpg_zwilling": zwilling}
+            for p, a, t, auf, zwilling in zeilen
         ],
         "meta": {
             "modus": "quersicht",

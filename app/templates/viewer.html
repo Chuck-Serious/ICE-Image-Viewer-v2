@@ -201,6 +201,21 @@
   </span>
 </section>
 
+<!-- ══ #40 Teil 2: Varianten-Dialog 'JPG oder HEIC?' ══
+     Muster: exif-fehler-dialog (Overlap-Direktdarstellung, KEIN Toast).
+     Fragt NUR bei has_jpg_zwilling=1 (viewer.js / ShareLogik.varianteFuer);
+     der Default-Vorschlag ist JPG (linke, zuerst fokussierte Wahl). Die
+     einmal getroffene Wahl merkt die SITZUNG (localStorage ice.download.
+     variante — Hausmechanik wie ice.theme, Räumen beim Abmelden); Texte
+     via i18n (variante.frage/jpg/heic, beschriftet im Bootstrap). -->
+<section id="variante-dialog" role="dialog" aria-labelledby="variante-frage" hidden>
+  <h1 id="variante-frage">JPG oder HEIC?</h1>
+  <span class="knopfleiste">
+    <button type="button" id="variante-jpg">JPG</button>
+    <button type="button" id="variante-heic">HEIC</button>
+  </span>
+</section>
+
 <!-- ══ Leerzustand (keine Alben/Bilder oder nicht angemeldet) ══ -->
 <section id="leerzustand" hidden>
   <h1 id="leerzustand-titel">Kein Bild im Streifen</h1>
@@ -253,6 +268,10 @@
 <!-- TB-11a (#42): reine Slideshow-Prädikate VOR viewer.js (node-getestetes
      Modul, window.SlideshowLogik) — gleiche Ladenaht wie i18n.js. -->
 <script src="/static/js/slideshow-logik.js?v={{ statik_v }}"></script>
+<!-- #40 Teil 2: reine Share-/Varianten-Prädikate VOR viewer.js
+     (node-getestetes Modul, window.ShareLogik) — gleiche Ladenaht wie
+     i18n.js/slideshow-logik.js. -->
+<script src="/static/js/share-logik.js?v={{ statik_v }}"></script>
 <script src="/static/js/gestures.js?v={{ statik_v }}"></script>
 <script src="/static/js/viewer.js?v={{ statik_v }}"></script>
 </body>

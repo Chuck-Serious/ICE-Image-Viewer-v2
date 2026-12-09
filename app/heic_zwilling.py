@@ -98,6 +98,47 @@ def bilde_zwilling_index(
     return index
 
 
+def finde_zwilling_datei(pfad_rel: str, medien_stamm: str) -> str | None:
+    """#40 Teil 2: Findet die JPG-Zwillingsdatei eines HEIC auf der Platte.
+
+    Vertrag wie die Registrierung im Ingest (bilde_zwilling_index): derselbe
+    Ordner, derselbe Basisname case-insensitive, .jpg/.jpeg. Zwei Stufen:
+    (1) die zwei kanonischen Kandidaten 'basis.jpg' / 'basis.jpeg' (Standard-
+    fall IMG_0001.heic -> IMG_0001.jpg, ein stat statt eines Verzeichnisgangs),
+    (2) ein begrenzter Directory-Scan mit casefold-Vergleich (die Registrierung
+    erlaubt Schreibvarianten wie IMG_0001.HEIC neben img_0001.JPG). KEIN Fund
+    -> None; Dateisystem-Ausnahmen gelten als 'kein Fund' — die Anzeige fällt
+    dann ehrlich auf das Original zurück (Platte ist die Wahrheit, nicht der
+    Flag allein).
+    """
+    ortner, _, name = pfad_rel.rpartition("/")
+    stamm = name.rsplit(".", 1)[0]
+    basis_ordner = (
+        os.path.join(medien_stamm, *ortner.split("/")) if ortner else medien_stamm
+    )
+    for suffix in (".jpg", ".jpeg"):
+        kandidat = os.path.join(basis_ordner, stamm + suffix)
+        if os.path.isfile(kandidat):
+            return kandidat
+    try:
+        verzeichnis = os.scandir(basis_ordner)
+    except OSError:
+        return None
+    with verzeichnis:
+        for eintrag in verzeichnis:
+            basisname, extension = os.path.splitext(eintrag.name)
+            if extension.lower() not in _ZWILLING_EXTENSIONS:
+                continue
+            if basisname.casefold() != stamm.casefold():
+                continue
+            try:
+                if eintrag.is_file():
+                    return eintrag.path
+            except OSError:
+                continue
+    return None
+
+
 def konvertiere_zu_jpg(quelle: str, ziel: str) -> None:
     """Dekodiert das HEIC und schreibt den JPG-Zwilling (bindendes
     pillow-heif im Python-Prozess, KEIN Subprozess).

@@ -80,5 +80,16 @@
     "titel": "Wartung",
     "hinweis": "Der Bilderserver wird gerade gewartet – diese Seite lädt von selbst neu, sobald die Wartung abgeschlossen ist.",
     "knopf": "Neu laden"
+  },
+  "download": {
+    "knopf": "Herunterladen"
+  },
+  "teilen": {
+    "knopf": "Teilen"
+  },
+  "variante": {
+    "frage": "JPG oder HEIC?",
+    "jpg": "JPG",
+    "heic": "HEIC"
   }
 }

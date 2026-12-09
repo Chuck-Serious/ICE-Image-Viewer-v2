@@ -80,5 +80,16 @@
     "titel": "Maintenance",
     "hinweis": "The photo server is being maintained – this page reloads automatically once maintenance has finished.",
     "knopf": "Reload"
+  },
+  "download": {
+    "knopf": "Download"
+  },
+  "teilen": {
+    "knopf": "Share"
+  },
+  "variante": {
+    "frage": "JPG or HEIC?",
+    "jpg": "JPG",
+    "heic": "HEIC"
   }
 }

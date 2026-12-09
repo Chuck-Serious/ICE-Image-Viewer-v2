@@ -70,6 +70,13 @@
     slideshow_start: "slideshow.start",
     slideshow_stopp: "slideshow.stopp",
     slideshow_dauer_label: "slideshow.dauer_label",
+    // #40 Teil 2: Download-(Desktop)/Teilen-(mobile)-Knopf und der
+    // Varianten-Dialog 'JPG oder HEIC?' (Default-Vorschlag JPG).
+    teilen_knopf: "teilen.knopf",
+    download_knopf: "download.knopf",
+    variante_frage: "variante.frage",
+    variante_jpg: "variante.jpg",
+    variante_heic: "variante.heic",
   };
 
   const TEXTE = new Proxy(Object.seal({}), {
@@ -171,6 +178,8 @@
     "exif-fehler-retry", "exif-fehler-schliessen",
     // TB-26b (#31): Restore-Zeile in der Metadaten-Zone
     "md-restore-zeile", "md-restore-feld", "md-restore", "md-restore-hinweis",
+    // #40 Teil 2: Varianten-Dialog 'JPG oder HEIC?' (Nur bei Zwilling).
+    "variante-dialog", "variante-frage", "variante-jpg", "variante-heic",
   ]) {
     ELEMENT[id] = document.getElementById(id);
   }
@@ -1294,6 +1303,113 @@
     }
   });
 
+  /* ── #40 Teil 2: Herunterladen (Desktop) / Teilen (iOS) + Varianten-Dialog ─
+     Die ENTSCHEIDUNGSLOGIK lebt node-getestet in share-logik.js
+     (window.ShareLogik) — hier nur Verdrahtung (dünn, Hausvertrag):
+     - Klick #knopf-download → ShareLogik.varianteFuer entscheidet
+       Dialog (nur bei has_jpg_zwilling=1, Default-Vorschlag JPG) oder
+       Direktausführung.
+     - liefereDateiOderTeile: Blob vom Download-Endpoint (dasselbe Guard-
+       Gatter require_download wie der Desktop-Pfad), dann navigator.share
+       Level 2 mit File (kannDateiTeilen), sonst graceful Fallback auf den
+       klassischen Anchor-Download mit demselben Blob (ein Datenfluss,
+       zwei Austrittswege).
+     - Die einmal getroffene Wahl merkt die SITZUNG: localStorage unter
+       ShareLogik.SPEICHER_SCHLUESSEL ('ice.download.variante', Hauspräfix
+       wie ice.theme); Räumen beim Abmelden (Hygiene, siehe unten).
+     - Beschriftung: 'Teilen', wo navigator.share+canShare existieren,
+       sonst 'Herunterladen' (gleiches Element, ehrliche Fähigkeit). */
+
+  function leseVariantenWahl() {
+    try {
+      return localStorage.getItem(window.ShareLogik.SPEICHER_SCHLUESSEL);
+    } catch (_) { return null; }
+  }
+
+  function merkeVariantenWahl(variante) {
+    try {
+      localStorage.setItem(window.ShareLogik.SPEICHER_SCHLUESSEL, variante);
+    } catch (_) { /* Speicher verweigert → Dialog je Klick */ }
+  }
+
+  function raeumeVariantenWahlAuf() {
+    try {
+      localStorage.removeItem(window.ShareLogik.SPEICHER_SCHLUESSEL);
+    } catch (_) { /* egal */ }
+  }
+
+  async function liefereDateiOderTeile(item, variante) {
+    const dateiName = window.ShareLogik.dateinameFuer(item.path_rel, variante);
+    const url = `/api/images/${pfadSegmenteCodiert(item.path_rel)}/download`
+      + (variante ? `?variante=${variante}` : "");
+    let blob = null;
+    try {
+      const antwort = await fetch(url);
+      if (antwort.status === 401) { herichteAnmeldung(); return; }
+      if (antwort.status === 503) { zeigeMedienWegDialog(); return; }
+      if (!antwort.ok) throw new Error(`HTTP ${antwort.status}`);
+      blob = await antwort.blob();
+    } catch (_) {
+      zeigeToast(TEXTE.aktion_fehler);
+      return;
+    }
+    const datei = new File([blob], dateiName, { type: blob.type });
+    if (window.ShareLogik.kannDateiTeilen(navigator, datei)) {
+      try {
+        await navigator.share(
+          window.ShareLogik.teilenPayload(datei, dateiName));
+        return;
+      } catch (fehler) {
+        if (fehler && fehler.name === "AbortError") return; // bewusst abgebrochen
+        // Sonst (Teilblatt scheitert) ruhig in den Fallback durchfallen.
+      }
+    }
+    const objektUrl = URL.createObjectURL(blob);
+    const anker = document.createElement("a");
+    anker.href = objektUrl;
+    anker.download = dateiName;
+    document.body.appendChild(anker);
+    anker.click();
+    anker.remove();
+    setTimeout(() => URL.revokeObjectURL(objektUrl), 5000);
+  }
+
+  let varianteAuswahlItem = null;
+
+  ELEMENT["knopf-download"].addEventListener("click", () => {
+    const item = aktuellerTreffer();
+    if (!item || ELEMENT["knopf-download"].disabled) return;
+    const wahl = window.ShareLogik.varianteFuer(
+      !!item.has_jpg_zwilling, leseVariantenWahl());
+    if (wahl.dialog) {
+      varianteAuswahlItem = item;
+      ELEMENT["variante-dialog"].hidden = false;
+      ELEMENT["variante-jpg"].focus(); // Default-Vorschlag JPG
+      return;
+    }
+    void liefereDateiOderTeile(item, wahl.variante);
+  });
+
+  for (const [id, variante] of [["variante-jpg", "jpg"], ["variante-heic", "heic"]]) {
+    ELEMENT[id].addEventListener("click", () => {
+      ELEMENT["variante-dialog"].hidden = true;
+      const item = varianteAuswahlItem;
+      varianteAuswahlItem = null;
+      merkeVariantenWahl(variante); // bindend: Wahl gilt Pro SITZUNG
+      if (item) void liefereDateiOderTeile(item, variante);
+    });
+  }
+
+  function beschrifteTeilenOberflaeche() {
+    ELEMENT["knopf-download"].textContent =
+      window.ShareLogik.istShareFaehig(navigator)
+        ? TEXTE.teilen_knopf
+        : TEXTE.download_knopf;
+    ELEMENT["variante-frage"].textContent = TEXTE.variante_frage;
+    ELEMENT["variante-jpg"].textContent = TEXTE.variante_jpg;
+    ELEMENT["variante-heic"].textContent = TEXTE.variante_heic;
+  }
+
   /* ── Einstellungs-Extraaktionen (Profil, Privat, Abmelden) ────────────── */
 
   ELEMENT["knopf-profil"].addEventListener("click", () => {
@@ -1352,6 +1468,9 @@
   ELEMENT["knopf-abmelden"].addEventListener("click", async () => {
     // TB-11a (#42): Timer-Hygiene — nach Abmelden läuft kein Takt mehr.
     stoppeSlideshow();
+    // #40 Teil 2: Pro-Sitzung-Merkung der Variantenwahl stirbt mit der
+    // Sitzung (bindender Grilling-Entscheid, 'PRO SITZUNG gemerkt').
+    raeumeVariantenWahlAuf();
     await fetch("/auth/logout", { method: "POST" }).catch(() => {});
     zeigeToast(TEXTE.abgemeldet);
     setTimeout(() => location.reload(), 700);
@@ -1617,6 +1736,9 @@
     beschrifteAdminEinstiege();
     // TB-11a (#42): Slideshow-Knopf + Dauer-Select beschriften (i18n).
     beschrifteSlideshow();
+    // #40 Teil 2: Download-/Teilen-Knopf (Fähigkeit-ehrlich) + Varianten-
+    // Dialog beschriften (nach i18n-Bereitschaft, TB-23a-Mechanik).
+    beschrifteTeilenOberflaeche();
     try {
       zustand.benutzer = await api("/auth/me");
     } catch (_) {

@@ -139,13 +139,15 @@ def test_share_logik_entscheidungen_am_modul():
     }
     assert daten["payload"] == erwarteter_payload
 
-    # Namenstausch je Variante; ohne Zwilling bleibt der Originalname.
+    # Namenstausch je Variante; ohne Variante bleibt der Originalname
+    # (varianteFuer liefert variante != null nur im Zwilling-Zweig — der
+    # dialogfreie Pfad ohne Zwilling ruft mit null auf).
     assert daten["namen"] == [
         "Urlaub/IMG_0001.jpg",
         "Urlaub/IMG_0001.heic",
         "Urlaub/IMG_0001.heic",
         "Familie/bild.png",
-        "Familie/bild.png",
+        "Familie/bild.jpg",
     ]
 
     # Pro-Sitzung-Merkung im 'ice.'-Präfix (Konsistenz mit ice.theme).
@@ -161,8 +163,8 @@ def test_template_traegt_dialog_mit_buttons_und_skriptreihe():
         "variante-dialog", "variante-frage", "variante-jpg", "variante-heic",
     ):
         assert f'id="{element_id}"' in html, f"Dialog-Element {element_id} fehlt"
-    share_tag = html.index("share-logik.js")
-    viewer_tag = html.index("viewer.js")
+    share_tag = html.index('src="/static/js/share-logik.js')
+    viewer_tag = html.index('src="/static/js/viewer.js')
     assert share_tag < viewer_tag, (
         "share-logik.js muss VOR viewer.js geladen sein (window.ShareLogik)")
 

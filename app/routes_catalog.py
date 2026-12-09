@@ -42,6 +42,8 @@ from app.catalog import (
 from app.config import Settings, load_config
 from app.current_user import sichtkontext
 from app.db import open_database
+from app.guards import require_download
+from app.heic_zwilling import finde_zwilling_datei, ist_heic
 from app.medienstamm import Medienziele, guarded_rescan
 from app.privacy import darf_bild_sehen
 
@@ -62,6 +64,15 @@ class AnsichtsFilter(str, Enum):
     """
 
     privat = "privat"
+
+
+class DownloadVariante(str, Enum):
+    """#40 Teil 2: mögliche Dateivarianten beim Download eines Zwillings-
+    trägers. Bewusst dieselbe Enum-Mechanik wie AnsichtsFilter: unbekannte
+    Werte lehnt FastAPI an der Query-Validation SAUBER mit 422 ab."""
+
+    jpg = "jpg"
+    heic = "heic"
 
 
 def clamp_page_size(wert: int) -> int:
@@ -285,6 +296,94 @@ def alle_bilder_quersicht(
     )
 
 
+@router.get("/images/{path_rel:path}/download")
+def bild_download(
+    path_rel: str,
+    request: Request,
+    variante: DownloadVariante | None = Query(
+        default=None,
+        description="Gewaehlte Dateivariante bei Vorhandensein eines "
+        "HEIC-JPG-Zwillings (#40); ohne Zwilling ohne Wirkung.",
+    ),
+    benutzer: sqlite3.Row = Depends(require_download),
+    conn: Connection = Depends(_connection),
+    settings: Settings = Depends(get_settings),
+):
+    """#40 Teil 2: Bilddatei als DOWNLOAD streamen (Desktop-Pfad hinter
+    dem download-Flag; der mobile Teilen-Pfad (C) holt dieselben Bytes
+    per Blob-Abfrage hierher und fischt sie in navigator.share).
+
+    ROUTENLAGE: bewusst VOR der Catch-all (bilddatei) registriert — der
+    {path_rel:path}-Matcher schluckte sonst das Suffix '/download' in den
+    Bilddateipfad (gleiche Registratur wie /api/images/all oben).
+
+    GUARD- und ABWEISUNGSLAGEN geordnet: require_download löst 401 (kein/
+    ungültiges Gerätetoken) bzw. 403 (Flag = 0, Admin-Bypass ADR-0003)
+    NOCH vor jedem Indexzugriff; danach 404 'Existenz nicht ratbar'
+    (unbekannter/soft-gelöschter Pfad, Pfadunsicherheit) und —
+    ADR-0006-Identität wie im Serve — der PRIVATE 404 via
+    darf_bild_sehen: ein download-berechtigter Nutzer darf nur
+    herunterladen, was er sehen darf. Bewusst OHNE den Self-Healing-
+    Zweig des Serve: Downloads mutieren nicht — eine fehlende Datei
+    bleibt ein schlichter 404; das weiche Löschen ist Sache der
+    Ansicht-Hits.
+
+    VARIANTENVERTRAG: variante=jpg|heic wirkt NUR bei has_jpg_zwilling=1
+    UND HEIC-Original (jpg -> Zwillingsdatei, heic -> Original); ohne
+    Zwilling streamt jeder Aufruf (auch mit Variante) DIE EINE Datei des
+    Eintrags — der FE-Varianten-Dialog fragt ohnehin nur bei Zwilling
+    (ShareLogik.varianteFuer), der Originalname der einzigen Datei ist
+    die einzige wahre Antwort. Flag=1 aber Zwillingsdatei von der Platte
+    fort: ehrlicher Rückfall auf das Original (finde_zwilling_datei ->
+    None) — die Platte ist die Wahrheit, nicht der Flag allein.
+
+    STREAMING: Der Austreiber ist GENAU derselbe FileResponse-Mechanismus
+    wie beim Medien-Serve (kein zweiter Streaming-Weg — der Reuse-Auftrag
+    des Tickets): Content-Length exakt und Range-Anforderungen (206 +
+    Content-Range) liefert Starlettes FileResponse; die Anhangsemantik
+    kommt aus dem filename-Parameter (Content-Disposition: attachment mit
+    dem NAMEN DER AUSGELIEFERTEN Datei — Zwilling => IMG_0001.jpg,
+    Original => IMG_0001.heic). CACHE_HEADER wie immer: private, no-store
+    (Privat-Sichtbarkeit ist serverseitig, sofort wirksam).
+    """
+    eintrag = get_active_image(conn, path_rel)
+    if eintrag is None:
+        raise HTTPException(status_code=404, detail="Bild nicht im aktiven Index")
+
+    if not darf_bild_sehen(
+        conn, eintrag["id"], benutzer["id"], bool(benutzer["is_admin"])
+    ):
+        raise HTTPException(status_code=404, detail="Bild nicht im aktiven Index")
+
+    if not _ist_pfadsicher(path_rel):
+        raise HTTPException(status_code=404, detail="Ungueltiger Pfad")
+
+    zwilling_datei = None
+    if (
+        variante is DownloadVariante.jpg
+        and eintrag["has_jpg_zwilling"]
+        and ist_heic(path_rel)
+    ):
+        zwilling_datei = finde_zwilling_datei(path_rel, settings.media_path)
+
+    datei = os.path.join(settings.media_path, *path_rel.split("/"))
+    ausgeliefert = zwilling_datei or datei
+    if not os.path.isfile(ausgeliefert):
+        raise HTTPException(status_code=404, detail="Datei fehlt auf dem Datentraeger")
+
+    if zwilling_datei:
+        media_type = "image/jpeg"
+    else:
+        extension = os.path.splitext(path_rel)[1].lower()
+        media_type = _MIME_BY_EXTENSION.get(extension, "application/octet-stream")
+    return FileResponse(
+        ausgeliefert,
+        media_type=media_type,
+        filename=os.path.basename(ausgeliefert),
+        headers=CACHE_HEADER,
+    )
+
+
 @router.api_route("/images/{path_rel:path}", methods=["GET", "HEAD"])
 def bilddatei(
     path_rel: str,
@@ -310,6 +409,22 @@ def bilddatei(
     Nicht-Berechtigte 404 STATT 403, damit deren Existenz nicht zu
     erraten ist. Alle Bildantworten tragen Cache-Control: private,
     no-store.
+
+    #40 Teil 2 (Wahl des Mapping-Ortes, im Commit begruendet): Die
+    ZWILLINGS-ANZEIGEN-Zuordnung sitzt hier am SERVE-PFAD — nicht im
+    Katalog-Listing. Gruende: (1) Filmstreifen (Nachbarn + Mitte)
+    beziehen ihre Bild-URLs exklusiv aus bildUrl(item.path_rel); eine
+    Serve-Schere lasst ALLE Anzeigeorte ohne JEDE FE-Aenderung und
+    ohne jeden zweiten URL-Zweig auf den Zwilling laufen, waehrend
+    Metadaten/Aktionen (seen/favorit/drehe) weiter am path_rel
+    haengen. (2) Cache-Buster- und Reload-Mechanik bleiben UNVERAENDERT
+    gueltig — dieselbe URL, nur die servierten Bytes sind JPG. (3) Das
+    HEIC bleibt Datei-Source-of-Truth: auf Platte/DB wird nichts
+    angeruehrt; der gedachte Weg zum ORIGINAL ist der Download-Pfad
+    (variante=heic, bild_download). Thumbnails existieren im System
+    nicht (SPEC 3.1, scan_images) — der Filmstreifen laeuft direkt
+    ueber /api/images, damit zielt der Mapping-Greifer auch auf
+    kuenftige Anzeigeorte (etwa Thumbs) am selben Serve-Pfad.
     """
     eintrag = get_active_image(conn, path_rel)
     if eintrag is None:
@@ -348,6 +463,17 @@ def bilddatei(
 
     extension = os.path.splitext(path_rel)[1].lower()
     media_type = _MIME_BY_EXTENSION.get(extension, "application/octet-stream")
+
+    # #40 Teil 2: ANZEIGE-Shortcut auf den JPG-Zwilling — nach allen
+    # Guards, VOR dem Rückgabe-FileResponse; fehlt die Zwillingsdatei,
+    # fällt die Suche None-liefernd auf das Original durch.
+    if eintrag["has_jpg_zwilling"] and ist_heic(path_rel):
+        zwilling_datei = finde_zwilling_datei(path_rel, settings.media_path)
+        if zwilling_datei:
+            return FileResponse(
+                zwilling_datei, media_type="image/jpeg", headers=CACHE_HEADER
+            )
+
     return FileResponse(datei, media_type=media_type, headers=CACHE_HEADER)
 
 
