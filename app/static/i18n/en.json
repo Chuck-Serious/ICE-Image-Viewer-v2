@@ -108,5 +108,10 @@
     "datume": "Date writes",
     "datum_nicht_schreibbar": "Date not writable (PNG etc.)",
     "fehlerprotokoll": "Error log"
+  },
+  "datumsync": {
+    "synchronisiert": "Date is in sync with the file",
+    "offen": "Date sync pending — the nightly run will update the file",
+    "nicht_schreibbar": "Date cannot be stored in this file (no EXIF)"
   }
 }

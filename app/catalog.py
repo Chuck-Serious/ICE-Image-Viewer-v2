@@ -24,7 +24,9 @@ from app.heic_zwilling import (
     zwilling_schluessel,
 )
 from app.media_scan import album_of
+from app.datum_sync import SYNCHRONISIERT
 from app.views_state import ensure_views_schema
+
 
 #: Resilienz-Logger wie in app/medienstamm.py / app/wartung.py
 #: (journalctl-freundlich, Grossbuchstaben-Keywords).
@@ -52,6 +54,7 @@ CREATE TABLE IF NOT EXISTS images (
     taken_at    TEXT,
     aufgenommen  TEXT,
     has_jpg_zwilling INTEGER NOT NULL DEFAULT 0,
+    datum_synchro INTEGER,
     scanned_at  TEXT,
     deleted_at  TEXT
 );
@@ -92,6 +95,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.execute("DROP INDEX IF EXISTS idx_images_album")
     _rueste_aufgenommen_nach(conn)
     _rueste_has_jpg_zwilling_nach(conn)
+    _rueste_datum_synchro_nach(conn)
 
 
 #: TB-7b (#37): Spalten-Nachruestung der images-Tabelle, Format wie in
@@ -145,6 +149,41 @@ def _rueste_has_jpg_zwilling_nach(conn: sqlite3.Connection) -> None:
         if name not in vorhandene:
             conn.execute(
                 f"ALTER TABLE images ADD COLUMN {name} {typdefinition}"
+            )
+
+
+#: #41 (Welle 6b, Teil B): Spalten-Nachruestung der images-Tabelle im
+#: vertrauten Format (Spaltenname, SQL-Typdefinition). Semantik (bindend,
+#: Ticketkommentar #41): INTEGER mit NULL-Semantik — 1 SYNCHRONISIERT,
+#: 0 OFFEN, 2 NICHT_SCHREIBBAR, NULL 'kein Aufnahmedatum, Flag irrele-
+#: vant'. Migrationstext: Initialbestand SYNCHRONISIERT wo aufgenommen
+#: NOT NULL (das historische Datum kam AUS der Datei), sonst NULL.
+_DATUM_SYNCHRO_SPALTEN_IMAGES: tuple[tuple[str, str], ...] = (
+    ("datum_synchro", "INTEGER"),
+)
+
+
+def _rueste_datum_synchro_nach(conn: sqlite3.Connection) -> None:
+    """#41 (Welle 6b, Teil B): images.datum_synchro datenerhaltend nach-
+
+    rüsten — #37-ALTER-Muster (PRAGMA-gated, idempotent; frische DBs
+    tragen die Spalte schon im CREATE). Die Migrations-Rückfüllung
+    läuft bewusst nur im frisch ge-ALTERten Zweig (Spalte brandneu ⇒
+    überall NULL): aufgenommen NOT NULL → SYNCHRONISIERT, sonst NULL
+    (Flag irrelevant). Keine Anfassung der Datums-WERTE (datenerhaltend);
+    zweite Läufe sehen die Spalte und tun nichts (idempotent).
+    """
+    vorhandene = {
+        zeile[1] for zeile in conn.execute("PRAGMA table_info(images)")
+    }
+    for name, typdefinition in _DATUM_SYNCHRO_SPALTEN_IMAGES:
+        if name not in vorhandene:
+            conn.execute(
+                f"ALTER TABLE images ADD COLUMN {name} {typdefinition}"
+            )
+            conn.execute(
+                "UPDATE images SET datum_synchro = CASE"
+                " WHEN aufgenommen IS NOT NULL THEN 1 ELSE NULL END"
             )
 
 
@@ -409,12 +448,20 @@ def ingest(
             alt = bestaand.get(path_rel)
             aktion = zwilling_aktion.get(path_rel)
             if alt is None:
+                # #41 Teil B: Neue Zeilen starten mit dem Flag im
+                # Historien-Sinn (Datum kam AUS der Datei → SYNCHRONI-
+                # SIERT); ohne Datum NULL (Flag irrelevant). Struktur-
+                # UPDATES andererseits fassen das Flag bewusst NICHT an
+                # (Datei→DB-Richtung; das Flag lebt in der DB→Datei-
+                # Richtung — UI-Edit/Nachtlauf).
                 conn.execute(
-                    "INSERT INTO images (path_rel, album, mtime, scanned_at,"
-                    " aufgenommen, has_jpg_zwilling) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO images (path_rel, album, mtime,"
+                    " scanned_at, aufgenommen, has_jpg_zwilling,"
+                    " datum_synchro) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (
                         path_rel, album, mtime, jetzt, aufnahme,
                         1 if aktion is not None else 0,
+                        SYNCHRONISIERT if aufnahme is not None else None,
                     ),
                 )
                 added += 1
@@ -615,7 +662,7 @@ def list_images_page(
     offset = (page - 1) * page_size
     zeilen = conn.execute(
         "SELECT i.path_rel, i.album, i.taken_at, i.aufgenommen,"
-        " i.has_jpg_zwilling FROM images i"
+        " i.has_jpg_zwilling, i.datum_synchro FROM images i"
         " WHERE i.album = ? AND i.deleted_at IS NULL" + filter_sql +
         " ORDER BY i.path_rel LIMIT ? OFFSET ?",
         (album, *filter_params, page_size, offset),
@@ -627,8 +674,8 @@ def list_images_page(
         "total": gesamt,
         "items": [
             {"path_rel": p, "album": a, "taken_at": t, "aufgenommen": auf,
-             "has_jpg_zwilling": zwilling}
-            for p, a, t, auf, zwilling in zeilen
+             "has_jpg_zwilling": zwilling, "datum_synchro": synchro}
+            for p, a, t, auf, zwilling, synchro in zeilen
         ],
     }
 
@@ -641,7 +688,7 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
     """
     zeile = conn.execute(
         "SELECT id, path_rel, album, taken_at, aufgenommen,"
-        " has_jpg_zwilling FROM images"
+        " has_jpg_zwilling, datum_synchro FROM images"
         " WHERE path_rel = ? AND deleted_at IS NULL",
         (path_rel,),
     ).fetchone()
@@ -657,6 +704,9 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
         # Flag die ANZEIGE auf den JPG-Zwilling (Studie und Wahl des
         # Ortes im bilddatei-Docstring).
         "has_jpg_zwilling": zeile[5],
+        # #41 Teil B: Datums-Sync-Flag ride along — Quelle des kleinen
+        # Indikators im Metadaten-Panel (viewer.js, md-datums-sync).
+        "datum_synchro": zeile[6],
     }
 
 
@@ -807,7 +857,7 @@ def list_all_images_page(
     zeilen = conn.execute(
         _quersicht_anfrage(
             "i.path_rel, i.album, i.taken_at, i.aufgenommen,"
-            " i.has_jpg_zwilling",
+            " i.has_jpg_zwilling, i.datum_synchro",
             filter_sql,
             abschluss=" ORDER BY i.album, i.path_rel LIMIT ? OFFSET ?",
         ),
@@ -850,8 +900,8 @@ def list_all_images_page(
         "total": gesamt,
         "items": [
             {"path_rel": p, "album": a, "taken_at": t, "aufgenommen": auf,
-             "has_jpg_zwilling": zwilling}
-            for p, a, t, auf, zwilling in zeilen
+             "has_jpg_zwilling": zwilling, "datum_synchro": synchro}
+            for p, a, t, auf, zwilling, synchro in zeilen
         ],
         "meta": {
             "modus": "quersicht",

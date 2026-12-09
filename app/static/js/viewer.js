@@ -78,6 +78,11 @@
     variante_jpg: "variante.jpg",
     variante_heic: "variante.heic",
     variante_abbrechen: "variante.abbrechen",
+    // #41 Teil B: kleiner Datums-Sync-Indikator im Metadaten-Panel
+    // (drei Flag-Zustände; NULL/kein Datum → Feld bleibt verborgen).
+    datumsync_synchronisiert: "datumsync.synchronisiert",
+    datumsync_offen: "datumsync.offen",
+    datumsync_nicht_schreibbar: "datumsync.nicht_schreibbar",
   };
 
   const TEXTE = new Proxy(Object.seal({}), {
@@ -166,6 +171,7 @@
     // TB-11a (#42): kleines Dauer-Select neben dem Slideshow-Knopf
     "auswahl-slideshow-dauer",
     "profil-info", "md-pfad", "md-album", "md-datum", "md-datum-edit", "md-orientierung",
+    "md-datums-sync", /* #41 Teil B: Datums-Sync-Indikator */
     "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
     "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
     "leerzustand-ok", "leerzustand-medien-hinweis",
@@ -664,6 +670,25 @@
 
   let dargestellterPfad = null;
 
+  /* #41 Teil B: der kleine Indikator an EINER Stelle (darstelleMeta-
+     daten + Erfolgs-Erneuerung des Datums-Edits rufen beide hier). */
+  function zeigeDatumSyncIndikator(flag) {
+    const feld = ELEMENT["md-datums-sync"];
+    if (!feld) return;
+    if (flag === 0) {
+      feld.textContent = TEXTE.datumsync_offen;
+      feld.hidden = false;
+    } else if (flag === 2) {
+      feld.textContent = TEXTE.datumsync_nicht_schreibbar;
+      feld.hidden = false;
+    } else if (flag === 1) {
+      feld.textContent = TEXTE.datumsync_synchronisiert;
+      feld.hidden = false;
+    } else {
+      feld.hidden = true;  // NULL/kein Datum: Flag irrelevant
+    }
+  }
+
   function darstelleMetadaten(item) {
     if (!item) { dargestellterPfad = null; return; }
     if (dargestellterPfad === item.path_rel) return; // kein Flackern beim Blättern
@@ -678,6 +703,12 @@
     ELEMENT["md-datum"].textContent = aufnahme
       ? String(aufnahme).replace("T", " ").slice(0, 16)
       : "-";
+    // #41 Teil B: Datums-Sync-Indikator — item.datum_synchro kommt aus
+    // den List-/Meta-Endpoints; NULL (kein Aufnahmedatum, Flag irrele-
+    // vant) und SYNCHRONISIERT bleiben bewusst still (minimalinvasiv),
+    // OFFEN/NICHT_SCHREIBBAR erklären menschlesbar, warum das Datum
+    // morgen im Nachtlauf wandert bzw. nie in diese Datei kann.
+    zeigeDatumSyncIndikator(item.datum_synchro);
     const wz = zustand.zustandProPfad.get(item.path_rel) || {};
     ELEMENT["md-favorit"].checked = !!wz.favorited;
     // Privat-Zustand: vom Bulk-Zustand (Initial), Rückfall: Sitzungs-Set.
@@ -799,6 +830,9 @@
       item.cache_buster = antwort.cache_buster;
       ELEMENT["bild-img"].src = bildUrl(item.path_rel, antwort.cache_buster);
       ELEMENT["md-datum"].textContent = antwort.applied;
+      /* #41 Teil B: der Edit IST der OFFEN-Moment — Indikator sofort
+         mitziehen (Backend hat im selben Tx das Flag gekippt). */
+      zeigeDatumSyncIndikator(0);
     } catch (fehler) {
       if (fehler.message === "401") return; // herichteAnmeldung regelt
       if (fehler.code) {

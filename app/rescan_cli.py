@@ -33,6 +33,8 @@ import sys
 from datetime import datetime, timezone
 
 from app.config import load_config
+from app.datum_sync import synchronisiere_aufnahmedaten
+from app.db import open_database
 from app.medienstamm import (
     Medienziele,
     guarded_rescan,
@@ -101,9 +103,31 @@ def naechtlicher_rescan(
             statistik = guarded_rescan(medienziele, "cli")
             if statistik is not None and stat_melder is not None:
                 stat_melder(statistik)
-        # #41 Teil B koppelt HIER seine Datums-Sync-Phase (DB→Datei) ein
-        # (separates GRÜN-Paar); ihr Zählerergebnis fließt über
-        # sync_ergebnis in die Berichtsfelder datume_*/datum_*.
+        # #41 Teil B: Datums-Sync-Phase (DB→Datei) NACH dem Ingest —
+        # dessen frische EXIF-Lesung hat DB.aufgenommen je aktuellen
+        # Stand (der mtime-Bump des UI-Edits öffnet das Lesegate); die
+        # DB ist Owner, der Dateischrieb ACKt nur gegen den DB-Wert.
+        # Fehler der PHASE (nicht je Datei — die zählt synchronisiere_
+        # aufnahmedaten selbst) sollen den Lauf nicht 'abgebrochen'
+        # machen: Warnung + leerer Sync-Stand → status 'mit_fehlern'.
+        if statistik is not None:
+            try:
+                conn = open_database(medienziele.db_path)
+                try:
+                    sync_ergebnis = synchronisiere_aufnahmedaten(
+                        conn, medienziele.media_path)
+                    conn.commit()
+                finally:
+                    conn.close()
+            except Exception as sync_bruch:  # noqa: BLE001 — Phasen-
+                # Fehler containment, Hauskanal als Bericht-Protokollpfad.
+                LOGGER.warning(
+                    "DATUM_SYNC_FEHLSCHLAG Phase gescheitert: %s: %s"
+                    " (Flags bleiben OFFEN; Wiederholung im naechsten"
+                    " Nachtlauf)",
+                    type(sync_bruch).__name__,
+                    sync_bruch,
+                )
     except Exception as abbruch:
         # Bericht-Pflicht GILT AUCH beim Crash (try/finally-Absicht #41):
         # status 'abgebrochen', Fehlerzeile mit Kontext, Ausnahme unten

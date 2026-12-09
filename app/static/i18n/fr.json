@@ -108,5 +108,10 @@
     "datume": "Écritures de date",
     "datum_nicht_schreibbar": "Date non inscriptible (PNG etc.)",
     "fehlerprotokoll": "Journal d'erreurs"
+  },
+  "datumsync": {
+    "synchronisiert": "Date synchronisée avec le fichier",
+    "offen": "Synchro de date en attente — la passe nocturne mettra le fichier à jour",
+    "nicht_schreibbar": "La date ne peut pas être enregistrée dans ce fichier (pas d'EXIF)"
   }
 }

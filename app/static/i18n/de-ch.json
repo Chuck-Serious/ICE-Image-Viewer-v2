@@ -108,5 +108,10 @@
     "datume": "Datumsschribige",
     "datum_nicht_schreibbar": "Datum nöd schriibbar (PNG u. ä.)",
     "fehlerprotokoll": "Fählerprotokoll"
+  },
+  "datumsync": {
+    "synchronisiert": "Datum isch mit de Datei abgliche",
+    "offen": "Datum-Sync offe — de Nachtlauf gliicht d'Datei ab",
+    "nicht_schreibbar": "Datum chan i därelle Datei nöd gspeicheret wärde (kai EXIF)"
   }
 }

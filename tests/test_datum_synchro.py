@@ -173,12 +173,12 @@ def test_whitelist_jpeg_heic_tiff_statisch():
 @pytest.fixture()
 def sync_conn(tmp_path):
     """DB + Medienstamm; gibt (conn, media_root) — Bilder die Tests
-    selbst per make_*_echt."""
-    media = tmp_path / "media"
-    media.mkdir()
+    selbst per make_*_echt (da mach_pathsichere Path-Args)."""
+    basis = tmp_path / "media"
+    basis.mkdir()
     conn = open_database(str(tmp_path / "viewer.sqlite3"))
     ensure_schema(conn)
-    yield SimpleNamespace(conn=conn, media_root=str(media))
+    yield SimpleNamespace(conn=conn, media_root=str(basis), basis=basis)
     conn.close()
 
 
@@ -209,7 +209,7 @@ def test_offen_jpeg_schreibt_in_die_datei_und_setzt_1(sync_conn,
         exif_ops, "set_datetime_original",
         lambda pfad, zeit: schriebe.append((pfad, zeit)))
 
-    make_jpeg_echt(sync_conn.media_root + "/Urlaub", "foto.jpg")
+    make_jpeg_echt(sync_conn.basis / "Urlaub", "foto.jpg")
     fuettere(sync_conn, "Urlaub/foto.jpg",
              aufgenommen="2024-06-01T08:30:00", flag=datum_sync.OFFEN)
 
@@ -239,8 +239,8 @@ def test_offen_png_wird_statisch_nicht_schreibbar(sync_conn, monkeypatch):
         exif_ops, "set_datetime_original",
         lambda pfad, zeit: rufe.append((pfad, zeit)))
 
-    make_png_echt(sync_conn.media_root + "/Urlaub", "grafik.png")
-    make_png_echt(sync_conn.media_root + "/Urlaub", "banner.png")
+    make_png_echt(sync_conn.basis / "Urlaub", "grafik.png")
+    make_png_echt(sync_conn.basis / "Urlaub", "banner.png")
     fuettere(sync_conn, "Urlaub/grafik.png",
              aufgenommen="2024-06-01T08:30:00", flag=datum_sync.OFFEN)
     fuettere(sync_conn, "Urlaub/banner.png",
@@ -272,7 +272,7 @@ def test_scheitern_laesst_offen_und_zaehlt_fehlergruppe(sync_conn,
 
     monkeypatch.setattr(exif_ops, "set_datetime_original", scheitert)
 
-    make_jpeg_echt(sync_conn.media_root + "/Urlaub", "schief.jpg")
+    make_jpeg_echt(sync_conn.basis / "Urlaub", "schief.jpg")
     fuettere(sync_conn, "Urlaub/schief.jpg",
              aufgenommen="2024-06-01T08:30:00", flag=datum_sync.OFFEN)
 
@@ -298,7 +298,7 @@ def test_heic_zwilling_bekommt_datum_mit(sync_conn, monkeypatch):
         exif_ops, "set_datetime_original",
         lambda pfad, zeit: schriebe.append((pfad, zeit)))
 
-    make_jpeg_echt(sync_conn.media_root + "/Urlaub", "iphone.jpg")
+    make_jpeg_echt(sync_conn.basis / "Urlaub", "iphone.jpg")
     fuettere(sync_conn, "Urlaub/iphone.heic",
              aufgenommen="2024-06-01T08:30:00",
              flag=datum_sync.OFFEN, zwilling=1)
@@ -328,6 +328,7 @@ def test_zwillingsschrieb_fehler_faellt_ins_fehlerkonto(sync_conn,
     monkeypatch.setattr(
         exif_ops, "set_datetime_original", schreibt_nur_primaer)
 
+    make_jpeg_echt(sync_conn.basis / "Urlaub", "iphone.jpg")  # Twin da
     fuettere(sync_conn, "Urlaub/iphone.heic",
              aufgenommen="2024-06-01T08:30:00",
              flag=datum_sync.OFFEN, zwilling=1)
@@ -354,14 +355,14 @@ def test_irrelevante_zeilen_bleiben_unberuehrt(sync_conn, monkeypatch):
         exif_ops, "set_datetime_original",
         lambda pfad, zeit: rufe.append(pfad))
 
-    make_jpeg_echt(sync_conn.media_root + "/Urlaub", "weg.jpg")
+    make_jpeg_echt(sync_conn.basis / "Urlaub", "weg.jpg")
     fuettere(sync_conn, "Urlaub/ohne_datum.jpg", aufgenommen=None, flag=None)
     fuettere(sync_conn, "Urlaub/schon_sync.jpg",
              aufgenommen="2024-06-01T08:30:00", flag=datum_sync.SYNCHRONISIERT)
     fuettere(sync_conn, "Urlaub/png_case.png",
              aufgenommen="2024-06-01T08:30:00",
              flag=datum_sync.NICHT_SCHREIBBAR)
-    fuettere(sync_conn, "Urlaub/weg.jpg",
+    fuettere(sync_conn, "Urlaub/weg_geloscht.jpg",
              aufgenommen="2024-06-01T08:30:00", flag=datum_sync.OFFEN,
              geloescht=True)
 
@@ -440,16 +441,15 @@ def exif_client(tmp_path):
             conn.execute(
                 "UPDATE images SET datum_synchro = 1, aufgenommen ="
                 " '2024-01-02T03:04:05'")
-            flags = {"edit_capture_date": 1}
-            spalten = ", ".join([
-                "download", "upload", "rotate", "mark_private",
-                "edit_description", "edit_capture_date"])
+            flag_namen = ("download", "upload", "rotate", "mark_private",
+                          "edit_description", "edit_capture_date")
+            werte = [1 if f == "edit_capture_date" else 0
+                     for f in flag_namen]
+            platzhalter = ", ".join("?" * len(flag_namen))
             cur = conn.execute(
-                f"INSERT INTO users (email, {spalten}, created_at)"
-                " VALUES ('markierer@example.org', ?, ?)",
-                (*[int(flags.get(f)) for f in (
-                    "download", "upload", "rotate", "mark_private",
-                    "edit_description", "edit_capture_date")],
+                f"INSERT INTO users (email, {', '.join(flag_namen)},"
+                " created_at) VALUES (?, " + platzhalter + ", ?)",
+                ("markierer@example.org", *werte,
                  "2026-12-09T00:00:00+00:00"),
             )
             moment = "2026-12-09T00:00:00+00:00"
@@ -516,34 +516,42 @@ def test_nachtlauf_syncs_phase_fliesst_in_den_bericht(tmp_path, monkeypatch):
     """Ende-zu-Ende: Ingest läuft, dann Sync-Phase — ein OFFEN-JPEG
     faktisch beschrieben (exiftool-Echtlauf), Bericht trägt
     datume_geschrieben=1 / fehler.datum_schreib=0; der PNG-Bruder geht
-    auf NICHT_SCHREIBBAR und erscheint als datum_nicht_schreibbar=1."""
+    auf NICHT_SCHREIBBAR und erscheint als datum_nicht_schreibbar=1.
+    Zeilen werden mit ihrem ECHTEN Datei-mtime gesät (Struktur-Update
+    des Ingest bleibt aus → aufgenommen-Seed überlebt; der EXIF-Wert in
+    der JPEG-Datei macht die Lesung konsistent)."""
+    import os as os_mod
+
     from app.nachtlauf import lese_bericht
+    from tests.catalog_testutil import setze_exif_datetime_original
 
     media = tmp_path / "media" / "Urlaub"
     media.mkdir(parents=True)
     jpg = make_jpeg_echt(media, "nachtfoto.jpg")
-    make_png_echt(media, "bildschirmfoto.png")
+    png = make_png_echt(media, "bildschirmfoto.png")
+    setze_exif_datetime_original(jpg, "2024:06:01 08:30:00")
     db_path = str(tmp_path / "viewer.sqlite3")
 
     # Vorbewohnende Zeilen im OFFEN-Stand (als hätte der UI-Edit gegriffen):
     conn = open_database(db_path)
     try:
         ensure_schema(conn)
-        for path_rel, datum in (("Urlaub/nachtfoto.jpg", "2024-06-01T08:30:00"),
-                                ("Urlaub/bildschirmfoto.png",
-                                 "2024-06-01T09:00:00")):
+        for datei, path_rel, datum in (
+                (jpg, "Urlaub/nachtfoto.jpg", "2024-06-01T08:30:00"),
+                (png, "Urlaub/bildschirmfoto.png", "2024-06-01T09:00:00")):
             conn.execute(
                 "INSERT INTO images (path_rel, album, aufgenommen,"
-                " datum_synchro, scanned_at)"
-                " VALUES (?, 'Urlaub', ?, 0, '2026-12-09T03:00:00+00:00')",
-                (path_rel, datum),
+                " datum_synchro, mtime, scanned_at)"
+                " VALUES (?, 'Urlaub', ?, 0, ?, '2026-12-09T03:00:00+00:00')",
+                (path_rel, datum, os_mod.stat(datei).st_mtime),
             )
         conn.commit()
     finally:
         conn.close()
 
-    naechtlicher_rescan(medienziele=__import__(
-        "app.medienstamm", fromlist=["Medienziele"]).Medienziele(
+    from app.medienstamm import Medienziele
+
+    naechtlicher_rescan(medienziele=Medienziele(
         media_path=str(tmp_path / "media"), db_path=db_path))
 
     conn = open_database(db_path)

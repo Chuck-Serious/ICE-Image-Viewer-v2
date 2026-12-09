@@ -44,6 +44,7 @@ from sqlite3 import Connection, Row
 
 from app import exif_ops
 from app.catalog import get_active_image
+from app.datum_sync import OFFEN
 from app.db import open_database
 from app.guards import require_flag
 from app.i18n import fehlertext
@@ -141,17 +142,34 @@ def _mutations_fehler_antwort(fehler: exif_ops.ExifMutationsFehler, path_rel: st
     )
 
 
-def _frische_mtime(conn: Connection, path_rel: str, datei: str) -> None:
+def _frische_mtime(conn: Connection, path_rel: str, datei: str, *,
+                   datum_offen: bool = False) -> None:
     """Hält images.mtime nach erfolgreicher Mutation aktuell.
 
     Nur ein UPDATE der mtime-Spalte: weder Insert noch Soft-Delete-Regeln
     von catalog werden beruehrt (die Datei ist unverändert dieselbe).
+
+    ``datum_offen`` (#41 Teil B): der capture-date-Pfad setzt in DEMSEL-
+    BEN UPDATE (also in derselben Tx — kein zweiter Commit dazwi-
+    schen) das Datums-Sync-Flag auf OFFEN — der Nachtlauf dreht die
+    Richtung DB→Datei wieder auf (OFFEN), wobei der Ingest des Nacht-
+    laufs dank mtime-Bump die frisch geschriebene Datei zuerst liest
+    (DB.aufgenommen wird je Dateistand) und der anschließende Sync-
+    Schrieb nur ACKt.
     """
     try:
         stand = os.stat(datei).st_mtime
     except OSError:
         return  # Datei zwischenzeitlich verschwunden – Index bleibt, Scan regelt
-    conn.execute("UPDATE images SET mtime = ? WHERE path_rel = ?", (stand, path_rel))
+
+    if datum_offen:
+        conn.execute(
+            "UPDATE images SET mtime = ?, datum_synchro = ?"
+            " WHERE path_rel = ?",
+            (stand, OFFEN, path_rel),
+        )
+    else:
+        conn.execute("UPDATE images SET mtime = ? WHERE path_rel = ?", (stand, path_rel))
     conn.commit()
 
 
@@ -218,7 +236,7 @@ def capture_date(
     except RuntimeError as fehler:
         raise HTTPException(status_code=500, detail=str(fehler)) from fehler
 
-    _frische_mtime(conn, path_rel, ziel)
+    _frische_mtime(conn, path_rel, ziel, datum_offen=True)
     return {
         "ok": True,
         "cache_buster": int(time.time()),
