@@ -1042,8 +1042,20 @@
   });
 
   // Browser-Konzept: Maus an Ober-/Unterkante beginnt das Aufziehen.
+  // User-Befund 09.12.: NUR über der PANELBREITE — dieselbe Formel wie
+  // .zone in viewer.css (min(100%, max(60%, 420px)), zentriert); außerhalb
+  // öffnen ausschließlich die Greifer. Bewusste Duplikat-Naht: Ändert die
+  // CSS-Zonenbreite, ist die Formel HIER MITZUPFLEGEN.
+  function zonenbandGrenzen() {
+    const vw = innerWidth;
+    const breite = Math.min(vw, Math.max(vw * 0.6, 420));
+    const links = (vw - breite) / 2;
+    return [links, links + breite];
+  }
   document.addEventListener("mousemove", (ereignis) => {
     if (matchMedia("(max-width: 720px)").matches) return;
+    const [von, bis] = zonenbandGrenzen();
+    if (ereignis.clientX < von || ereignis.clientX > bis) return;
     if (ereignis.clientY <= 6) oeffneZone("einstellungen");
     if (ereignis.clientY >= innerHeight - 6) oeffneZone("metadaten");
   });
@@ -1552,8 +1564,23 @@
     slideshowPlaneTakt(slideshowDauerMs());
   }
 
-  ELEMENT["knopf-slideshow"].addEventListener("click", () => {
-    slideshowLaeuft() ? stoppeSlideshow() : starteSlideshow();
+  // User-Befund 09.12.: Der Start legt SOFORT los — solange die
+  // Einstellungen-Zone offen war, hielt sollLaufen() die Schau dauerhaft
+  // an und es brauchte den zusätzlichen OK-Klick. Der Start-Klick zieht
+  // offene Zonen SELBST zu (klassische Schließen-Naht, committiert
+  // Entwürfe) und startet DANACH: ein Klick, keine Extra-OK-Hürde.
+  ELEMENT["knopf-slideshow"].addEventListener("click", async () => {
+    if (slideshowLaeuft()) {
+      stoppeSlideshow();
+      return;
+    }
+    if (document.body.classList.contains("offen-metadaten")) {
+      await schliesseZone("metadaten");
+    }
+    if (document.body.classList.contains("offen-einstellungen")) {
+      await schliesseZone("einstellungen");
+    }
+    starteSlideshow();
   });
 
   function beschrifteSlideshow() {
