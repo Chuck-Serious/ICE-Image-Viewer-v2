@@ -48,7 +48,12 @@ def test_guarded_rescan_ingestet_und_loggt_statistik(kleine_welt, caplog):
     Logger ice.resilienz — Format (Keyword-Paare) unverändert."""
     with caplog.at_level(logging.INFO, logger="ice.resilienz"):
         statistik = guarded_rescan(kleine_welt, "watcher")
-    assert statistik == {"added": 2, "updated": 0, "deleted_soft": 0}
+    assert statistik == {
+        "added": 2, "updated": 0, "deleted_soft": 0,
+        "zwillinge_konvertiert": 0,
+        "zwillinge_registriert": 0,
+        "zwillinge_fehler": 0,
+    }
     treffer = [r for r in caplog.records if "RESCAN_STATISTIK" in r.getMessage()]
     assert treffer, "RESCAN_STATISTIK-Logzeile fehlt"
     zeile = treffer[0].getMessage()
@@ -71,8 +76,18 @@ def test_guarded_rescan_idempotent_zweiter_lauf_leer(kleine_welt):
     idempotent) — der Kern dupliziert die Ingest-Logik nicht."""
     erste = guarded_rescan(kleine_welt, "serve")
     zweite = guarded_rescan(kleine_welt, "serve")
-    assert erste == {"added": 2, "updated": 0, "deleted_soft": 0}
-    assert zweite == {"added": 0, "updated": 0, "deleted_soft": 0}
+    assert erste == {
+        "added": 2, "updated": 0, "deleted_soft": 0,
+        "zwillinge_konvertiert": 0,
+        "zwillinge_registriert": 0,
+        "zwillinge_fehler": 0,
+    }
+    assert zweite == {
+        "added": 0, "updated": 0, "deleted_soft": 0,
+        "zwillinge_konvertiert": 0,
+        "zwillinge_registriert": 0,
+        "zwillinge_fehler": 0,
+    }
 
 
 def test_guarded_rescan_skip_fehlender_stamm(kleine_welt, caplog):

@@ -313,12 +313,27 @@ def test_rescan_statistik_erster_und_zweiter_lauf(api_env):
     """POST /api/admin/rescan: sync, Zaehlungen korrekt; zweiter Lauf alles 0."""
     client, root = api_env
     erste = client.post("/api/admin/rescan").json()
-    assert erste == {"added": 6, "updated": 0, "deleted_soft": 0}
+    assert erste == {
+        "added": 6, "updated": 0, "deleted_soft": 0,
+        "zwillinge_konvertiert": 0,
+        "zwillinge_registriert": 0,
+        "zwillinge_fehler": 0,
+    }
 
     zweite = client.post("/api/admin/rescan").json()
-    assert zweite == {"added": 0, "updated": 0, "deleted_soft": 0}
+    assert zweite == {
+        "added": 0, "updated": 0, "deleted_soft": 0,
+        "zwillinge_konvertiert": 0,
+        "zwillinge_registriert": 0,
+        "zwillinge_fehler": 0,
+    }
 
     make_jpg(root / "Neu", "bonus.webp")
     (root / "Familie" / "f00.png").unlink()
     dritte = client.post("/api/admin/rescan").json()
-    assert dritte == {"added": 1, "updated": 0, "deleted_soft": 1}
+    assert dritte == {
+        "added": 1, "updated": 0, "deleted_soft": 1,
+        "zwillinge_konvertiert": 0,
+        "zwillinge_registriert": 0,
+        "zwillinge_fehler": 0,
+    }

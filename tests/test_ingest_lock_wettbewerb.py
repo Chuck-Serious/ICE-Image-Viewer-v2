@@ -85,14 +85,24 @@ def test_statistik_zaehlt_ueber_den_gesamten_lauf_und_batchgrenzen():
     conn = sqlite3.connect(":memory:")
     try:
         statistik = ingest(pfade, conn)
-        assert statistik == {"added": 400, "updated": 0, "deleted_soft": 0}
+        assert statistik == {
+            "added": 400, "updated": 0, "deleted_soft": 0,
+            "zwillinge_konvertiert": 0,
+            "zwillinge_registriert": 0,
+            "zwillinge_fehler": 0,
+        }
         bestand = conn.execute(
             "SELECT COUNT(*), COUNT(DISTINCT path_rel) FROM images"
         ).fetchone()
         assert bestand == (400, 400)
 
         statistik_zwei = ingest(pfade, conn)
-        assert statistik_zwei == {"added": 0, "updated": 0, "deleted_soft": 0}
+        assert statistik_zwei == {
+            "added": 0, "updated": 0, "deleted_soft": 0,
+            "zwillinge_konvertiert": 0,
+            "zwillinge_registriert": 0,
+            "zwillinge_fehler": 0,
+        }
         bestand_zwei = conn.execute(
             "SELECT COUNT(*), COUNT(DISTINCT path_rel) FROM images"
         ).fetchone()
@@ -210,7 +220,12 @@ def test_dual_writer_probe_bulk_ingest_neben_seen_writes(tmp_path):
     # 200er Alt-Kohorte wird vom Scannen der NEU-Pfade weich gelöscht
     # (Soft-Delete-Kontrakt, TB-4) — deleted_soft zählt sie mit:
     statistik = ingest_ergebnis[0]
-    assert statistik == {"added": 5000, "updated": 0, "deleted_soft": 200}
+    assert statistik == {
+        "added": 5000, "updated": 0, "deleted_soft": 200,
+        "zwillinge_konvertiert": 0,
+        "zwillinge_registriert": 0,
+        "zwillinge_fehler": 0,
+    }
 
     # Überlappungsnagel: ein seen-Commit liegt INNERHALB des Ingest-
     # fensters — nur mit stückweisem Committen möglich.

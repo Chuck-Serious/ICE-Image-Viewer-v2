@@ -98,7 +98,12 @@ def test_kleinscan_ingestet_statistik_und_idempotent(bilde_fixture, capsys):
                                 db_path=str(db_path)),
         stat_melder=stats_runs.append)
     assert exit1 == 0
-    assert stats_runs == [{"added": 3, "updated": 0, "deleted_soft": 0}]
+    assert stats_runs == [{
+        "added": 3, "updated": 0, "deleted_soft": 0,
+        "zwillinge_konvertiert": 0,
+        "zwillinge_registriert": 0,
+        "zwillinge_fehler": 0,
+    }]
 
     conn = open_database(str(db_path))
     vorhanden = {row[0] for row in conn.execute("SELECT path_rel FROM images")}
@@ -111,7 +116,12 @@ def test_kleinscan_ingestet_statistik_und_idempotent(bilde_fixture, capsys):
                                 db_path=str(db_path)),
         stat_melder=stats_runs.append)
     assert exit2 == 0
-    assert stats_runs[-1] == {"added": 0, "updated": 0, "deleted_soft": 0}
+    assert stats_runs[-1] == {
+        "added": 0, "updated": 0, "deleted_soft": 0,
+        "zwillinge_konvertiert": 0,
+        "zwillinge_registriert": 0,
+        "zwillinge_fehler": 0,
+    }
 
 
 def test_statistik_im_log_rescan(caplog, bilde_fixture):

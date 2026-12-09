@@ -132,7 +132,12 @@ def test_ingest_ist_idempotent_keine_duplikate_keine_aenderung(bilder_stamm):
             statistik2 = ingest(scan, conn, root=str(bilder_stamm))
             conn.commit()
 
-            assert statistik2 == {"added": 0, "updated": 0, "deleted_soft": 0}
+            assert statistik2 == {
+                "added": 0, "updated": 0, "deleted_soft": 0,
+                "zwillinge_konvertiert": 0,
+                "zwillinge_registriert": 0,
+                "zwillinge_fehler": 0,
+            }
             assert _alle_zeilen(conn) == snapshot
         finally:
             conn.close()
