@@ -150,11 +150,17 @@ def guarded_rescan(ziele: Medienziele, herkunft: str) -> dict[str, int] | None:
 
     RESCAN_LOGGER.info(
         "RESCAN_STATISTIK %s fertig: added=%d updated=%d deleted_soft=%d"
-        " Medienpfad=%s",
+        " zwillinge_konvertiert=%d zwillinge_registriert=%d"
+        " zwillinge_fehler=%d Medienpfad=%s",
         _KONTEXT_LABEL[herkunft],
         statistik["added"],
         statistik["updated"],
         statistik["deleted_soft"],
+        # .get mit Neutralwert: die Zähler sind ein #40-Zuwachs; ältere
+        # Stub-Statistiken (Tests) sprechen den alten Vertrag und zählen 0.
+        statistik.get("zwillinge_konvertiert", 0),
+        statistik.get("zwillinge_registriert", 0),
+        statistik.get("zwillinge_fehler", 0),
         ziele.media_path,
     )
     _merke_statistik(statistik, herkunft)
@@ -183,6 +189,11 @@ def _merke_statistik(statistik: dict[str, int], herkunft: str) -> None:
         "added": statistik["added"],
         "updated": statistik["updated"],
         "deleted_soft": statistik["deleted_soft"],
+        # #40: Zwillings-Zaehler für den Nachtbericht (#41) im Cache mit:
+        # .get+Neutralwert, damit ältere 3er-Stub-Shapes unverändert cachen.
+        "zwillinge_konvertiert": statistik.get("zwillinge_konvertiert", 0),
+        "zwillinge_registriert": statistik.get("zwillinge_registriert", 0),
+        "zwillinge_fehler": statistik.get("zwillinge_fehler", 0),
         "herkunft": herkunft,
         "zeitpunkt": datetime.now(timezone.utc).isoformat(),
     }

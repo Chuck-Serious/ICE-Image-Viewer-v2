@@ -312,21 +312,46 @@ def test_idempotenz_zweiter_durchlauf_zaehler_auf_null(heic_stamm):
 # ------------------------------------------------ Rescan-Statistik-Druckleitung
 
 
-def test_rescan_statistik_reicht_zwilling_zaehler_durch(heic_stamm, caplog):
+def test_rescan_statistik_reicht_zwilling_zaehler_durch(heic_stamm, tmp_path):
     """Zähler kw sauber durchgereicht: RESCAN_STATISTIK-Logzeile und der
-    App-nahe Cache (Nachtbericht-Konsum #41) führen zwillinge_*."""
-    from app.medienstamm import Medienziele, letzte_rescan_statistik
+    App-nahe Cache (Nachtbericht-Konsum #41) führen zwillinge_*.
+
+    Log-Nagel im test_resilienz_protokoll-Muster (Stream-Swap am
+    EIGENEN Handler statt caplog): der Aufnutzer setzt propagate=False
+    global — andere Tests dürfen die Erfassung nicht kippen."""
+    from app.medienstamm import (
+        Medienziele,
+        RESCAN_LOGGER,
+        letzte_rescan_statistik,
+        rueste_resilienz_protokoll_auf,
+    )
     from app.rescan_cli import naechtlicher_rescan
 
-    db_path = heic_stamm.parent / "viewer.sqlite3"
-    gesehene_statistiken: list[dict] = []
-    with caplog.at_level("INFO", logger="ice.resilienz"):
+    rueste_resilienz_protokoll_auf()
+    from app.medienstamm import _ResilienzStreamHandler
+
+    handler = next(
+        h for h in RESCAN_LOGGER.handlers
+        if isinstance(h, _ResilienzStreamHandler)
+    )
+
+    import io
+
+    puffer = io.StringIO()
+    urspruenglich_stream = handler.stream
+    handler.stream = puffer
+    try:
+        db_path = tmp_path / "viewer.sqlite3"
+        gesehene_statistiken: list[dict] = []
         exit_code = naechtlicher_rescan(
             medienziele=Medienziele(
                 media_path=str(heic_stamm), db_path=str(db_path)
             ),
             stat_melder=gesehene_statistiken.append,
         )
+    finally:
+        handler.stream = urspruenglich_stream
+
     assert exit_code == 0
     assert gesehene_statistiken == [{
         "added": 1, "updated": 0, "deleted_soft": 0,
@@ -342,8 +367,8 @@ def test_rescan_statistik_reicht_zwilling_zaehler_durch(heic_stamm, caplog):
     assert snapshot["zwillinge_fehler"] == 0
 
     zeilen = [
-        r.getMessage() for r in caplog.records
-        if "RESCAN_STATISTIK" in r.getMessage()
+        zeile for zeile in puffer.getvalue().splitlines()
+        if "RESCAN_STATISTIK" in zeile
     ]
     assert zeilen, "RESCAN_STATISTIK-Logzeile fehlt"
     zeile = zeilen[0]

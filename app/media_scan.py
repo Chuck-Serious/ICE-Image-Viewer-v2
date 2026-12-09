@@ -18,7 +18,12 @@ Verzeichnisnamen.
 import os
 
 #: Zulaessige Foto-Extensions laut SPEC 3.1 ("nur Fotos"), kleingeschrieben.
-_IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp"})
+#: #40 (Welle 6b, Block 3): .heic/.heif kam dazu — die iPhone-Imports
+#: muessen in den Scan/Ingest gelangen, damit der Nachtlauf die
+#: HEIC-JPG-Zwillings-Pipeline (app/heic_zwilling.py) fahren kann.
+_IMAGE_EXTENSIONS = frozenset({
+    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif",
+})
 
 #: Pseudoalbum fuer Dateien direkt im Bildstamm (siehe Modul-Docstring).
 ROOT_ALBUM = "#root"

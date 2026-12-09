@@ -14,6 +14,14 @@ import sqlite3
 from datetime import datetime, timezone
 
 from app.exif_ops import exiftool_da, get_datetime_original
+from app.heic_zwilling import (
+    ZWILLING_SUFFIX,
+    bilde_zwilling_index,
+    ist_heic,
+    konvertiere_zu_jpg,
+    uebernimme_datetime_original,
+    zwilling_schluessel,
+)
 from app.media_scan import album_of
 from app.views_state import ensure_views_schema
 
@@ -38,6 +46,7 @@ CREATE TABLE IF NOT EXISTS images (
     mtime       REAL,
     taken_at    TEXT,
     aufgenommen  TEXT,
+    has_jpg_zwilling INTEGER NOT NULL DEFAULT 0,
     scanned_at  TEXT,
     deleted_at  TEXT
 );
@@ -77,6 +86,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_SQL)
     conn.execute("DROP INDEX IF EXISTS idx_images_album")
     _rueste_aufgenommen_nach(conn)
+    _rueste_has_jpg_zwilling_nach(conn)
 
 
 #: TB-7b (#37): Spalten-Nachruestung der images-Tabelle, Format wie in
@@ -85,6 +95,18 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 #: kein EXIF-Wert (PNG ohne EXIF bleibt legitim, Anzeige '-').
 _AUFNAHME_SPALTEN_IMAGES: tuple[tuple[str, str], ...] = (
     ("aufgenommen", "TEXT"),
+)
+
+
+#: #40 (Welle 6b, Block 3): Spalten-Nachruestung der images-Tabelle,
+#: Format wie in app/schema.py (_NACHTRAEGLICHE_SPALTEN): (Spaltenname,
+#: SQL-Typdefinition). Semantik: HEIC-JPG-Zwilling bestandsgleich
+#: neben dem Original (Ticket-Entscheid Modell A); 0 = keins bekannt,
+#: 1 = Zwilling vorhanden (Bestandspaare registriert, Nachtlauf hat
+#: konvertiert). Kein Bezug aufs Dateisystem in der Migration — der
+#: Nachtlauf registriert/converte beim nächsten Rescan selbst.
+_ZWILLING_SPALTEN_IMAGES: tuple[tuple[str, str], ...] = (
+    ("has_jpg_zwilling", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
@@ -98,6 +120,23 @@ def _rueste_aufgenommen_nach(conn: sqlite3.Connection) -> None:
         zeile[1] for zeile in conn.execute("PRAGMA table_info(images)")
     }
     for name, typdefinition in _AUFNAHME_SPALTEN_IMAGES:
+        if name not in vorhandene:
+            conn.execute(
+                f"ALTER TABLE images ADD COLUMN {name} {typdefinition}"
+            )
+
+
+def _rueste_has_jpg_zwilling_nach(conn: sqlite3.Connection) -> None:
+    """#40 (Welle 6b, Block 3): images.has_jpg_zwilling nachruesten.
+
+    Datenerhaltend/idempotent per PRAGMA table_info — exakt das
+    #37-Muster (_rueste_aufgenommen_nach); frische Datenbanken tragen
+    die Spalte schon im CREATE oben, hier bleibt der Lauf wirkungslos.
+    """
+    vorhandene = {
+        zeile[1] for zeile in conn.execute("PRAGMA table_info(images)")
+    }
+    for name, typdefinition in _ZWILLING_SPALTEN_IMAGES:
         if name not in vorhandene:
             conn.execute(
                 f"ALTER TABLE images ADD COLUMN {name} {typdefinition}"
@@ -166,6 +205,15 @@ def ingest(
     Die Statistik (added/updated/deleted_soft) zählt WEITERHIN über den
     GESAMTen Lauf — die Batch-Grenzen sind beobachtbar UNSICHTBAR
     (Idempotenz-Kontrakte TB-4, Dubletten-Abwehr Befund 2026-12-09).
+
+    #40 (Welle 6b, Block 3) — HEIC-JPG-Zwillings-Pipeline: In derselben
+    Zwei-Phasen-Struktur läuft zusätzlich Phase 1b (Konvertierung/
+    Erkennung in der LESERPHASE, Flag-Schreibung in der SCHREIBPHASE,
+    siehe app/heic_zwilling). Die Rückgabe führt die drei neuen Zähler
+    zwillinge_konvertiert/zwillinge_registriert/zwillinge_fehler mit —
+    sie zählen ebenfalls über den Gesamten Lauf und werden über den
+    Statistik-Pfad (RESCAN_STATISTIK / Prozess-Cache) für den
+    Nachtbericht (#41) durchgereicht. Ohne root ruht die Pipeline.
     """
     ensure_schema(conn)
     jetzt = _jetzt_iso()
@@ -177,7 +225,8 @@ def ingest(
     bestaand: dict[str, tuple] = {
         zeile[0]: zeile[1:]
         for zeile in conn.execute(
-            "SELECT path_rel, album, mtime, deleted_at, aufgenommen FROM images"
+            "SELECT path_rel, album, mtime, deleted_at, aufgenommen,"
+            " has_jpg_zwilling FROM images"
         )
     }
 
@@ -212,6 +261,62 @@ def ingest(
             aufnahme = _lese_aufnahme(datei)
         verarbeitet[path_rel] = (album, mtime, aufnahme)
 
+    # ── Phase 1b: HEIC-JPG-Zwillings-Pipeline (#40) — schweres Dekodie-
+    # ren/Encodieren wie die exiftool-Lesung bewusst AUSSERHALB jeglicher
+    # Schreibtx (Phasenvertrag #43a bleibt unangetastet). Ohne root (nur
+    # Pfadsignatur) gibt es keine Dateiarbeit: Pipeline stillgelegt.
+    #
+    # - Bestands-Paar befindet sich im Scan (case-insensitive, .jpg/.jpeg):
+    #   nur REGISTRIEREN (Flag in der Schreibphase), Zähler
+    #   zwillinge_registriert — die JPG-Datei wird NICHT angefasst.
+    # - HEIC ohne Zwilling: Konvertierung mit pillow-heif (bindend, im
+    #   Python-Prozess), Zwilling MIT DEMSELBEN Basisnamen (.jpg) NEBEN
+    #   dem Original; DateTimeOriginal des HEIC wandert per exiftool in
+    #   den Zwilling (Koppel Datumssync #41) — das Datum wird hierfür
+    #   bewusst JEDEM Konvertierer frisch gelesen, unabhängig vom
+    #   lies_aufnahme-Gate (das nur bei neu/ändert/NULL öffnet).
+    # - MISSERFOLG (Korruption, exiftool-Ausfall): Zähler
+    #   zwillinge_fehler, der Scan-Durchlauf läuft NORMAL weiter — ein
+    #   einzelner Fehler killt den Lauf nicht (Ticket-Point c). Halbgare
+    #   Zwillingsziele räumt der Konvertierer selbst ab.
+    #
+    # Der neu geschriebene Zwilling landet erst beim NÄCHSTEN physischen
+    # Scan (nächster Nachtlauf) als regulärer Katalogzutritt — dieser
+    # Lauf ingestet nur das HEIC selbst. Damit bleibt der Ingest strikt
+    # idempotent RÜCKGESPIELT auf seinen Aufruf: derselbe scan_result
+    # liefert dieselben Zeilen, nichts wird weichgelöscht.
+    zwilling_statistik = {
+        "zwillinge_konvertiert": 0,
+        "zwillinge_registriert": 0,
+        "zwillinge_fehler": 0,
+    }
+    zwilling_aktion: dict[str, str] = {}  # path_rel -> konvertiert/registriert
+    if root is not None:
+        zwilling_index = bilde_zwilling_index(eindeutig)
+        for path_rel in eindeutig:
+            if not ist_heic(path_rel):
+                continue
+            alt_zeile = bestaand.get(path_rel)
+            if alt_zeile is not None and alt_zeile[4] == 1:
+                continue  # Flag steht: registriert/konvertiert — still.
+            zwilling = zwilling_index.get(zwilling_schluessel(path_rel))
+            if zwilling is not None:
+                zwilling_aktion[path_rel] = "registriert"
+                zwilling_statistik["zwillinge_registriert"] += 1
+                continue
+            datei = os.path.join(root, *path_rel.split("/"))
+            ziel = os.path.splitext(datei)[0] + ZWILLING_SUFFIX
+            try:
+                aufnahme_zwilling = _lese_aufnahme(datei)
+                konvertiere_zu_jpg(datei, ziel)
+                if aufnahme_zwilling is not None:
+                    uebernimme_datetime_original(ziel, aufnahme_zwilling)
+            except Exception:
+                zwilling_statistik["zwillinge_fehler"] += 1
+                continue
+            zwilling_aktion[path_rel] = "konvertiert"
+            zwilling_statistik["zwillinge_konvertiert"] += 1
+
     # ── Phase 2: Schreibphase je Batch — BEGIN IMMEDIATE am Batch-Start,
     # Commit je INGEST_BATCH_GROESSE Einträgen; Statistik über den Lauf.
     def _batch_beginn() -> None:
@@ -228,15 +333,19 @@ def ingest(
         for bearbeitet, path_rel in enumerate(verarbeitet, start=1):
             album, mtime, aufnahme = verarbeitet[path_rel]
             alt = bestaand.get(path_rel)
+            aktion = zwilling_aktion.get(path_rel)
             if alt is None:
                 conn.execute(
                     "INSERT INTO images (path_rel, album, mtime, scanned_at,"
-                    " aufgenommen) VALUES (?, ?, ?, ?, ?)",
-                    (path_rel, album, mtime, jetzt, aufnahme),
+                    " aufgenommen, has_jpg_zwilling) VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        path_rel, album, mtime, jetzt, aufnahme,
+                        1 if aktion is not None else 0,
+                    ),
                 )
                 added += 1
             else:
-                album_alt, mtime_alt, deleted_alt, aufnahme_alt = alt
+                album_alt, mtime_alt, deleted_alt, aufnahme_alt, flag_alt = alt
                 if (
                     album_alt != album
                     or mtime != mtime_alt
@@ -256,6 +365,14 @@ def ingest(
                     conn.execute(
                         "UPDATE images SET aufgenommen = ? WHERE path_rel = ?",
                         (aufnahme, path_rel),
+                    )
+                if aktion is not None and flag_alt != 1:
+                    # #40: Flag-Flip in der Schreibphase (Micro-DML im
+                    # Batch-Kreis wie jede andere Schreibung hier).
+                    conn.execute(
+                        "UPDATE images SET has_jpg_zwilling = 1"
+                        " WHERE path_rel = ?",
+                        (path_rel,),
                     )
             if bearbeitet % INGEST_BATCH_GROESSE == 0:
                 conn.commit()
@@ -284,7 +401,12 @@ def ingest(
             pass
         raise
 
-    return {"added": added, "updated": updated, "deleted_soft": deleted_soft}
+    return {
+        "added": added,
+        "updated": updated,
+        "deleted_soft": deleted_soft,
+        **zwilling_statistik,
+    }
 
 
 def soft_delete_pfad(conn: sqlite3.Connection, path_rel: str) -> bool:
