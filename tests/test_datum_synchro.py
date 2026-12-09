@@ -344,6 +344,43 @@ def test_zwillingsschrieb_fehler_faellt_ins_fehlerkonto(sync_conn,
     assert flag == datum_sync.SYNCHRONISIERT
 
 
+def test_ack_commits_passieren_in_der_funktion_frische_verbindung_sieht_flags(
+        sync_conn, monkeypatch):
+    """#43a Commit-Bescheid (gegenüber Erststand GEÄNDERT): die Sync-
+    Funktion committet ihre ACK-Batches SELBST (conn.commit() am Ende
+    jedes schreibe_ack_batch) — eine FRISCHE Verbindung sieht die
+    SYNCHRONISIERT-Flags OHNE jeden Rufender-Commit; mit 300 OFFEN-
+    Zeilen wird die Batchgrenze (SYNC_ACK_BATCH_GROESSE = 128) bewusst
+    mehrfach übertreten."""
+    from app import datum_sync
+
+    monkeypatch.setattr(
+        exif_ops, "set_datetime_original", lambda pfad, zeit: None)
+
+    pfade = [f"Welle/f{n:04d}.jpg" for n in range(300)]
+    for pfad in pfade:
+        fuettere(sync_conn, pfad, aufgenommen="2024-06-01T08:30:00",
+                 flag=datum_sync.OFFEN)
+
+    ergebnis = datum_sync.synchronisiere_aufnahmedaten(
+        sync_conn.conn, sync_conn.media_root)
+
+    assert ergebnis["datume_geschrieben"] == 300
+    # Frische Verbindung = Plattenspiegel: Funktion hat selbst committet.
+    frisch = open_database(str(sync_conn.basis.parent / "viewer.sqlite3"))
+    try:
+        gezaehlt = frisch.execute(
+            "SELECT"
+            " SUM(datum_synchro = ?),"   # SYNCHRONISIERT
+            " SUM(datum_synchro = ?)"    # OFFEN geblieben
+            " FROM images",
+            (datum_sync.SYNCHRONISIERT, datum_sync.OFFEN),
+        ).fetchone()
+    finally:
+        frisch.close()
+    assert gezaehlt == (300, 0)
+
+
 def test_irrelevante_zeilen_bleiben_unberuehrt(sync_conn, monkeypatch):
     """NULL-Datum, SYNCHRONISIERT, NICHT_SCHREIBBAR, weich gelöscht —
     keiner davon kostet einen Schreibversuch; auch Flag NULL (kein

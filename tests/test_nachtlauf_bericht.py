@@ -204,6 +204,127 @@ def test_fehlerprotokoll_sammelt_resilienz_warnings_im_run(
     assert datetime.fromisoformat(eintrag["zeit"]).tzinfo is not None
 
 
+# ─── Merge-Review #41, Blocker 1+2: Sync-Phase ↔ Bericht-Protokoll ───
+
+
+@pytest.fixture()
+def sync_feld(nachtfeld):
+    """nachtfeld + EINE OFFEN-DB-Zeile mit Aufnahmedatum: die Sync-Phase
+    hat Arbeit (probiert, die Datei zu beschreiben). Bewusst auf einem
+    ECHTEN Scan-Pfad ('Urlaub/b.jpg') und mit dortiger mtime — der Ingest
+    des Laufs bleibt strukturell stumm (gleiches Album, gleiche mtime,
+    Datum vorhanden), die Zeile überlebt aktiv und OFFEN."""
+    conn = sqlite3.connect(nachtfeld.db_path)
+    try:
+        from app.catalog import ensure_schema
+
+        ensure_schema(conn)
+        import os
+
+        b_mtime = os.stat(os.path.join(nachtfeld.media_path, "Urlaub",
+                                       "b.jpg")).st_mtime
+        conn.execute(
+            "INSERT INTO images (path_rel, album, aufgenommen,"
+            " datum_synchro, mtime, scanned_at)"
+            " VALUES ('Urlaub/b.jpg', 'Urlaub',"
+            " '2024-06-01T08:30:00', 0, ?, '2026-12-09T03:00:00+00:00')",
+            (b_mtime,))
+        conn.commit()
+    finally:
+        conn.close()
+    return nachtfeld
+
+
+def test_je_datei_sync_warnung_landet_im_bericht_protokoll(
+        sync_feld, monkeypatch):
+    """Blocker 1 (Reviewer-Probe): scheitert EIN je-Datei-Schrieb der
+    Sync-Phase (readonly/exiftool-Schock), muss die DATUM_SCHREIB_FEHLT-
+    Warnung im Bericht-Fehlerprotokoll erscheinen — die Sync-Phase läuft
+    INNERHALB des `with protokoll`-Blocks, damit der Sammler sie mitfasst
+    und das Panel-`details` bei Sync-Fehlern gefüllt ist (vor dem Fix
+    endete der Protokoll-Block vor der Sync-Phase → Probe zeigte
+    datum_fehler=1 bei LEEREM Protokoll)."""
+    from app import exif_ops
+    from app.exif_ops import CODE_MEDIUM_READONLY, ExifMutationsFehler
+
+    def scheitert(pfad, zeit):
+        raise ExifMutationsFehler(CODE_MEDIUM_READONLY, "Kein Schreibrecht",
+                                  pfad)
+
+    monkeypatch.setattr(exif_ops, "set_datetime_original", scheitert)
+
+    naechtlicher_rescan(medienziele=sync_feld)
+    bericht = lade_bericht(sync_feld.db_path)
+
+    assert bericht["fehler"]["datum_schreib"] == 1
+    warnzeilen = [z for z in bericht["fehlerprotokoll"]
+                  if "DATUM_SCHREIB_FEHLT" in z["text"]]
+    assert warnzeilen, (
+        "je-Datei-Sync-Warnung erreichte das Bericht-Fehlerprotokoll "
+        "NICHT — Sync-Phase läuft offenbar am Protokoll-Handler vorbei."
+    )
+    assert warnzeilen[0]["ebene"] == "WARNING"
+    assert datetime.fromisoformat(warnzeilen[0]["zeit"]).tzinfo is not None
+    assert bericht["status"] == "mit_fehlern"
+
+
+def _phasen_bock(monkeypatch):
+    """Sync-Phase komplett zum Einsturz bringen (Monkeypatch am
+    rescan_cli-Import, genau wie der Phasen-Containment sie fängt)."""
+    from app import rescan_cli
+
+    def explodiert(conn, media_root):
+        raise RuntimeError("Sync-Phasen-Bock")
+
+    monkeypatch.setattr(rescan_cli, "synchronisiere_aufnahmedaten",
+                        explodiert)
+
+
+def test_sync_phasen_crash_hebt_status_ehrlich_auf_mit_fehlern(
+        nachtfeld, monkeypatch):
+    """Blocker 2a: crashed die Sync-Phase GANZ (Phasen-Ausnahme), darf
+    der Bericht NICHT 'ok' sagen — status 'mit_fehlern' UND das
+    dedizierte Boolesch-Feld sync_phase_gebrochen=true. Bewusste
+    Kennzahl-Wahl: der Phasen-Crash wird NICHT in fehler.datum_schreib
+    gepatscht (das zählt ehrlich je-Datei-Schreibfehler) — eigenes
+    Boolesch-Feld plus Status-Hebung statt verfälschter Zählweise."""
+    _phasen_bock(monkeypatch)
+
+    # Phasen-Containment: der Lauf bleibt exit-ehrlich (kein Abbruch nach
+    # außen, ADR-0011-Exitvertrag), berichtet aber ehrlich 'mit_fehlern':
+    assert naechtlicher_rescan(medienziele=nachtfeld) == 0
+    bericht = lade_bericht(nachtfeld.db_path)
+
+    assert bericht["status"] == "mit_fehlern"
+    assert bericht["sync_phase_gebrochen"] is True
+    assert bericht["datume_geschrieben"] == 0
+    # NICHT ins je-Datei-Konto gepatscht (Phase ≠ Einzelschrieb):
+    assert bericht["fehler"]["datum_schreib"] == 0
+
+
+def test_sync_phasen_crash_warnt_mit_iso_zeitstempel_im_protokoll(
+        nachtfeld, monkeypatch):
+    """Blocker 2b: die Phasenwarnung DATUM_SYNC_FEHLSCHLAG erreicht (via
+    ice.resilienz, im `with protokoll`-Fenster) das Bericht-Fehler-
+    protokoll — WARNING-Zeile mit vollem ISO-Zeitstempel MIT TZ."""
+    _phasen_bock(monkeypatch)
+
+    naechtlicher_rescan(medienziele=nachtfeld)
+    bericht = lade_bericht(nachtfeld.db_path)
+
+    warnzeilen = [z for z in bericht["fehlerprotokoll"]
+                  if "DATUM_SYNC_FEHLSCHLAG" in z["text"]]
+    assert warnzeilen, (
+        "Phasen-Crash-Warnung erreichte das Bericht-Fehlerprotokoll "
+        "NICHT (Vorher-Stand: 'mit_fehlern' versprochen, 'ok' geliefert)."
+    )
+    eintrag = warnzeilen[0]
+    assert eintrag["ebene"] == "WARNING"
+    assert "RuntimeError" in eintrag["text"] and "Sync-Phasen-Bock" \
+        in eintrag["text"]
+    assert datetime.fromisoformat(eintrag["zeit"]).tzinfo is not None
+
+
 # ─────────────────── Seam (D): /admin/betrieb/status ───────────────────
 
 

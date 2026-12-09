@@ -708,10 +708,11 @@
       ? String(aufnahme).replace("T", " ").slice(0, 16)
       : "-";
     // #41 Teil B: Datums-Sync-Indikator — item.datum_synchro kommt aus
-    // den List-/Meta-Endpoints; NULL (kein Aufnahmedatum, Flag irrele-
-    // vant) und SYNCHRONISIERT bleiben bewusst still (minimalinvasiv),
-    // OFFEN/NICHT_SCHREIBBAR erklären menschlesbar, warum das Datum
-    // morgen im Nachtlauf wandert bzw. nie in diese Datei kann.
+    // den List-/Meta-Endpoints; Sichtbarkeit wie im Indikator-Helfer
+    // (zeigeDatumSyncIndikator) beschrieben: OFFEN/NICHT_SCHREIBBAR
+    // fallen auf, SYNCHRONISIERT erscheint dezent als Bestätigungstext
+    // (nicht still versteckt), NULL (kein Aufnahmedatum, Flag irrele-
+    // vant) bleibt verborgen.
     zeigeDatumSyncIndikator(item.datum_synchro);
     const wz = zustand.zustandProPfad.get(item.path_rel) || {};
     ELEMENT["md-favorit"].checked = !!wz.favorited;

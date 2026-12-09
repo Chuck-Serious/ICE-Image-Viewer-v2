@@ -20,6 +20,9 @@ Rot/Grün-Physik dieser Tests:
   durchbringen (eine Lang-Transaktion hält die Schreibsperre); im
   NEU-Stand gelingen seen-Commits INNERHALB des Ingest-Zeitfensters —
   sonst könnte ein paralleler Writer gar nicht dazwischenkommen.
+- Runde 2 der Probe (Merge-Review #41, Blocker 3, 2026-12-09) wiederholt
+  den Überlappungs-Nagel gegen die NACHTLAUF-SYNC (datum_sync, #43a-Ver-
+  trag auch dort: ACK-Batches statt einer Loop-Dauer-Schreibtx).
 """
 
 import sqlite3
@@ -259,3 +262,148 @@ def test_dual_writer_probe_bulk_ingest_neben_seen_writes(tmp_path):
     # Jeder erfolgreiche UPSERT liegt genau EINmal je (user, image) vor;
     # keine halben/verschollenen Writes:
     assert views == views_eindeutig == len(seen_erfolge)
+
+    # ══════════ Runde 2 (#41 Teil B / #43a): Sync-Phase ↔ Seen-Writer ══════════
+    # Merge-Review Blocker 3 (2026-12-09): der #43a-Phasenvertrag gilt
+    # auch für die Nachtlauf-Sync — die Flag-ACKs müssen in kurzen
+    # BEGIN-IMMEDIATE-Batches (SYNC_ACK_BATCH_GROESSE) geschrieben wer-
+    # den, NIE in einer Transaktion, die über das ganze exiftool-Fenster
+    # spannt. Probe im ingest-Muster: PARALLEL zur Sync-Phase läuft ein
+    # seen-Writer; INNERHALB des Sync-Fensters muss mindestens EIN
+    # seen-Commit landen (großzügig formuliert gegen SUITE-Last-Flackern:
+    # bewusst >=1 statt einer exakten Rate — dokumentiert im Fix-Commit).
+    from app.datum_sync import (SYNC_ACK_BATCH_GROESSE,
+                                SYNCHRONISIERT, synchronisiere_aufnahmedaten)
+
+    assert SYNC_ACK_BATCH_GROESSE == 128
+    # .jpg-Paare (umbenannt, WEIL die statische Whitelist .png ohne
+    # Versuch sofort auf NICHT_SCHREIBBAR stellt — das Spawn-Fenster,
+    # um das es in dieser Runde geht, gibt es nur auf .jpg/-ähnlichen):
+    sync_pfade = [pfad[:-4] + ".jpg" for pfad in neue_pfade[:1000]]
+    vorbereitung = open_database(db_pfad)
+    try:
+        vorbereitung.executemany(
+            "UPDATE images SET path_rel = ?,"
+            " aufgenommen = '2024-06-01T08:30:00',"
+            " datum_synchro = 0 WHERE path_rel = ?",
+            list(zip(sync_pfade, neue_pfade[:1000])),
+        )
+        vorbereitung.commit()
+    finally:
+        vorbereitung.close()
+
+    barrier_zwei = threading.Barrier(2)
+    fertig_zwei = threading.Event()
+    sync_fenster: list[tuple] = []       # (start, ende, ergebnis)
+    seen_erfolge_sync: set[int] = set()
+    schreib_fehler_zwei: list[str] = []
+    laeuft_fehler_zwei: list[str] = []
+
+    def laeuft_sync() -> None:
+        conn_c = open_database(db_pfad)
+        try:
+            barrier_zwei.wait()
+            start = time.monotonic()
+            # Fake-Schreiber MIT kleinem Schlaf: theatralisch verlängert
+            # das "exiftool"-Fenster pro Zeile — im ALT-Stand (eine
+            # Loop-Dauer-Schreibtx) käme der Seen-Writer NICHT vorbei.
+            ergebnis = synchronisiere_aufnahmedaten(
+                conn_c, str(tmp_path),
+                schreiber=lambda pfad, zeit: time.sleep(0.0005))
+            ende = time.monotonic()
+            sync_fenster.append((start, ende, ergebnis))
+        except Exception as fehler:  # noqa: BLE001 — sichtbar, nicht fressen
+            laeuft_fehler_zwei.append(f"{type(fehler).__name__}: {fehler}")
+            raise
+        finally:
+            fertig_zwei.set()
+            conn_c.close()
+
+    def schreibt_seen_gegen_sync() -> None:
+        conn_d = open_database(db_pfad)
+        try:
+            barrier_zwei.wait()
+            versaenge = 0
+            while not fertig_zwei.is_set() and versaenge < 200_000:
+                versaenge += 1
+                bild_id = 200 + (versaenge % 200) + 1  # 201..400 (Neu-Bestand)
+                try:
+                    start = time.monotonic()
+                    markiere_gesehen(conn_d, 7, bild_id)
+                    conn_d.commit()
+                    ende = time.monotonic()
+                    protokoll.append(("sync_seen", start, ende, bild_id))
+                    seen_erfolge_sync.add(bild_id)
+                except (sqlite3.OperationalError, sqlite3.IntegrityError) as fehler:
+                    schreib_fehler_zwei.append(
+                        f"{type(fehler).__name__}: {fehler}")
+                time.sleep(0.001)
+        finally:
+            conn_d.close()
+
+    thread_c = threading.Thread(target=laeuft_sync)
+    thread_d = threading.Thread(target=schreibt_seen_gegen_sync)
+    thread_c.start()
+    thread_d.start()
+    thread_c.join(timeout=60)
+    thread_d.join(timeout=60)
+    assert not thread_c.is_alive() and not thread_d.is_alive(), \
+        "Sync-Dual-Writer-Probe hing im Deadlock/Busy-Endlos"
+
+    assert schreib_fehler_zwei == [], (
+        f"Seen-Writer stieß in der Sync-Runde auf "
+        f"{len(schreib_fehler_zwei)} Fehler, z. B. {schreib_fehler_zwei[:3]}"
+    )
+    assert laeuft_fehler_zwei == [], (
+        f"Sync-Lauf meldete {len(laeuft_fehler_zwei)} Fehler: "
+        f"{laeuft_fehler_zwei}"
+    )
+
+    fenster_start, fenster_ende, sync_ergebnis = sync_fenster[0]
+    assert sync_ergebnis["datume_geschrieben"] == 1000
+    assert sync_ergebnis["datum_fehler"] == 0
+
+    # Überlappungsnagel der Sync-Runde: mindestens EIN seen-Commit liegt
+    # INNERHALB des Sync-Fensters — die ACK-Batches halten die Schreib-
+    # sperre stückweise frei (#43a-Vertrag an der Sync-Phase).
+    seen_im_sync_fenster = [
+        p for p in protokoll
+        if p[0] == "sync_seen" and fenster_start < p[2] < fenster_ende
+    ]
+    assert seen_im_sync_fenster, (
+        "Kein einziger seen-Commit landete im Sync-Zeitfenster — die "
+        "Sync-Phase hält die Schreibsperre offensichtlich NICHT stückweise "
+        "frei (#43a-Vertrag an der Sync-Phase gebrochen)."
+    )
+
+    # Endstand auf der Platte (frische Verbindung): ALLE 1000 ACKs
+    # SYNCHRONISIERT — und zwar ohne Rufender-Commit, die Sync schreibt
+    # ihre Batches selbst fest (Commit-Bescheid im #43a-Vertrag):
+    kontrolle_sync = open_database(db_pfad)
+    try:
+        (offen_uebrig,) = kontrolle_sync.execute(
+            "SELECT COUNT(*) FROM images"
+            " WHERE datum_synchro = 0 AND path_rel LIKE 'Neu/%'"
+        ).fetchone()
+        (flags_synchro,) = kontrolle_sync.execute(
+            "SELECT COUNT(*) FROM images"
+            " WHERE datum_synchro = ? AND path_rel IN (%s)"
+            % ", ".join("?" * len(sync_pfade)),
+            (SYNCHRONISIERT, *sync_pfade),
+        ).fetchone()
+    finally:
+        kontrolle_sync.close()
+    assert offen_uebrig == 0
+    assert flags_synchro == len(sync_pfade)
+    # Seen-Erfolge der Sync-Runde dauerhaft (kein halber Write):
+    kontrolle_views = open_database(db_pfad)
+    try:
+        (views_sync,) = kontrolle_views.execute(
+            "SELECT COUNT(DISTINCT image_id) FROM image_views"
+            " WHERE user_id = 7 AND image_id IN (%s)"
+            % ", ".join("?" * 200),
+            tuple(range(201, 401)),
+        ).fetchone()
+    finally:
+        kontrolle_views.close()
+    assert views_sync == len(seen_erfolge_sync)

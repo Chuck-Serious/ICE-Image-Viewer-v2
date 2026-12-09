@@ -94,6 +94,14 @@ def naechtlicher_rescan(
     scan_fehler = 0
     statistik: dict | None = None
     sync_ergebnis: dict = {}
+    # Merge-Review #41, Blocker 2: Phasen-Crash ist NICHT ein je-Datei-
+    # Schreibfehler — datum_fehler zählt gescheiterte Einzelschriebe,
+    # ein ganzer Phasenabbruch wäre darin gelogen. Deshalb ein eigenes
+    # boolesches Feld 'sync_phase_gebrochen' im Bericht (plus explizite
+    # Status-Hebung auf 'mit_fehlern') statt eines aufs Konto
+    # datum_schreib gepatschten Zählers; Panels ignorieren das Feld
+    # beruhigt (rein additiv, keine bestehende Kennzahl verschoben).
+    sync_phase_gebrochen = False
 
     try:
         # Medienstamm-Zähler erst VERGISSEN: ein Scan-Crash darf nicht den
@@ -103,31 +111,42 @@ def naechtlicher_rescan(
             statistik = guarded_rescan(medienziele, "cli")
             if statistik is not None and stat_melder is not None:
                 stat_melder(statistik)
-        # #41 Teil B: Datums-Sync-Phase (DB→Datei) NACH dem Ingest —
-        # dessen frische EXIF-Lesung hat DB.aufgenommen je aktuellen
-        # Stand (der mtime-Bump des UI-Edits öffnet das Lesegate); die
-        # DB ist Owner, der Dateischrieb ACKt nur gegen den DB-Wert.
-        # Fehler der PHASE (nicht je Datei — die zählt synchronisiere_
-        # aufnahmedaten selbst) sollen den Lauf nicht 'abgebrochen'
-        # machen: Warnung + leerer Sync-Stand → status 'mit_fehlern'.
-        if statistik is not None:
-            try:
-                conn = open_database(medienziele.db_path)
+            # #41 Teil B: Datums-Sync-Phase (DB→Datei) NACH dem Ingest —
+            # dessen frische EXIF-Lesung hat DB.aufgenommen je aktuellen
+            # Stand (der mtime-Bump des UI-Edits öffnet das Lesegate); die
+            # DB ist Owner, der Dateischrieb ACKt nur gegen den DB-Wert.
+            #
+            # Merge-Review #41, Blocker 1: die Phase läuft bewusst
+            # INNERHALB des `with protokoll`-Blocks — der Sammler-Handler
+            # ist genau hier angehangen, und NUR so erreichen die je-
+            # Datei-Warnungen (DATUM_SCHREIB_FEHLT) wie die Phasen-Warnung
+            # (DATUM_SYNC_FEHLSCHLAG) das Bericht-Fehlerprotokoll und das
+            # Panel-`details`. Fehler der PHASE (nicht je Datei — die
+            # zählt synchronisiere_aufnahmedaten selbst) machen den Lauf
+            # nicht 'abgebrochen': Warnung + sync_phase_gebrochen=True →
+            # status 'mit_fehlern'.
+            if statistik is not None:
                 try:
-                    sync_ergebnis = synchronisiere_aufnahmedaten(
-                        conn, medienziele.media_path)
-                    conn.commit()
-                finally:
-                    conn.close()
-            except Exception as sync_bruch:  # noqa: BLE001 — Phasen-
-                # Fehler containment, Hauskanal als Bericht-Protokollpfad.
-                LOGGER.warning(
-                    "DATUM_SYNC_FEHLSCHLAG Phase gescheitert: %s: %s"
-                    " (Flags bleiben OFFEN; Wiederholung im naechsten"
-                    " Nachtlauf)",
-                    type(sync_bruch).__name__,
-                    sync_bruch,
-                )
+                    conn = open_database(medienziele.db_path)
+                    try:
+                        # Sync-Funktion committet ihre ACK-Batches selbst
+                        # (#43a-Phasenvertrag) — hier kein Phasen-Commit.
+                        sync_ergebnis = synchronisiere_aufnahmedaten(
+                            conn, medienziele.media_path)
+                    finally:
+                        conn.close()
+                except Exception as sync_bruch:  # noqa: BLE001 — Phasen-
+                    # Fehler containment, Hauskanal als Bericht-Protokollpfad
+                    # (Logger sitzt im `with protokoll`-Fenster, die Zeile
+                    # erreicht damit das Bericht-Fehlerprotokoll).
+                    sync_phase_gebrochen = True
+                    LOGGER.warning(
+                        "DATUM_SYNC_FEHLSCHLAG Phase gescheitert: %s: %s"
+                        " (Flags bleiben OFFEN; Wiederholung im naechsten"
+                        " Nachtlauf)",
+                        type(sync_bruch).__name__,
+                        sync_bruch,
+                    )
     except Exception as abbruch:
         # Bericht-Pflicht GILT AUCH beim Crash (try/finally-Absicht #41):
         # status 'abgebrochen', Fehlerzeile mit Kontext, Ausnahme unten
@@ -158,11 +177,17 @@ def naechtlicher_rescan(
         # exit=0, damit der Timer keinen Fehlerstaub produziert) — die
         # Erklärungswarning steht im Protokoll, krakeelt aber nicht jede
         # Nacht als 'mit_fehlern' ins Panel.
+        # Merge-Review #41, Blocker 2: ein GESCHEITERTER Sync-Phase-Crash
+        # hebt den Status ehrlich auf 'mit_fehlern' (der Kommentar am
+        # Ursprungsort versprach genau das; der alte Stand lieferte nach
+        # einem Phasen-Crash brav 'ok', weil sync_ergebnis leer blieb und
+        # die Warnung am Sammler vorbeirannte).
         status = (
             STATUS_ABGEBROCHEN if scan_fehler
             else (STATUS_OK if skip
                   else (STATUS_MIT_FEHLERN
-                        if gesamt_fehler or protokoll.sammler.zeilen
+                        if (gesamt_fehler or protokoll.sammler.zeilen
+                            or sync_phase_gebrochen)
                         else STATUS_OK))
         )
         try:
@@ -189,6 +214,12 @@ def naechtlicher_rescan(
                     int(sync_ergebnis.get("datume_geschrieben", 0)),
                 "datum_nicht_schreibbar":
                     int(sync_ergebnis.get("datum_nicht_schreibbar", 0)),
+                # Merge-Review #41, Blocker 2: die eigene Phase-Kennzahl —
+                # TRUE nur bei komplett gescheiterter Sync-Phase (Ausnahme
+                # im Phasen-Containment oben), NICHT bei je-Datei-
+                # Schreibfehlern (die zählt fehler.datum_schreib ehrlich
+                # als Einzelkontingent weiter).
+                "sync_phase_gebrochen": sync_phase_gebrochen,
                 "fehlerprotokoll": protokoll.sammler.zeilen,
             })
         except OSError as bericht_weg:
