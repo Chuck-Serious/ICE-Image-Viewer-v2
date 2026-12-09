@@ -117,6 +117,6 @@
   "melden": {
     "anmeldung": "{uhrzeit}, Benutzer {benutzer} hed sich an {app} aagmäldet.",
     "anfrage_neu": "Aafrog für e neui Aamäldig: {benutzer} ({uhrzeit}).",
-    "freigabe": "Benutzer {benutzer} het Freigab für sich aazmalde ({uhrzeit})."
+    "freigabe": "Benutzer {benutzer} darf sich ab jetzt aamälde ({uhrzeit})."
   }
 }
