@@ -74,6 +74,7 @@
   <a href="#slot-betrieb" id="nav-betrieb" class="aktiv">Betrieb</a>
   <a href="#slot-logo" id="nav-logo" class="aktiv">Logo</a>
   <a href="/" class="aktiv" id="nav-zurueck">Zurück zum Betrachter</a>
+  <a href="#" id="nav-abmelden" class="aktiv">Abmelden</a>
 </nav>
 
 <main id="admin-inhalt">
@@ -1177,6 +1178,16 @@
       : window.matchMedia("(prefers-color-scheme: dark)").matches;
     if (dunkel) document.body.dataset.theme = "dunkel";
   })();
+</script>
+<script>
+  /* Direkter Log-out im Panel (User-Befund 09.12., Finding 1): gerade wenn
+     der Medien-Pfad tot ist, muss die Verwaltung verlassen werden können,
+     ohne den Umweg über den Betrachter nehmen zu müssen. */
+  document.getElementById("nav-abmelden").addEventListener("click", async function (e) {
+    e.preventDefault();
+    await fetch("/auth/logout", { method: "POST" }).catch(function () {});
+    window.location.href = "/";
+  });
 </script>
 
 </body>

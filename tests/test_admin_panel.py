@@ -199,3 +199,17 @@ def test_anmeldemaske_panel_button_genau_bei_admin_session(client):
     assert ohne.status_code == 200
     assert "leerzustand-panel-link" not in ohne.text, (
         "Panel-Button leckt in die anonyme Anmeldemaske")
+
+
+def test_admin_panel_traegt_direkten_logout(client):
+    """User-Befund 09.12. (Finding 1): Im Panel braucht es einen DIREKTEN
+    Abmeldeweg (nav-abmelden → POST /auth/logout → Anmeldemaske), damit
+    auch bei totem Medien-Pfad die Verwaltung verlassen werden kann."""
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+
+    resp = client.get("/admin")
+    assert resp.status_code == 200
+    assert 'id="nav-abmelden"' in resp.text, (
+        "Panel-Navigation ohne direkten Abmelde-Einstieg")
+    assert 'href="/auth/logout"' in resp.text or '"/auth/logout"' in resp.text, (
+        "Abmelde-Handler ruft /auth/logout nicht")

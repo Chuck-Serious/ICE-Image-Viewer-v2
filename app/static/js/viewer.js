@@ -474,7 +474,6 @@
        Umfüllen auf 'alle' (das maskierte die bewusste Filterwahl und
        wirkte wie ein defektes gesehen-Flag). */
     if (!sichtbare.length && zustand.ansichtsFilter === "ungesehen" && zustand.items.length) {
-      document.body.classList.add("leer-gesehen");
       // Paneele aufräumen (User-Entscheid 2026-12-07): offene Metadaten
       // dürfen nicht mit Altbestand über dem Overlay stehen bleiben.
       void schliesseZone("metadaten");
@@ -1366,6 +1365,11 @@
     // Titel zustandsabhängig: 'Kein Bild im Streifen' passt nicht zur Anmeldung.
     ELEMENT["leerzustand-titel"].textContent = titel || "Kein Bild im Streifen";
     ELEMENT["leerzustand"].hidden = false;
+    // Steuerung KLAR sichtbar im ehrlichen Leerzustand (User-Befund 09.12.,
+    // Filter-leer z. B. privat-Sicht ohne Treffer): sonst gibt es keinen
+    // intuitiven Griff zurück in die Einstellzone. Zentrale Quelle statt
+    // nur dem 'ungesehen'-Zweig — Rücknahme zentral in zeigeLeerzustandAus.
+    document.body.classList.add("leer-gesehen");
     // Diagnostik (Prototyp): NUR mit ?debug=1 in der URL sichtbar —
     // regular Nutzer sehen hier keinen Stack (User-Beschluss 2026-12-06:
     // "Ich habe die Versions-Nummer erwartet" → die steht im Badge unten).

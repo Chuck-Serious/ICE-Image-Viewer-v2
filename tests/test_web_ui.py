@@ -413,7 +413,10 @@ def test_paneele_schliessen_sich_gegenseitig():
     assert ".hidden = true" in sz, "schliesseZone() versteckt die Zone nicht mehr"
 
     ds = js.split("function darstelleStreifen")[1].split("function setzeZelle")[0]
-    erster_leer = ds.split('document.body.classList.add("leer-gesehen")')[1].split("return;")[0]
+    # leer-gesehen wird ZENTRAL in zeigeLeerzustand gesetzt (User-Befund
+    # 09.12.: jeder ehrliche Leerzustand braucht sichtbare Steuerung);
+    # hier bleibt die Pruefordnung: beide Zweige raeumen die Metadatenzone.
+    erster_leer = ds.split('"ungesehen"')[1].split("return;")[0]
     zweiter_leer = ds.split("const ursache =")[1].split("return;")[0]
     for name, block in (("leer-gesehen-Zweig", erster_leer), ("alben-leer-Zweig", zweiter_leer)):
         assert "offen-metadaten" in block or "schliesseZone" in block, (
@@ -907,3 +910,20 @@ def test_polish_labels_laufen_ueber_den_i18n_bootstrap():
     assert "leerzustand-panel-link" in beschrifte
     assert "einstellungen-panel-link" in beschrifte
     assert "zonenschliessen-einstellungen-ok" in beschrifte
+
+
+def test_leerzustand_zentrale_steuerung_sichtbar():
+    """User-Befund 09.12. (Finding 4): Im Filter-leeren Streifen (z. B.
+    privat-Sicht ohne Treffer) gab es keinen sichtbaren Griff zurueck in
+    die Einstellzone — nur der 'ungesehen'-Zweig setzte leer-gesehen.
+    Mechanismus-Fix: zeigeLeerzustand setzt die Klasse ZENTRAL (Faellig-
+    keit in zeigeLeerzustandAus bleibt der einzelne Ruecknahmeort)."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    koerper = js.split("function zeigeLeerzustand(")[1].split(
+        "function zeigeLeerzustandAus")[0]
+    assert 'classList.add("leer-gesehen")' in koerper, (
+        "zeigeLeerzustand versieht den Leerzustand nicht zentral mit "
+        "sichtbarer Steuerung (leer-gesehen)")
+    rueck = js.split("function zeigeLeerzustandAus")[1][:400]
+    assert 'classList.remove("leer-gesehen")' in rueck, (
+        "Ruecknahme der Leerzustand-Klasse fehlt in zeigeLeerzustandAus")
