@@ -175,8 +175,12 @@ def naechtlicher_rescan(
                 bericht_weg,
             )
 
-        # Der Bericht liegt; beides mündet im Exit-Vertrag 0 (ADR-0011).
-        return EXIT_OK
+    # Ende des finally — ACHTUNG Vertrag: hier steht KEIN return mehr
+    # innerhalb des Blocks (ein return im finally würde die im Crash-
+    # Pfad weitergereichte Ausnahme unverzeihlich schlucken); die
+    # Ausnahme verlässt die Funktion HIER natürlich. Beide lebenden
+    # Ausgänge (skip/success) münden im Exit-Vertrag 0 (ADR-0011).
+    return EXIT_OK
 
 
 def main(argv: list[str] | None = None) -> int:
