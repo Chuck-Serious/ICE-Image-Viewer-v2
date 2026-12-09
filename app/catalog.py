@@ -41,7 +41,6 @@ CREATE TABLE IF NOT EXISTS images (
     scanned_at  TEXT,
     deleted_at  TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_images_album ON images(album);
 
 -- Quersicht 'Alle Alben' (TB-17): LIKE-freie Querliste ohne Album-Bound
 -- laeuft sortiert nach (album, path_rel) ueber den gesamten Bestand –
@@ -64,9 +63,19 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
     TB-7b (#37): das Aufnahmedatum ``aufgenommen`` kommt zusaetzlich als
     ISOLIERTER ALTER-Block herein — bestehende Installationen werden
-    datenerhaltend nachgeruestet (Stil-Rubrik app/schema.py).
+    datenerhaltend nachgerüstet (Stil-Rubrik app/schema.py).
+
+    #35 (Welle 6b, Block 2): Redundanz-Abbau — der Einzellindex
+    ``idx_images_album`` (album) ist ein reines Präfix des Verbundindex
+    ``idx_images_album_path_rel`` (album, path_rel); er kostete beim
+    Ingest jede Änderung DREIFACH (Zeile + zwei Indexpfade) ohne
+    Plannutzen. Idempotenter DROP im Ensure-Stil (DROP INDEX IF EXISTS):
+    bei Bestandsdatenbanken fällt er weg, auf frischen wird er gar
+    nicht erst angelegt — die Album-/Quersichtpfade laufen weiter über
+    den Verbundindex (EXPLAIN-Beweis in tests/test_fk_indizes.py).
     """
     conn.executescript(SCHEMA_SQL)
+    conn.execute("DROP INDEX IF EXISTS idx_images_album")
     _rueste_aufgenommen_nach(conn)
 
 

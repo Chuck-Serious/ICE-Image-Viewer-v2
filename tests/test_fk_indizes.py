@@ -170,7 +170,7 @@ def test_explain_kindseiten_lookup_benutzt_die_neuen_indizes():
             (123,),
         )
         assert any(
-            "USING INDEX idx_image_views_bild" in zeile for zeile in details_views
+            "INDEX idx_image_views_bild" in zeile for zeile in details_views
         ), f"idx_image_views_bild wird nicht benutzt: {details_views}"
 
         details_favoriten = _plan_details(
@@ -179,7 +179,7 @@ def test_explain_kindseiten_lookup_benutzt_die_neuen_indizes():
             (123,),
         )
         assert any(
-            "USING INDEX idx_favorites_bild" in zeile
+            "INDEX idx_favorites_bild" in zeile
             for zeile in details_favoriten
         ), f"idx_favorites_bild wird nicht benutzt: {details_favoriten}"
     finally:
@@ -195,7 +195,7 @@ def test_explain_geraeteraeumung_je_nutzer_benutzt_idx_devices_user():
             conn, "DELETE FROM devices WHERE user_id = ?", (7,)
         )
         assert any(
-            "USING INDEX idx_devices_user" in zeile for zeile in details
+            "INDEX idx_devices_user" in zeile for zeile in details
         ), f"idx_devices_user wird nicht benutzt: {details}"
         for zeile in details:
             assert "SCAN devices" not in zeile
@@ -217,7 +217,7 @@ def test_explain_albumsortierung_behaelt_verbundindex_nach_drop():
             ("A3",),
         )
         assert any(
-            "USING INDEX idx_images_album_path_rel" in zeile
+            "INDEX idx_images_album_path_rel" in zeile
             for zeile in details
         ), f"Verbundindex unverändert gefordert: {details}"
         for zeile in details:

@@ -34,6 +34,13 @@ CREATE TABLE IF NOT EXISTS favorites (
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, image_id)
 );
+
+-- #35 (Welle 6b, Block 2): kindseitige Indizes je BILD — Lookups auf der
+-- Kinderseite ohne user_id-Front (Existenz-/Orphan-/Räumpfade und der
+-- foreign_key_check-Ausblick) laufen sonst als Voll-SCAN; der PK
+-- (user_id, image_id) hilft dort nicht.
+CREATE INDEX IF NOT EXISTS idx_image_views_bild ON image_views(image_id);
+CREATE INDEX IF NOT EXISTS idx_favorites_bild ON favorites(image_id);
 """
 
 

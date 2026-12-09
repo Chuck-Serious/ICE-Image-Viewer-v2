@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS devices (
     last_seen_at TEXT NOT NULL
 );
 
+-- #35 (Welle 6b, Block 2): kindseitiger Index je NUTZER — die user_id-
+-- gelisteten Gerätepfade (Listung, Räumung im Hartlöschen TB-19d)
+-- liefen ohne diesen Index als Voll-SCAN.
+CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id);
+
 CREATE TABLE IF NOT EXISTS pending_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT NOT NULL,
