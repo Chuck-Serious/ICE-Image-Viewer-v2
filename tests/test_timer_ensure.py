@@ -537,3 +537,155 @@ def test_panel_rendert_timer_tripel(client_factory):
         assert zustand in block, f"Timer-Zustand unmapped: {zustand}"
     assert "admin.betrieb.timer." in block
     assert "TODO(i18n)" in block or "TODO(i18n)" in html
+
+
+# ════════ #36 (Welle 6b, Block 3): Pflege-Timer-Tripel (PARITÄT) ════════
+
+PFLEGE_UNIT_TIMER = "ice-viewer-pflege.timer"
+PFLEGE_UNIT_SERVICE = "ice-viewer-pflege.service"
+
+
+def _pflege_units_anlegen(deploy_verzeichnis: pathlib.Path) -> None:
+    deploy_verzeichnis.mkdir()
+    deploy_verzeichnis.joinpath(PFLEGE_UNIT_SERVICE).write_text("[Service]\n")
+    deploy_verzeichnis.joinpath(PFLEGE_UNIT_TIMER).write_text("[Timer]\n")
+
+
+def test_pflege_aktivieren_argv_shape_paritaetisch(
+        client_factory, monkeypatch, tmp_path):
+    """POST /pflege-timer/aktivieren: gleiche _systemctl-Seam wie
+    TB-19f — daemon-reload + enable --now ALS LIST-ARGV im User-Kontext,
+    Units (SERVICEdatei + TIMERdatei) transportiert, keine Shell."""
+    from app import routes_admin
+
+    aufrufe: list[list[str]] = []
+    monkeypatch.setattr(
+        routes_admin.subprocess, "run",
+        lambda argv, **kwarg: aufrufe.append(list(argv))
+        or completed(0))
+    deploy = tmp_path / "deploy"
+    monkeypatch.setattr(routes_admin, "_UNIT_DEPLOY_VERZEICHNIS", deploy,
+                        raising=False)
+    monkeypatch.setattr(routes_admin, "_UNIT_INSTALL_VERZEICHNIS",
+                        tmp_path / "install", raising=False)
+    _pflege_units_anlegen(deploy)
+
+    with client_factory() as client:
+        als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-p")
+        antwort = client.post("/api/admin/betrieb/pflege-timer/aktivieren")
+
+    assert antwort.status_code == 200
+    assert aufrufe == [
+        ["systemctl", "--user", "daemon-reload"],
+        ["systemctl", "--user", "enable", "--now", PFLEGE_UNIT_TIMER],
+    ]
+    # Beide Unit-Dateien des PFLEGE-Paars wurden transportiert:
+    assert (tmp_path / "install" / PFLEGE_UNIT_TIMER).exists()
+    assert (tmp_path / "install" / PFLEGE_UNIT_SERVICE).exists()
+
+
+def test_pflege_deaktivieren_argv_shape_paritaetisch(
+        client_factory, monkeypatch, tmp_path):
+    """POST /pflege-timer/deaktivieren: genau EIN disable --now als
+    LIST-ARGV; Unit-Dateien bleiben liegen."""
+    from app import routes_admin
+
+    aufrufe: list[list[str]] = []
+    monkeypatch.setattr(
+        routes_admin.subprocess, "run",
+        lambda argv, **kwarg: aufrufe.append(list(argv)) or completed(0))
+    deploy = tmp_path / "deploy"
+    install = tmp_path / "install"
+    monkeypatch.setattr(routes_admin, "_UNIT_DEPLOY_VERZEICHNIS", deploy,
+                        raising=False)
+    monkeypatch.setattr(routes_admin, "_UNIT_INSTALL_VERZEICHNIS", install,
+                        raising=False)
+    _pflege_units_anlegen(deploy)
+    routes_admin._units_installieren(
+        routes_admin._PFLEGE_UNIT_SERVICE, routes_admin._PFLEGE_UNIT_TIMER)
+
+    with client_factory() as client:
+        als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-p")
+        antwort = client.post("/api/admin/betrieb/pflege-timer/deaktivieren")
+
+    assert antwort.status_code == 200
+    assert aufrufe == [
+        ["systemctl", "--user", "disable", "--now", PFLEGE_UNIT_TIMER]]
+    assert install.joinpath(PFLEGE_UNIT_TIMER).exists()
+
+
+def test_pflege_status_drei_abfragen_paritaetisch(client_factory,
+                                                  monkeypatch):
+    """GET /pflege-timer fragt is-enabled + is-active + list-timers
+    (--no-legend) zur PFLEGE-Unit ab; Klassifizierung nach Ausgabe-TOK."""
+    from app import routes_admin
+
+    def fake_run(argv, **kwarg):
+        if "is-enabled" in argv:
+            return completed(0, "disabled\n")
+        if "is-active" in argv:
+            return completed(0, "inactive\n")
+        return completed(0, "Do 2026-12-10 04:00:00 CET 18h …\n")
+
+    monkeypatch.setattr(routes_admin.subprocess, "run", fake_run)
+
+    with client_factory() as client:
+        als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-p")
+        antwort = client.get("/api/admin/betrieb/pflege-timer")
+
+    assert antwort.status_code == 200
+    koerper = antwort.json()
+    assert koerper["zustand"] == "inaktiv"  # Endzustand-Konvention
+    assert koerper["naechster_lauf"] == "2026-12-10 04:00:00"
+
+
+def test_pflege_timer_unit_fehlt_strukturiert_503(client_factory,
+                                                  monkeypatch, tmp_path):
+    """Fehlercontainment: fehlt die Unit-Datei, antwortet der Endpunkt
+    strukturketten getreu (503, fehlertext-Key admin.betrieb.pflege.*)
+    — ein App-Crash ist ausgeschlossen."""
+    from app import routes_admin
+
+    monkeypatch.setattr(
+        routes_admin, "_UNIT_DEPLOY_VERZEICHNIS", tmp_path / "leer",
+        raising=False)
+    monkeypatch.setattr(
+        routes_admin, "_UNIT_INSTALL_VERZEICHNIS", tmp_path / "install",
+        raising=False)
+
+    with client_factory() as client:
+        als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-p")
+        antwort = client.post("/api/admin/betrieb/pflege-timer/aktivieren")
+
+    assert antwort.status_code == 503
+    detail = antwort.json()["detail"]
+    assert detail["key"] == "admin.betrieb.pflege.timer.unit_fehlt"
+    assert detail["platzhalter"]["datei"] == PFLEGE_UNIT_SERVICE
+
+
+def test_panel_rendert_pflege_timer_tripel_im_gleichen_iife(client_factory):
+    """Parität im Panel-Markup: das Pflege-Tripel wohnt in derselben
+    slot-betrieb-Section und demselben Betriebs-IIFE (Serien-Merge-
+    Konvention — kein zweiter Scriptblock)."""
+    with client_factory() as client:
+        als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-p")
+        html = client.get("/admin").text
+
+    for marker in (
+        'id="betrieb-pflege-timer-status"',
+        'id="betrieb-pflege-timer-aktivieren"',
+        'id="betrieb-pflege-timer-deaktivieren"',
+        'id="betrieb-pflege-timer-naechster-lauf"',
+        'id="betrieb-pflege-timer-fehler"',
+    ):
+        assert marker in html, f"Pflege-Tripel-Marker fehlt: {marker}"
+
+    import re
+    scriptbloecke = re.findall(r"<script>(.*?)</script>", html, re.S)
+    betrieb_bloecke = [b for b in scriptbloecke if "ladeBetriebsstatus" in b]
+    assert len(betrieb_bloecke) == 1
+    block = betrieb_bloecke[0]
+    assert '"/api/admin/betrieb/pflege-timer"' in block
+    assert '"/api/admin/betrieb/pflege-timer/aktivieren"' in block
+    assert '"/api/admin/betrieb/pflege-timer/deaktivieren"' in block
+    assert "admin.betrieb.pflege.timer." in block

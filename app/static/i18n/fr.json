@@ -75,5 +75,10 @@
     "hinweis_datei_fehlt": "Fichier manquant – disparaîtra définitivement au prochain rescan.",
     "tooltip": "Supprimée le {zeit}",
     "wiederherstellen_ok": "Image restaurée."
+  },
+  "wartung": {
+    "titel": "Maintenance",
+    "hinweis": "Le serveur photo est en cours de maintenance – cette page se recharge automatiquement dès que la maintenance est terminée.",
+    "knopf": "Recharger"
   }
 }

@@ -75,5 +75,10 @@
     "hinweis_datei_fehlt": "Datei fehlt – fällt im nächsten Rescan endgültig.",
     "tooltip": "Gelöscht am {zeit}",
     "wiederherstellen_ok": "Bild wiederhergestellt."
+  },
+  "wartung": {
+    "titel": "Wartung",
+    "hinweis": "Der Bilderserver wird gerade gewartet – diese Seite lädt von selbst neu, sobald die Wartung abgeschlossen ist.",
+    "knopf": "Neu laden"
   }
 }

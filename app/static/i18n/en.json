@@ -75,5 +75,10 @@
     "hinweis_datei_fehlt": "File is missing – will be dropped for good at the next rescan.",
     "tooltip": "Deleted at {zeit}",
     "wiederherstellen_ok": "Picture restored."
+  },
+  "wartung": {
+    "titel": "Maintenance",
+    "hinweis": "The photo server is being maintained – this page reloads automatically once maintenance has finished.",
+    "knopf": "Reload"
   }
 }

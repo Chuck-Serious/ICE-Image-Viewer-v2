@@ -16,11 +16,17 @@ def test_healthz_antwortet_200_mit_status_json():
     assert body["status"] == "ok"
 
 
-def test_healthz_meldet_nur_die_vier_vorgesehenen_felder():
-    """Remediation 2026-12-07: /healthz meldet exakt status, service,
+def test_healthz_meldet_die_vorgesehenen_felder():
+    """Remediation 2026-12-07: /healthz meldet status, service,
     media_path, medien_watcher — die Watcher-Zaehler scanzaehler/
     zuletzt_statistik sind entfernt; Op-Kanal ist allein das
-    RESCAN_STATISTIK-Log auf ice.resilienz."""
+    RESCAN_STATISTIK-Log auf ice.resilienz.
+    #36 (Welle 6b, Block 3): das Feld ``wartung`` kommt als fünftes
+    Feld hinzu — die Poll-Naht des Wartungsbildschirms liest es
+    (dokumentiert in ADR-0014)."""
     client = TestClient(create_app())
     body = client.get("/healthz").json()
-    assert set(body) == {"status", "service", "media_path", "medien_watcher"}
+    assert set(body) == {
+        "status", "service", "media_path", "medien_watcher", "wartung",
+    }
+    assert body["wartung"] is False

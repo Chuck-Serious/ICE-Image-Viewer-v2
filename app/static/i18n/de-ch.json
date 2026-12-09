@@ -75,5 +75,10 @@
     "hinweis_datei_fehlt": "Datei fählt – Wird bim nächste Rescan ändgütig glöscht.",
     "tooltip": "Glöscht am {zeit}",
     "wiederherstellen_ok": "Bild wieder härgestellt."
+  },
+  "wartung": {
+    "titel": "Wartig",
+    "hinweis": "Am Bildserver wird grad pplegt – die Siite ladt vo se.ch neu, so bald d Wartig fertig isch.",
+    "knopf": "Neu lade"
   }
 }
