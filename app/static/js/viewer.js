@@ -93,6 +93,13 @@
     // (waren von jeher hartkodiert DE — jetzt über den i18n-Bootstrap).
     anmeldung_knopf: "anmeldung.knopf",
     anmeldung_email_label: "anmeldung.email_label",
+    // Spec 6c / T1-Nachzug: Einlöse-Formular (Code + Gerätename + Fehler).
+    einloesung_absatz: "einloesung.absatz",
+    einloesung_code_label: "einloesung.code_label",
+    einloesung_geraet_label: "einloesung.geraet_label",
+    einloesung_geraet_platzhalter: "einloesung.geraet_platzhalter",
+    einloesung_knopf: "einloesung.knopf",
+    einloesung_fehler: "einloesung.fehler",
   };
 
   const TEXTE = new Proxy(Object.seal({}), {
@@ -190,6 +197,10 @@
     // User-Finding 10.12. (Sprache): Auch Anmelden-Knopf + E-Mail-Label
     // i18nt führen (Resolver-Kette: vor Anmeldung = Browser-Sprache).
     "anmelden-knopf", "anmeldung-email-label",
+    // Spec 6c / T1-Nachzug: Einlöse-Formular (Code + Gerätename).
+    "code-einloesung", "einloesung-absatz", "einloesung-code",
+    "einloesung-code-label", "einloesung-geraet", "einloesung-geraet-label",
+    "einloesung-knopf", "einloesung-fehler",
     "leerzustand-ok", "leerzustand-medien-hinweis",
     // POLISH 0.8: Admin-Einstieg (Einstellungszone + Leerzustand-Link) und
     // OK-Knopf neben dem X der Einstellungszone. leerzustand-panel-link ist
@@ -1667,6 +1678,41 @@
     ELEMENT["antrag-fehler"].textContent = TEXTE.antrag_fehler;
   });
 
+  /* ── Spec 6c / T1-Nachzug (Finding 10.12.): Einladungscode einlösen ──
+     Der dritte Knoten der ADR-0003-Kette: /auth/redeem ({code, label})
+     setzt das HttpOnly-Gerätetoken-Cookie — danach ist ein einfacher
+     Reload die angemeldete Sitzung (boot liest /auth/me neu). 401
+     (unbekannt/benutzt), 410 (abgelaufen), 403 (gesperrt) landen alle
+     auf derselben ehrlichen Fehlerzeile; Einzeltexte sparen bewusst —
+     der Admin klärt Sonderfälle, die Maske bleibt schmal. */
+
+  ELEMENT["code-einloesung"].addEventListener("submit", async (ereignis) => {
+    ereignis.preventDefault();
+    const code = ELEMENT["einloesung-code"].value.trim();
+    if (!code) return;
+    const label = (ELEMENT["einloesung-geraet"].value.trim() ||
+                   ELEMENT["einloesung-geraet"].placeholder);
+    ELEMENT["einloesung-fehler"].hidden = true;
+    ELEMENT["einloesung-knopf"].disabled = true;
+    try {
+      const antwort = await fetch("/auth/redeem", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, label }),
+      });
+      if (antwort.ok) {
+        location.reload();
+        return;
+      }
+    } catch (_) {
+      // Netzwerkstörung → gleiche Fehlerzeile wie 4xx/5xx.
+    } finally {
+      ELEMENT["einloesung-knopf"].disabled = false;
+    }
+    ELEMENT["einloesung-fehler"].hidden = false;
+    ELEMENT["einloesung-fehler"].textContent = TEXTE.einloesung_fehler;
+  });
+
   function herichteAnmeldung() {
     zustand.benutzer = null;
     // TB-11a (#42): Session-Tod räumt den Slideshow-Takt mit ab —
@@ -1683,6 +1729,9 @@
     // zurücksetzen (Hygiene-Paar zum Erfolg-Fall im Handler oben).
     ELEMENT["antrag-erfolg"].hidden = true;
     ELEMENT["antrag-fehler"].hidden = true;
+    // T1-Nachzug: Einlöse-Formular ebenso aufbauen/zurücksetzen.
+    ELEMENT["code-einloesung"].hidden = false;
+    ELEMENT["einloesung-fehler"].hidden = true;
   }
 
   /* ── TB-26b (#31): Ansichtsoption 'Nur Geloeschte' ──────────────────────
@@ -1741,6 +1790,16 @@
     ELEMENT["zugang-antrag"].textContent = TEXTE.antrag_knopf;
     ELEMENT["zugang-antrag"].title = TEXTE.antrag_absatz;
     ELEMENT["zugang-antrag"].setAttribute("aria-label", TEXTE.antrag_absatz);
+    // Einlöse-Formular (Spec 6c / T1-Nachzug) — Placeholder als
+    // Fallback-Wert fürs Gerätefeld, wenn es leer bleibt.
+    ELEMENT["einloesung-absatz"].textContent = TEXTE.einloesung_absatz;
+    ELEMENT["einloesung-code-label"].textContent =
+      TEXTE.einloesung_code_label;
+    ELEMENT["einloesung-geraet-label"].textContent =
+      TEXTE.einloesung_geraet_label;
+    ELEMENT["einloesung-geraet"].placeholder =
+      TEXTE.einloesung_geraet_platzhalter;
+    ELEMENT["einloesung-knopf"].textContent = TEXTE.einloesung_knopf;
   }
 
   /* ── TB-11a (#42): filmbandgebundene Diaschau ──────────────────────────

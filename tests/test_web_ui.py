@@ -1045,3 +1045,40 @@ def test_freigabe_zeigt_einladungscode_im_panel():
         "Kein Kopier-Weg für den Einladungscode")
     assert "Bitte manuell markieren" in anzeigen, (
         "Clipboard-Fallback fehlt (Firefox kann Clipboard verwehren)")
+
+
+def test_einloesungsformular_in_der_anmeldemaske():
+    """Spec 6c / T1-Nachzug (User-Finding 10.12.): Die ADR-0003-Kette
+    hatte fuer den dritten Knoten (Code einlösen) KEIN Eingabetor —
+    /auth/redeem ({code, label}) war API-only. Die Maske traegt ein
+    eigenes Einlöse-Formular; Erfolg = Location-Reload (Cookie sitzt),
+    Fehlerfälle (401/410/403) zeigen die i18n-Fehlerzeile."""
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
+        encoding="utf-8")
+    formular = tpl.split('<form id="code-einloesung"')[1].split("</form>")[0]
+    assert 'id="einloesung-code"' in formular, (
+        "Kein Code-Eingabefeld im Einlöse-Formular")
+    assert 'autocomplete="one-time-code"' in formular, (
+        "Der Code-Zettel nutzt nicht den One-Time-Code-Autocomplete-Hinweis")
+    assert 'id="einloesung-geraet"' in formular, (
+        "Kein Gerätefeld (label für devices.label)")
+    assert 'id="einloesung-knopf"' in formular and 'type="submit"' in formular
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+    handler = js.split('ELEMENT["code-einloesung"].addEventListener')[1]
+    assert 'fetch("/auth/redeem"' in handler, (
+        "Der Handler ruft nicht /auth/redeem auf")
+    assert "JSON.stringify({ code, label })" in handler, (
+        "Der Vertrag {code, label} wird nicht befüllt")
+    assert "location.reload()" in handler, (
+        "Nach dem Einlösen sitzt das Cookie — ohne Reload keine Sitzung")
+    assert "TEXTE.einloesung_fehler" in handler, (
+        "Der Fehlerfall nutzt nicht den i18n-Key einloesung.fehler")
+    herichte = js.split("function herichteAnmeldung")[1][:1200]
+    assert 'ELEMENT["code-einloesung"].hidden = false;' in herichte, (
+        "herichteAnmeldung blendet das Einlöse-Formular nicht ein")
+    assert 'ELEMENT["einloesung-fehler"].hidden = true;' in herichte, (
+        "Einlöse-Fehlerzeile wird beim Wiederaufbau nicht zurückgesetzt")
+    for kurz in ("einloesung_code_label", "einloesung_geraet_label",
+                 "einloesung_knopf", "einloesung_fehler"):
+        assert f'{kurz}: "einloesung.' in js, (
+            f"TEXTE_KEYS-Mapping fehlt: {kurz}")

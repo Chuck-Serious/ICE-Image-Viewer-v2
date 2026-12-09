@@ -38,6 +38,14 @@
     "erfolg": "Anfrage eingegangen. Nach der Freigabe durch einen Administrator erhältst du einen Einladungscode.",
     "fehler": "Antrag fehlgeschlagen – bitte später erneut versuchen."
   },
+  "einloesung": {
+    "absatz": "Einladungscode erhalten?",
+    "code_label": "Einladungscode",
+    "geraet_label": "Gerätename (optional)",
+    "geraet_platzhalter": "Dieses Gerät",
+    "knopf": "Code einlösen",
+    "fehler": "Einlösen fehlgeschlagen – Code prüfen (unbekannt, benutzt oder abgelaufen) und erneut versuchen."
+  },
   "blattern": {
     "wrap_am_ende": "Das war das letzte Bild – zurück zum Anfang.",
     "wrap_am_anfang": "Wieder am Anfang der Übersicht – hier geht es zum letzten Bild."

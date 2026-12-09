@@ -38,6 +38,14 @@
     "erfolg": "Demande bien arrivée. Une fois approuvée par un administrateur, tu recevras un code d'invitation.",
     "fehler": "Échec de la demande – réessaie plus tard."
   },
+  "einloesung": {
+    "absatz": "Code d'invitation reçu ?",
+    "code_label": "Code d'invitation",
+    "geraet_label": "Nom de l'appareil (facultatif)",
+    "geraet_platzhalter": "Cet appareil",
+    "knopf": "Utiliser le code",
+    "fehler": "Échec – vérifie le code (inconnu, déjà utilisé ou expiré) et réessaie."
+  },
   "blattern": {
     "wrap_am_ende": "C’était la dernière image – retour au début.",
     "wrap_am_anfang": "De nouveau au début de la vue – ici, va à la dernière image."

@@ -38,6 +38,14 @@
     "erfolg": "Request received. Once an administrator approves, you will receive an invitation code.",
     "fehler": "Request failed – please try again later."
   },
+  "einloesung": {
+    "absatz": "Received an invitation code?",
+    "code_label": "Invitation code",
+    "geraet_label": "Device name (optional)",
+    "geraet_platzhalter": "This device",
+    "knopf": "Redeem code",
+    "fehler": "Redemption failed – check the code (unknown, used or expired) and try again."
+  },
   "blattern": {
     "wrap_am_ende": "That was the last picture – back to the beginning.",
     "wrap_am_anfang": "Back at the start of the overview – jump to the last picture here."

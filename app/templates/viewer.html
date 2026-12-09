@@ -275,6 +275,20 @@
          eigenen Click-Handler (viewer.js). Title = Vorausschau-Text. -->
     <button type="button" id="zugang-antrag">Zugang beantragen</button>
   </form>
+  <!-- Spec 6c / T1-Nachzug (User-Finding 10.12.): Einlöse-Formular — die
+       Kette Antrag → Freigabe → CODE hatte kein Eingabetor; /auth/redeem
+       war API-only. Eigenes kleines Formular neben dem Antrag (der
+       Medien-Weg-Dialog versteckt die Maske als Ganzes — Einlösender mit
+       MEDIA_PATH-Störung landet ohnehin hinter dem Dialog-Repair). -->
+  <form id="code-einloesung" method="post" action="#" hidden>
+    <p class="still" id="einloesung-absatz">Einladungscode erhalten?</p>
+    <label><span id="einloesung-code-label">Einladungscode</span>
+      <input type="text" id="einloesung-code" autocomplete="one-time-code" required></label>
+    <label><span id="einloesung-geraet-label">Gerätename (optional)</span>
+      <input type="text" id="einloesung-geraet" maxlength="60"></label>
+    <button type="submit" id="einloesung-knopf">Code einlösen</button>
+    <p class="still" hidden id="einloesung-fehler"></p>
+  </form>
   <p class="still" hidden id="antrag-erfolg"></p>
   <p class="still" hidden id="antrag-fehler"></p>
 </section>

@@ -38,6 +38,14 @@
     "erfolg": "Aafrog isch igegange. Nach de Freigab dur en Administrator überchunsch en Iiladigscode.",
     "fehler": "Aafrog het nid klappt – bitte spöter nomau versueche."
   },
+  "einloesung": {
+    "absatz": "Iiladigscode übercho?",
+    "code_label": "Iiladigscode",
+    "geraet_label": "Grätename (optional)",
+    "geraet_platzhalter": "Daas Grät",
+    "knopf": "Code iiöse",
+    "fehler": "Iiösen het nid klappt – Code prüefe (unbekannt, bruucht oder abglaufe) und nomau versueche."
+  },
   "blattern": {
     "wrap_am_ende": "Das isch d letscht Bild – wider ufe Aafang.",
     "wrap_am_anfang": "Wider am Aafang vo dr Übersicht – also zum letschte Bild."
