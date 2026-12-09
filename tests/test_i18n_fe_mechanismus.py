@@ -189,6 +189,11 @@ def test_texte_wrapperschluessel_decken_de_json_keymenge_ab():
     # BENUTZERVERWALTUNG in admin.html (direkt via window.I18N.t, kein
     # viewer.js-Proxy) — sie sind bewusst KEINE TEXTE_KEYS-Einträge:
     panel_keys = {key for key in de_flach if key.startswith("admin.")}
+    # #36 (Welle 6b, Block 3): Wartungs-Keys (Namespace 'wartung.') leben
+    # auf dem Voll-503-Wartungsbildschirm (app/wartung.py — eigener
+    # IIFE-Kontext OHNE viewer.js) — ebenfalls bewusst KEINE
+    # TEXTE_KEYS-Einträge, aber ebenso NUTZERSICHT (vier Locales):
+    panel_keys |= {key for key in de_flach if key.startswith("wartung.")}
     viewer_keys = set(de_flach) - panel_keys
     assert set(wrappings.values()) == viewer_keys, (
         "TEXTE_KEYS deckt die de.json-Keymenge nicht 1:1 ab "
