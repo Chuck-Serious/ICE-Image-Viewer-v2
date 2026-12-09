@@ -244,8 +244,13 @@ def test_varianten_dialog_abbrechen_gate_und_transfersperre():
 
     # ── 3) Pfeiltasten-Gate: EIN Gate zwischen Guards und Dispatch ──
     handler = js.split('document.addEventListener("keydown"')[1]
+    escape_ste_handler = handler.find('ereignis.key === "Escape"')
+    gate_im_escape = handler.find('!ELEMENT["variante-dialog"].hidden',
+                                  escape_ste_handler)
+    assert gate_im_escape != -1, (
+        "Escape-Zweig prueft den Dialog-Offenzustand nicht")
     modifier_guard = handler.find("ereignis.ctrlKey")
-    gate = handler.find('!ELEMENT["variante-dialog"].hidden')
+    gate = handler.find('!ELEMENT["variante-dialog"].hidden', modifier_guard)
     erster_dispatch = handler.find('case "arrowright"')
     assert gate != -1, "Dialog-Gate fehlt im keydown-Handler"
     assert -1 < modifier_guard < gate < erster_dispatch, (

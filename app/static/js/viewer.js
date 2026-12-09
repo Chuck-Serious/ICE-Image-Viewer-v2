@@ -77,6 +77,7 @@
     variante_frage: "variante.frage",
     variante_jpg: "variante.jpg",
     variante_heic: "variante.heic",
+    variante_abbrechen: "variante.abbrechen",
   };
 
   const TEXTE = new Proxy(Object.seal({}), {
@@ -180,6 +181,7 @@
     "md-restore-zeile", "md-restore-feld", "md-restore", "md-restore-hinweis",
     // #40 Teil 2: Varianten-Dialog 'JPG oder HEIC?' (Nur bei Zwilling).
     "variante-dialog", "variante-frage", "variante-jpg", "variante-heic",
+    "variante-abbrechen",
   ]) {
     ELEMENT[id] = document.getElementById(id);
   }
@@ -1244,9 +1246,13 @@
     const imEingabefeld = ["INPUT", "TEXTAREA", "SELECT"].includes(fokusTag);
 
     if (ereignis.key === "Escape") {
-      // Esc gilt bewusst AUCH aus Eingabefeldern (Zone zuklappen geht vor);
-      // bestehendes Verhalten, nur Struktur (kein neuer Esc-Zweig).
-      if (document.body.classList.contains("offen-einstellungen")) schliesseZone("einstellungen");
+      // NACHTRAG (#40): Modal-OVERLAY vor den Zonen — ist der Varianten-
+      // Dialog offen, räumt Escape zuerst IHN ab (denselben Schlussweg
+      // wie der Abbrechen-Knopf, schliesseVariantenDialog); sonst gilt
+      // bestehendes Verhalten (Zone zuklappen geht vor). Auch aus
+      // Eingabefeldern heraus (bestehendes Verhalten, nur Struktur).
+      if (!ELEMENT["variante-dialog"].hidden) schliesseVariantenDialog();
+      else if (document.body.classList.contains("offen-einstellungen")) schliesseZone("einstellungen");
       else if (document.body.classList.contains("offen-metadaten")) schliesseZone("metadaten");
       return;
     }
@@ -1260,6 +1266,18 @@
     // (3) ctrl/meta/alt = Browser-/OS-Kurzbefehl: weiterreichen, nichts
     //     klauen. Shift bleibt erlaubt (case-insensitive Buchstaben).
     if (ereignis.ctrlKey || ereignis.metaKey || ereignis.altKey) return;
+
+    // (4) NACHTRAG (#40): Modal-GATE — solange der Varianten-Dialog offen
+    //     ist, feuern die globalen Kurzbefehle NICHT. Gerade Pfeiltasten:
+    //     der Fokus liegt auf einem Dialog-BUTTON (nicht INPUT/SELECT —
+    //     der Eingabefeld-Guard greift nicht), die Tasten erreichen diesen
+    //     Dispatcher und würden HINTERRÜCKS hinter dem Overlay blättern —
+    //     varianteAuswahlItem wird stale und die getroffene Wahl lädt das
+    //     ALTE Bild. Das FRISCHHALTEN der Wahl beim Anzeigewechsel ist
+    //     bewusst NICHT der Fix (das Race sitzt beim Wechsel selbst, nicht
+    //     an der Referenz) — nur EIN Gate vor dem Dispatch stoppt es
+    //     zuverlässig und ohne Doppellogik in den Einzelfällen.
+    if (!ELEMENT["variante-dialog"].hidden) return;
 
     // Ein-Zeichen-Tasten case-insensitiv (f/F, i/I, e/E); Worttasten
     // (Arrow*/Home/End/Enter) tragen ihre feste Schreibweise weiter.
@@ -1339,42 +1357,74 @@
   }
 
   async function liefereDateiOderTeile(item, variante) {
-    const dateiName = window.ShareLogik.dateinameFuer(item.path_rel, variante);
-    const url = `/api/images/${pfadSegmenteCodiert(item.path_rel)}/download`
-      + (variante ? `?variante=${variante}` : "");
-    let blob = null;
+    // NACHTRAG (#40 Quality-Review) — TRANSFERSPERRE: beide Auslöser des
+    // Transfers (der Teilen-/Download-Knopf UND die Dialog-Buttons) sind
+    // während des Fetch gesperrt — Doppelklicks dürfen keine PARALLELEN
+    // Full-Body-Fetches starten. Gesperrt wird mit ERINNERUNG des alten
+    // Disabled-Stands (der Teilen-/Download-Knopf gehorcht rechte_anwenden
+    // und darf nicht blind auf enabled zurückgesetzt werden); die Freigabe
+    // läuft im finally — Erfolgs- wie Fehlerpfad, auch die 401/503-
+    // Frührückkehren geben sauber wieder frei.
+    const sperrbar = [ELEMENT["knopf-download"], ELEMENT["variante-jpg"], ELEMENT["variante-heic"]];
+    const warGesperrt = sperrbar.map((k) => k.disabled);
+    sperrbar.forEach((k) => { k.disabled = true; });
     try {
-      const antwort = await fetch(url);
-      if (antwort.status === 401) { herichteAnmeldung(); return; }
-      if (antwort.status === 503) { zeigeMedienWegDialog(); return; }
-      if (!antwort.ok) throw new Error(`HTTP ${antwort.status}`);
-      blob = await antwort.blob();
-    } catch (_) {
-      zeigeToast(TEXTE.aktion_fehler);
-      return;
-    }
-    const datei = new File([blob], dateiName, { type: blob.type });
-    if (window.ShareLogik.kannDateiTeilen(navigator, datei)) {
+      const dateiName = window.ShareLogik.dateinameFuer(item.path_rel, variante);
+      const url = `/api/images/${pfadSegmenteCodiert(item.path_rel)}/download`
+        + (variante ? `?variante=${variante}` : "");
+      let blob = null;
       try {
-        await navigator.share(
-          window.ShareLogik.teilenPayload(datei, dateiName));
+        const antwort = await fetch(url);
+        if (antwort.status === 401) { herichteAnmeldung(); return; }
+        if (antwort.status === 503) { zeigeMedienWegDialog(); return; }
+        if (!antwort.ok) throw new Error(`HTTP ${antwort.status}`);
+        blob = await antwort.blob();
+      } catch (_) {
+        zeigeToast(TEXTE.aktion_fehler);
         return;
-      } catch (fehler) {
-        if (fehler && fehler.name === "AbortError") return; // bewusst abgebrochen
-        // Sonst (Teilblatt scheitert) ruhig in den Fallback durchfallen.
       }
+      const datei = new File([blob], dateiName, { type: blob.type });
+      if (window.ShareLogik.kannDateiTeilen(navigator, datei)) {
+        try {
+          await navigator.share(
+            window.ShareLogik.teilenPayload(datei, dateiName));
+          return;
+        } catch (fehler) {
+          if (fehler && fehler.name === "AbortError") return; // bewusst abgebrochen
+          // Sonst (Teilblatt scheitert) ruhig in den Fallback durchfallen.
+        }
+      }
+      const objektUrl = URL.createObjectURL(blob);
+      const anker = document.createElement("a");
+      anker.href = objektUrl;
+      anker.download = dateiName;
+      document.body.appendChild(anker);
+      anker.click();
+      anker.remove();
+      setTimeout(() => URL.revokeObjectURL(objektUrl), 5000);
+    } finally {
+      sperrbar.forEach((k, i) => { k.disabled = warGesperrt[i]; });
     }
-    const objektUrl = URL.createObjectURL(blob);
-    const anker = document.createElement("a");
-    anker.href = objektUrl;
-    anker.download = dateiName;
-    document.body.appendChild(anker);
-    anker.click();
-    anker.remove();
-    setTimeout(() => URL.revokeObjectURL(objektUrl), 5000);
   }
 
   let varianteAuswahlItem = null;
+
+  // NACHTRAG (#40 Quality-Review) — ABBRUCHWEG: der Dialog bekommt einen
+  // 'Abbrechen'-Knopf und einen Escape-Zweig, beide fahren DIESEN EINEN
+  // Schlussweg (keine Doppellogik zweier Versteck-Blockweisen). Er
+  // verwirft die laufende Wahl OHNE Merkung und OHNE Transfer und gibt
+  // den Fokus an den Auslöser zurück — knopf-download ist dabei der
+  // EINZIGE Auslöser des Dialogs ('Teilen' wie 'Herunterladen' tragen
+  // denselben Knopf, siehe beschrifteTeilenOberflaeche). Konsistent zum
+  // exif-fehler-dialog (versteckt + Zustand räumen), plus Fokus-Rückkehr,
+  // weil die Interaktion von diesem Knopf ausging.
+  function schliesseVariantenDialog() {
+    ELEMENT["variante-dialog"].hidden = true;
+    varianteAuswahlItem = null;
+    ELEMENT["knopf-download"].focus();
+  }
+
+  ELEMENT["variante-abbrechen"].addEventListener("click", schliesseVariantenDialog);
 
   ELEMENT["knopf-download"].addEventListener("click", () => {
     const item = aktuellerTreffer();
@@ -1408,6 +1458,7 @@
     ELEMENT["variante-frage"].textContent = TEXTE.variante_frage;
     ELEMENT["variante-jpg"].textContent = TEXTE.variante_jpg;
     ELEMENT["variante-heic"].textContent = TEXTE.variante_heic;
+    ELEMENT["variante-abbrechen"].textContent = TEXTE.variante_abbrechen;
   }
 
   /* ── Einstellungs-Extraaktionen (Profil, Privat, Abmelden) ────────────── */

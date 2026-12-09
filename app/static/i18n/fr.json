@@ -90,6 +90,7 @@
   "variante": {
     "frage": "JPG ou HEIC ?",
     "jpg": "JPG",
-    "heic": "HEIC"
+    "heic": "HEIC",
+    "abbrechen": "Annuler"
   }
 }
