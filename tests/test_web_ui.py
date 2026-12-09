@@ -983,6 +983,8 @@ def test_zugang_antrag_handler_und_i18n_konsum():
     an /auth/request-access (JSON, wie dev-login); Erfolg wechselt auf
     die Bestaetigung, sonst i18n-Fehlerzeile; Transfersperre am Knopf.
     Texte laufen ueber TEXTE_KEYS (Key + Konsumstelle im selben Commit)."""
+    tpl = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
+        encoding="utf-8")
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
     handler = js.split('ELEMENT["zugang-antrag"].addEventListener')[1]
     assert handler.lstrip().startswith('("click"'), (
@@ -1007,6 +1009,19 @@ def test_zugang_antrag_handler_und_i18n_konsum():
             f"TEXTE_KEYS-Mapping fehlt: {kurz}")
     assert '"antrag.email_label"' not in js, (
         "antrag.email_label ist toter Bestand (Feld traegt das Dev-Label)")
+    # Finding 10.12. (Sprache): Die GESAMTE Maske laeuft ueber den
+    # Bootstrap — auch Anmelden-Knopf + E-Mail-Label (vor Anmeldung
+    # gilt die Resolver-Kette, also die Browser-Sprache).
+    for pid in ("anmelden-knopf", "anmeldung-email-label"):
+        assert f'id="{pid}"' in tpl or f"id='{pid}'" in tpl, (
+            f"Maskenelement fehlt im Template: {pid}")
+    for kurz in ("anmeldung_knopf", "anmeldung_email_label"):
+        assert f'{kurz}: "anmeldung.' in js, (
+            f"TEXTE_KEYS-Mapping fehlt: {kurz}")
+    beschriftung = js.split("function beschrifteZugangAntrag")[1]
+    assert 'ELEMENT["anmelden-knopf"].textContent' in beschriftung and \
+        'ELEMENT["zugang-antrag"].textContent' in beschriftung, (
+        "beschrifteZugangAntrag fuehrt nicht beide Knoepfe ueber i18n")
     # Beschriftung nach i18n-Bereitschaft (TB-23a-Mechanik).
     assert "beschrifteZugangAntrag()" in js, (
         "beschrifteZugangAntrag wird im Boot nicht aufgerufen")

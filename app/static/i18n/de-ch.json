@@ -28,7 +28,9 @@
     "alles_gesehen": "Alles gseh – i dem Album hesch alles gseh."
   },
   "anmeldung": {
-    "titel": "Aameldig"
+    "titel": "Aameldig",
+    "email_label": "E-Mail",
+    "knopf": "Amelde"
   },
   "antrag": {
     "absatz": "Keis Konto? Beantrag Zuegang – nach de Freigab dur en Administrator überchunsch en Iiladigscode.",

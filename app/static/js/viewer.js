@@ -89,6 +89,10 @@
     antrag_knopf: "antrag.knopf",
     antrag_erfolg: "antrag.erfolg",
     antrag_fehler: "antrag.fehler",
+    // Finding 10.12. (Sprache): Anmelden-Knopf + E-Mail-Label der Maske
+    // (waren von jeher hartkodiert DE — jetzt über den i18n-Bootstrap).
+    anmeldung_knopf: "anmeldung.knopf",
+    anmeldung_email_label: "anmeldung.email_label",
   };
 
   const TEXTE = new Proxy(Object.seal({}), {
@@ -183,6 +187,9 @@
     // Spec 6c / T1 (+ User-Finding 10.12.): Antragsknopf IM Anmelde-
     // formular — E-Mail kommt aus dem bestehenden dev-email-Feld.
     "zugang-antrag", "antrag-erfolg", "antrag-fehler",
+    // User-Finding 10.12. (Sprache): Auch Anmelden-Knopf + E-Mail-Label
+    // i18nt führen (Resolver-Kette: vor Anmeldung = Browser-Sprache).
+    "anmelden-knopf", "anmeldung-email-label",
     "leerzustand-ok", "leerzustand-medien-hinweis",
     // POLISH 0.8: Admin-Einstieg (Einstellungszone + Leerzustand-Link) und
     // OK-Knopf neben dem X der Einstellungszone. leerzustand-panel-link ist
@@ -1719,12 +1726,18 @@
     }
   }
 
-  /* ── Spec 6c / T1 (+ Finding 10.12.): Antragsknopf beschriften ────────
-     Label via i18n (Fallback-Text im Template); die Vorausschau ('Was
-     passiert nach dem Antrag?') lebt als title/aria-label am Knopf —
-     sichtbar genug, ohne die Maske mit Dauer-Text zu belasten. */
+  /* ── Spec 6c / T1 (+ Finding 10.12.): Anmeldemaske beschriften ────────
+     Vor der Anmeldung kennt der Server die Sprache NICHT — die Resolver-
+     Kette (Issue #26) fällt da auf Accept-Language (Browser-Sprache)
+     zurück, und das FE lädt genau diese Datei. Hier werden ALLE Masken-
+     Texte über den Bootstrap geführt: Anmelden-Knopf + E-Mail-Label
+     (waren von jeher hartkodiert DE) und der Antrags-Knopf samt
+     Vorausschau (title/aria-label) — Template-Texte bleiben Fallback
+     für den Moment vor dem Nachladen. */
   function beschrifteZugangAntrag() {
-    if (!ELEMENT["zugang-antrag"]) return;
+    ELEMENT["anmelden-knopf"].textContent = TEXTE.anmeldung_knopf;
+    ELEMENT["anmeldung-email-label"].textContent =
+      TEXTE.anmeldung_email_label;
     ELEMENT["zugang-antrag"].textContent = TEXTE.antrag_knopf;
     ELEMENT["zugang-antrag"].title = TEXTE.antrag_absatz;
     ELEMENT["zugang-antrag"].setAttribute("aria-label", TEXTE.antrag_absatz);

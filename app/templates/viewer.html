@@ -262,8 +262,9 @@
   {% endif %}
   <form id="dev-anmeldung" method="post" action="#" hidden>
     <p class="still">Entwicklungsanmeldung (Dev-Autologin):</p>
-    <label>E-Mail <input type="email" id="dev-email" autocomplete="username" required></label>
-    <button type="submit">Anmelden</button>
+    <label><span id="anmeldung-email-label">E-Mail</span>
+      <input type="email" id="dev-email" autocomplete="username" required></label>
+    <button type="submit" id="anmelden-knopf">Anmelden</button>
     <!-- Spec 6c / T1 + User-Finding 10.12.: NUR EIN E-Mail-Feld; der
          Zugang-Antrag (ADR-0003-Haupttor) ist ein ZWEITER Knopf im selben
          Formular, gleicher Stil wie Anmelden (formanweiter Selektor). Kann

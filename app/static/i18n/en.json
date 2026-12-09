@@ -28,7 +28,9 @@
     "alles_gesehen": "All caught up – no unseen pictures in this album."
   },
   "anmeldung": {
-    "titel": "Sign in"
+    "titel": "Sign in",
+    "email_label": "Email",
+    "knopf": "Sign in"
   },
   "antrag": {
     "absatz": "No account? Request access – once an administrator approves, you will receive an invitation code.",

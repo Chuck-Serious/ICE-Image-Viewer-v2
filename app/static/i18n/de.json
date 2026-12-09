@@ -28,7 +28,9 @@
     "alles_gesehen": "Alles gesehen – keine ungesehenen Bilder in diesem Album."
   },
   "anmeldung": {
-    "titel": "Anmeldung"
+    "titel": "Anmeldung",
+    "email_label": "E-Mail",
+    "knopf": "Anmelden"
   },
   "antrag": {
     "absatz": "Kein Konto? Beantrage Zugang – nach der Freigabe durch einen Administrator erhältst du einen Einladungscode.",

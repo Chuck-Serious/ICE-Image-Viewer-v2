@@ -28,7 +28,9 @@
     "alles_gesehen": "Tout vu – aucune image non vue dans cet album."
   },
   "anmeldung": {
-    "titel": "Connexion"
+    "titel": "Connexion",
+    "email_label": "Courriel",
+    "knopf": "Se connecter"
   },
   "antrag": {
     "absatz": "Pas de compte ? Demandé l'accès – une fois approuvé par un administrateur, tu recevras un code d'invitation.",
