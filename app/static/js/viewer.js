@@ -1586,6 +1586,12 @@
     raeumeVariantenWahlAuf();
     await fetch("/auth/logout", { method: "POST" }).catch(() => {});
     zeigeToast(TEXTE.abgemeldet);
+    /* Punkt-Fix F8 (User-Finding 10.12. III): Vor dem Reload die
+       Anmeldefelder LEEREN — der Browser restauriert sonst beim
+       Neuaufbau E-Mail und (verbrauchten) Code aus seiner
+       Formular-Wiederherstellung und die Maske startet schmutzig. */
+    ELEMENT["dev-email"].value = "";
+    ELEMENT["einloesung-code"].value = "";
     setTimeout(() => location.reload(), 700);
   });
 
@@ -1660,6 +1666,12 @@
         }
         if (korpus.status === "freigabe") {
           stelleMaskezustand("code");
+          /* Punkt-Fix F8 (User-Finding 10.12. III): die Code-Zeile wird
+             frisch GELEERT, bevor sie erscheint — der Browser-Restore
+             (autocomplete one-time-code + Reload) kann sonst den
+             VERBRAUCHTEN Code eines anderen Kontos hereinreichen,
+             der bei voller Breite automatisch abgeschickt würde. */
+          ELEMENT["einloesung-code"].value = "";
           ELEMENT["einloesung-code"].focus();
           return;
         }

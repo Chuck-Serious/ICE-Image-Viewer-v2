@@ -1110,3 +1110,34 @@ def test_freigabe_zeigt_einladungscode_im_panel():
         "Kein Kopier-Weg für den Einladungscode")
     assert "Bitte manuell markieren" in anzeigen, (
         "Clipboard-Fallback fehlt (Firefox kann Clipboard verwehren)")
+
+
+# ── Punkt-Fix F8 (User-Finding 10.12. III): keine Altwerte in der Maske ──
+
+
+def test_anmeldemaske_altwerte_codezeile_und_abmelden_geputzt():
+    """User-Finding 10.12. III (pruefer1→pruefer2): Nach Abmelden
+    restauriert der Browser die Formularwerte (Reload-Restoration,
+    autocomplete=username/one-time-code) — die App muss dagegen
+    putzen, sonst klebt der VERBRAUCHTE Code im Feld und wird bei
+    vollem nächstem Account gar automatisch abgeschickt. Zwei Nägel:
+    (a) Zustandswechsel zu 'code' (freigabe-Erkundung) leert das
+    Codefeld VOR dem Fokus; (b) Abmelden leert E-Mail UND Codefeld
+    vor dem location.reload()."""
+    js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
+
+    erkundung = js.split("async function erkundeAnmeldestatus")[1].split(
+        "async (ereignis)")[0]
+    freigabe_stelle = erkundung.index('"freigabe"')
+    assert 'ELEMENT["einloesung-code"].value = "";' in \
+        erkundung[freigabe_stelle:], (
+        "Der 'freigabe'-Zweig leert das Codefeld nicht "
+        "(Altcode eines anderen Kontos bleibt stehen)")
+
+    abmeldung = js.split('ELEMENT["knopf-abmelden"].addEventListener')[1]
+    reload_stelle = abmeldung.index("location.reload()")
+    putz_block = abmeldung[:reload_stelle]
+    assert 'ELEMENT["dev-email"].value = "";' in putz_block, (
+        "Abmelden leert das E-Mail-Feld nicht (Browser-Restoration)")
+    assert 'ELEMENT["einloesung-code"].value = "";' in putz_block, (
+        "Abmelden leert das Codefeld nicht (verbrauchter Code)")
