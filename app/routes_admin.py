@@ -207,7 +207,21 @@ def benutzerliste(conn=Depends(get_connection)) -> dict:
             " WHERE status = 'pending' ORDER BY requested_at, id"
         )
     ]
-    offene_emails = {zeile["email"].strip().lower() for zeile in pending_zeilen}
+    offene_emails = {}
+    for zeile in conn.execute(
+            "SELECT email, requested_at FROM pending_requests"
+            " WHERE status = 'pending' ORDER BY requested_at, id"):
+        offene_emails.setdefault(
+            zeile["email"].strip().lower(), zeile["requested_at"])
+    # Spec-6c/T7 S3b: expires_at der OFFENEN Einlösung je Benutzer
+    # (frühestes ungenutztes invite; genutzte Codes zählen nicht mehr —
+    # die Anzeige im Bearbeiten-Dialog zeigt NUR die lebende Frist).
+    expiring = {
+        zeile["user_id"]: zeile["expires_at"]
+        for zeile in reversed(list(conn.execute(
+            "SELECT user_id, expires_at FROM invite_codes"
+            " WHERE used_at IS NULL ORDER BY expires_at")))
+    }
     nutzer = [
         {
             "id": zeile["id"],
@@ -219,9 +233,23 @@ def benutzerliste(conn=Depends(get_connection)) -> dict:
             # Spec-6c/T7 S3: die Anzeige der Empfangsnummer reist mit
             # (None = keine Nummer hinterlegt / bewusst abgemeldet).
             "signal_nummer": zeile["signal_nummer"],
+            # Spec-6c/T7 S3b: Anfragezeit (für die Zeilen-Sortierung
+            # „hängige zuerst, innerhalb nach Anfragezeit") und die
+            # Frist der offenen Einlösung (Editor-Anzeige).
+            "anfrage_am": offene_emails.get(
+                zeile["email"].strip().lower()),
+            "einloesung_expires_at": expiring.get(zeile["id"]),
         }
         for zeile in conn.execute("SELECT * FROM users ORDER BY email")
     ]
+    # F3 (Grill-Runde 3): hängige Anträge zuerst — INNERHALB nach
+    # Anfragezeit (älteste zuerst, Feux-de-prominenz aus der alten
+    # Sammelliste), dann Rest alphabetisch (SQL-basieller Linien).
+    nutzer.sort(key=lambda n: (
+        0 if n["pending"] else 1,
+        n["anfrage_am"] or "",
+        n["email"],
+    ))
     return {"pending": pending_zeilen, "nutzer": nutzer}
 
 

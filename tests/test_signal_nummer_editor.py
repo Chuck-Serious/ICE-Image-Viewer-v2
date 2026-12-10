@@ -182,17 +182,21 @@ def test_benutzerliste_traegt_signal_nummer_pro_zeile(client):
 
 
 def test_template_traegt_signal_spalte_und_fallbacks():
-    """admin.html: Signal-Spalte in der Benutzerliste mit Eingabe + Knopf
-    nur an Admin-Zeilen; deutsches FALLBACK-Objekt für
-    admin.users.signal.* (Muster admin.users.loeschen)."""
+    """admin.html: Signal-Spalte in der Benutzerliste — SEIT S3b binär
+    (ja/–) und die Erfassung im fliegenden Bearbeiten-Dialog
+    (editor-signal-feld); Rückmeldung über i18n-Schlüssel
+    admin.users.signal.{erfolg,geleert,fehler} (knopf-Text lebt im
+    Editor-Speichern weiter)."""
     html = (REPO / "app" / "templates" / "admin.html").read_text(
         encoding="utf-8")
     for marke in ('id="benutzer-spalte-signal"',
-                  "admin.users.signal.knopf",
+                  '"editor-signal-feld"',
                   '"admin.users.signal.erfolg"',
                   '"admin.users.signal.geleert"',
                   '"admin.users.signal.fehler"'):
         assert marke in html, f"Template-Marke fehlt: {marke}"
+    # F4/F5: der INLINE-Editor (input je Tabellenzeile) ist Geschichte:
+    assert "speichereSignal" not in html
 
 
 def test_i18n_keyspace_signal_in_allen_vier_sprachdateien():

@@ -63,10 +63,17 @@ def test_signalspalte_binary_inline_editor_entfernt():
     html = _html()
     zeilen_block = html[html.index("function baueNutzerzeile"):]
     block = zeilen_block[:zeilen_block.index("/* ═══ Flag-Editor")]
-    assert "signal-feld" not in html, "Inline-Editor-Feld noch vorhanden"
     assert 'className = "signal-zelle"' in block
-    assert 'nutzer.signal_nummer ? "ja" : "\\u2013"' in block or \
-        'nutzer.signal_nummer ? "ja" : "–"' in block
+    ternar = 'nutzer.signal_nummer ? "ja" : '
+    assert any(variant in block for variant in (
+        ternar + '"\u2013"', ternar + '"\\u2013"')), (
+        "Binäre Signal-Spalte (ja/–) fehlt")
+    # kein INLINE-Feld (class="signal-feld") mehr — der Dialog trägt
+    # editor-signal-feld:
+    import re as _re
+    assert _re.search(r'class\s*=\s*"signal-feld"', html) is None
+    # kein Klickpfad mehr für den Inline-Speichern-Knopf:
+    assert 'aktion === "signal"' not in html
 
 
 def test_flag_editor_traegt_signal_feld_und_expires_at():
@@ -90,7 +97,8 @@ def test_clipboard_sofortkopie_mit_fallback():
     Rückfall-Botschaft „manuell markieren" erscheint (Stil
     Bearbeiten-Dialog; kein stiller Verlust)."""
     js = _html()
-    aktions_block = js[js.index("async function schickeAktion"):][:1600]
+    aktions_block = js[js.index("async function schickeAktion"):]
+    aktions_block = aktions_block[:aktions_block.index("function zeigeInviteCode")]
     assert "navigator.clipboard.writeText" in aktions_block
     assert "manuell markieren" in js  # Rückfall im Reveal-Pfad
 
@@ -128,7 +136,7 @@ def test_benutzerliste_traegt_anfrage_am_und_expires_at(client):
     conn.commit()
     conn.close()
 
-    antwort = tmp.get("/admin/users")
+    antwort = client.get("/admin/users")
     assert antwort.status_code == 200
     zeile = next(n for n in antwort.json()["nutzer"]
                  if n["email"] == "wartet@example.org")
@@ -146,9 +154,9 @@ def test_benutzerliste_sortiert_haengige_zuerst_nach_anfragezeit(client):
 
     from tests.test_admin_panel import als_angemeldet, seed_nutzer
 
-    als_angemeldet(tmp := client, "chef@example.org", is_admin=True,
+    als_angemeldet(client, "chef@example.org", is_admin=True,
                    token="t")
-    db = tmp.app.state.settings.db_path
+    db = client.app.state.settings.db_path
     seed_nutzer(db, "beta@example.org")
     seed_nutzer(db, "alpha@example.org")
     seed_nutzer(db, "delta@example.org")
@@ -164,7 +172,8 @@ def test_benutzerliste_sortiert_haengige_zuerst_nach_anfragezeit(client):
     conn.commit()
     conn.close()
 
-    emails = [n["email"] for n in tmp.get("/admin/users").json()["nutzer"]]
+    emails = [n["email"] for n in client.get("/admin/users")
+              .json()["nutzer"]]
     assert emails == [
         "alpha@example.org", "delta@example.org",  # hängig, nach Zeit
         "beta@example.org",  # dann alphabetisch (chef liest mit)

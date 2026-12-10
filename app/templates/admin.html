@@ -80,7 +80,7 @@
   #benutzer-tabelle td.flags-implizit { color: var(--implizit); }
   #benutzer-tabelle .flags-implizit-hinweis { font-size: .8rem; font-style: italic; }
   /* Spec-6c/T7 S3: Signal-Feld in der Admin-Zeile — schmal neben dem Knopf: */
-  #benutzer-tabelle .signal-feld { width: 11rem; margin-right: .4rem; }
+  #benutzer-tabelle .signal-zelle { white-space: nowrap; }
   tr.flag-editor-zeile > td { background: var(--zeile); }
   .flag-editor-formular { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; }
   .flag-editor-formular label { white-space: nowrap; }
@@ -113,21 +113,18 @@
 </nav>
 
 <main id="admin-inhalt">
-  <!-- Benutzerverwaltung (TB-19b, Issue #20): pending-Anmeldungen
-       PROMINENT (eigener Block OBERHALB der Tabelle — Prominenz-Vertrag
-       ist im HTML UND im JSON genagelt), Tabelle mit allen Benutzern
-       inkl. wirksamen Flags, Admin-, Sperr- und Anfragestatus; Aktionen:
-       Freigabe / Sperren / Entsperren. Bedienung per Inline-Skript unten
-       (Sammlung DEUTSCH hardcoded wie viewer.js TEXTE; TB-23a zieht die
-       Keys später in die Sprachdateien). -->
+  <!-- Benutzerverwaltung (TB-19b, Issue #20): Tabelle mit allen
+       Benutzern inkl. wirksamen Flags, Admin-, Sperr- und Anfragestatus;
+       Aktionen: Freigabe (an hängigen Zeilen) / Bearbeiten / Sperren /
+       Entsperren / Löschen. Spec-6c/T7 S3b: der alte Sammelblock für
+       wartende Anfragen ist GESTRICHEN — die Freigabe wohnt
+       vollständig an den Zeilen (Sortierung: hängige zuerst, innerhalb
+       nach Anfragezeit, dann alphabetisch). Bedienung per Inline-Skript
+       unten (Sammlung DEUTSCH hardcoded wie viewer.js TEXTE; TB-23a
+       zieht die Keys später in die Sprachdateien). -->
   <section id="slot-benutzer" class="slot" data-reiter="benutzer"
            role="tabpanel" aria-label="Benutzerverwaltung">
     <div class="tabellen-wrapper">
-    <section id="benutzer-pending-block" aria-labelledby="benutzer-pending-titel">
-      <h2 id="benutzer-pending-titel">Offene Anmeldungen</h2>
-      <p class="still">Wartende Anfragen werden zuerst bedient; nach der Freigabe erhält die Person einen Einladungscode.</p>
-      <ul id="benutzer-pending-liste"></ul>
-    </section>
 
     <!-- Punkt-Fix F2: der Code-Reveal lebt OBEN rechts vom Titel
          (titel-zeile), nicht mehr im unteren rueckmeldung-Absatz. -->
@@ -867,8 +864,6 @@
     return ersetzePlatzhalter(wert, parameter);
   }
 
-  const pendingBlock = document.getElementById("benutzer-pending-block");
-  const pendingListe = document.getElementById("benutzer-pending-liste");
   const tabellenKoerper = document.getElementById("benutzer-tabellenkoerper");
   const rueckmeldung = document.getElementById("benutzer-rueckmeldung");
 
@@ -949,28 +944,16 @@
     const zustand = nutzer.pending ? "pending" : (nutzer.gesperrt ? "gesperrt" : "aktiv");
     zeile.appendChild(zelle(STATUS_TEXTE[zustand]));
 
-    /* Spec-6c/T7 S3: Signal-Empfangsnummer — Editor NUR an Admin-Zeilen
-       (Empfängerkreis der Meldungen: Admins mit Nummer); Normalbenutzer
-       zeigen den stillen Strich. Feld reist RANDWEISS-roh — das Trimmen
-       und die Nicht-leer-Entscheidung macht das Backend (LAX-Vertrag). */
+    /* Spec-6c/T7 S3b (F4/F5, Grill-Runde 3): die Spalte zeigt nur noch
+       BINÄR „ja" bei erfasster Nummer, sonst „–" — die ERFASSUNG wohnt
+       im fliegenden Bearbeiten-Dialog (nur Admin-Zeilen). LAX-Vertrag
+       (PUT /signalnummer: trim/leer=Abmeldung) unverändert. */
     const signalZelle = document.createElement("td");
     if (nutzer.is_admin) {
       signalZelle.className = "signal-zelle";
-      const feld = document.createElement("input");
-      feld.type = "text";
-      feld.className = "signal-feld";
-      feld.value = nutzer.signal_nummer || "";
-      feld.placeholder = "keine Nummer";
-      feld.setAttribute("aria-label", "Signal-Empfangsnummer von " + nutzer.email);
-      signalZelle.appendChild(feld);
-      const knopf = document.createElement("button");
-      knopf.type = "button";
-      knopf.textContent = loeschTextSync("admin.users.signal.knopf");
-      knopf.dataset.aktion = "signal";
-      knopf.dataset.wert = String(nutzer.id);
-      signalZelle.appendChild(knopf);
+      signalZelle.textContent = nutzer.signal_nummer ? "ja" : "\u2013";
     } else {
-      signalZelle.textContent = "–";
+      signalZelle.textContent = "\u2013";
     }
     zeile.appendChild(signalZelle);
 
@@ -1033,6 +1016,40 @@
     adminEtikett.appendChild(document.createTextNode("Administrator"));
     formular.appendChild(adminEtikett);
 
+    /* Spec-6c/T7 S3b (F4/F5): Erfassung der Signal-Empfangsnummer im
+       Dialog (nur Admin-Zeilen — Empfängerkreis der Meldungen). Das
+       Feld reist RANDWEISS-roh; Trimmen/leer=Abmeldung macht das
+       Backend (LAX-Vertrag, PUT /signalnummer UNVERÄNDERT). */
+    let signalFeld = null;
+    if (nutzer.is_admin) {
+      const signalEtikett = document.createElement("label");
+      signalEtikett.className = "editor-signal-etikett";
+      signalFeld = document.createElement("input");
+      signalFeld.type = "text";
+      signalFeld.className = "editor-signal-feld";
+      signalFeld.value = nutzer.signal_nummer || "";
+      signalFeld.placeholder = "keine Nummer";
+      signalFeld.setAttribute("aria-label",
+        "Signal-Empfangsnummer von " + nutzer.email);
+      signalEtikett.appendChild(signalFeld);
+      signalEtikett.appendChild(document.createTextNode(
+        "Signal-Empfangsnummer"));
+      formular.appendChild(signalEtikett);
+    }
+
+    /* Spec-6c/T7 S3b: Frist der offenen Einlösung NUR LESEND im
+       Dialog; die schöne Ortzeit-Formatierung macht new Date. */
+    if (nutzer.einloesung_expires_at) {
+      const frist = document.createElement("span");
+      frist.className = "still editor-frist";
+      const Zeitpunkt = new Date(nutzer.einloesung_expires_at);
+      frist.textContent = "Einladungscode gültig bis " +
+        (isNaN(Zeitpunkt)
+          ? nutzer.einloesung_expires_at
+          : Zeitpunkt.toLocaleString("de-DE"));
+      formular.appendChild(frist);
+    }
+
     if (nutzer.is_admin) {
       const bypassHinweis = document.createElement("span");
       bypassHinweis.className = "still";
@@ -1065,7 +1082,37 @@
           body: JSON.stringify(satz),
         });
         if (antwort.ok) {
-          melde("Flags gespeichert.");
+          /* Spec-6c/T7 S3b: zweite Schifffahrt — die Signal-Nummer
+             wandert NACH dem Flag-Satz (nur Admins, Feld existiert
+             nur dort); LAX-Vertrag: roh schicken, Backend trimmt.
+             Rückmeldungen fahren über die S3-i18n-Schlüssel. */
+          if (signalFeld !== null) {
+            try {
+              const sigAntwort = await fetch(
+                "/admin/users/" + encodeURIComponent(nutzer.id) +
+                "/signalnummer", {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ signal_nummer: signalFeld.value }),
+                });
+              if (sigAntwort.ok) {
+                const sigKorpus =
+                  await sigAntwort.json().catch(() => ({}));
+                if (sigKorpus.signal_nummer) {
+                  melde(await loeschText("admin.users.signal.erfolg"));
+                } else {
+                  melde(await loeschText("admin.users.signal.geleert",
+                                         { email: nutzer.email }));
+                }
+              } else {
+                melde(await loeschText("admin.users.signal.fehler",
+                  { status: String(sigAntwort.status) }));
+              }
+            } catch (sigFehler) {
+              melde(await loeschText("admin.users.signal.fehler",
+                                     { status: "?" }));
+            }
+          }
           schliesseEditor();
           await ladeBenutzer();
           return;
@@ -1204,45 +1251,10 @@
     benutzerzeile.after(dialog);
   }
 
-  /* ═══ Signal-Nummern-Editor (Spec-6c/T7 S3): synchroner PUT je ═══
-     Admin-Zeile; KEIN Formatgeprüfel im Panel (LAX-Vertrag) — Feldinhalt
-     reist roh, das Backend trimmt und entscheidet leer=Abmeldung. */
-  async function speichereSignal(benutzerId) {
-    const nutzer = NUTZER_NACH_ID.get(Number(benutzerId));
-    if (!nutzer) return;
-    const benutzerzeile = Array.from(tabellenKoerper.children)
-      .find((zeile) => zeile.dataset &&
-            Number(zeile.dataset.benutzerId) === nutzer.id);
-    if (!benutzerzeile) return;
-    const feld = benutzerzeile.querySelector(".signal-feld");
-    const knopf = benutzerzeile.querySelector('[data-aktion="signal"]');
-    if (!feld || !knopf) return;
-
-    knopf.disabled = true;
-    try {
-      const antwort = await fetch(
-        "/admin/users/" + encodeURIComponent(nutzer.id) + "/signalnummer", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ signal_nummer: feld.value }),
-        });
-      if (antwort.ok) {
-        const korpus = await antwort.json().catch(() => ({}));
-        feld.value = korpus.signal_nummer || "";
-        melde(korpus.signal_nummer
-          ? await loeschText("admin.users.signal.erfolg")
-          : await loeschText("admin.users.signal.geleert",
-                             { email: nutzer.email }));
-        return;
-      }
-      melde(await loeschText("admin.users.signal.fehler",
-                             { status: String(antwort.status) }));
-    } catch (fehler) {
-      melde(await loeschText("admin.users.signal.fehler", { status: "?" }));
-    } finally {
-      knopf.disabled = false;
-    }
-  }
+    /* ═══ Signal-Nummern-Editor (Spec-6c/T7 S3, S3b-Umzug): die
+     Erfassung wohnt SEIT S3b im fliegenden Bearbeiten-Dialog; KEIN
+     Formatgeprüfel im Panel (LAX-Vertrag) — der Feldinhalt reist roh,
+     das Backend trimmt und entscheidet leer=Abmeldung. */
 
   /* ════════ Spec-6c/T7 S6c: Journal-Reiter ════════ */
 
@@ -1331,16 +1343,11 @@
       return;
     }
 
-    /* Prominenz: offene Anmeldungen zuerst, eigener Block: */
-    pendingListe.textContent = "";
-    pendingBlock.hidden = daten.pending.length === 0;
-    for (const anfrage of daten.pending) {
-      const punkt = document.createElement("li");
-      punkt.appendChild(document.createTextNode(anfrage.email + " — "));
-      punkt.appendChild(aktionsknopf("Freigabe", "freigabe", anfrage.email));
-      pendingListe.appendChild(punkt);
-    }
-
+    /* Spec-6c/T7 S3b: der frühere Sammelblock für wartende Anfragen
+       ist gestrichen; die hängigen Anträge stehen — SERVER-sortiert
+       (hängige zuerst, innerhalb nach Anfragezeit, dann alphabetisch)
+       — in der Tabelle mit ihrem Freigabe-Knopf je Zeile. Kein
+       UI-Zweitort mehr. */
     tabellenKoerper.textContent = "";
     NUTZER_NACH_ID.clear();
     for (const nutzer of daten.nutzer) {
@@ -1394,6 +1401,20 @@
     await ladeBenutzer();
     if (kodiert !== null) {
       zeigeInviteCode(kodiert);
+      /* Spec-6c/T7 S3b: SOFORT-Kopie in die Zwischenablage — der
+         Umweg „Reveal-Knopf Klicken" entfällt. Versagt das Clipboard
+         (Firefox-Frageliste, Non-Secure-Kontext), bleibt der Code
+         markierbar im Anzeige-Editor und die Rückfall-Botschaft
+         läuft in denselben Pfad (kein stiller Verlust). */
+      try {
+        await navigator.clipboard.writeText(kodiert);
+      } catch (_) {
+        const anzeige = document.getElementById("benutzer-code-anzeige");
+        const rueckfall = document.createElement("span");
+        rueckfall.className = "still";
+        rueckfall.textContent = " — Kopieren verweigert, bitte manuell markieren.";
+        anzeige.appendChild(rueckfall);
+      }
     }
   }
 
@@ -1445,8 +1466,6 @@
       });
     } else if (knopf.dataset.aktion === "loeschen") {
       zeigeLoeschDialog(knopf.dataset.wert);
-    } else if (knopf.dataset.aktion === "signal") {
-      speichereSignal(knopf.dataset.wert);
     }
   });
 

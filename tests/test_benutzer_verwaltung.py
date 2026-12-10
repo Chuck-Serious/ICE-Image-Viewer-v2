@@ -214,7 +214,7 @@ def test_benutzerliste_zeigt_alle_nutzer_mit_status(client):
     normal = emails[EMAIL_NORMAL]
     assert set(normal) == {
         "id", "email", "flags", "is_admin", "gesperrt", "pending",
-        "signal_nummer"}
+        "signal_nummer", "anfrage_am", "einloesung_expires_at"}
     assert isinstance(normal["gesperrt"], bool)
     assert normal["gesperrt"] is False
     assert normal["is_admin"] is False
@@ -566,14 +566,13 @@ def test_panel_html_benutzerbereich_struktur(client):
     fragment = html[nav_start - 240 : nav_start + 80]
     assert 'aria-disabled' not in fragment
 
-    # Prominenz im DOKUMENT: Pending-Block steht VOR der Benutzertabelle:
-    assert 'id="benutzer-pending-block"' in html
-    assert 'id="benutzer-pending-liste"' in html
+    # Spec-6c/T7 S3b: der Sammelblock „Offene Anmeldungen" ist
+    # GESTRICHEN — die Tabelle allein trägt die Freigabe; Prominenz
+    # lebt als SORTIERUNG (hängige zuerst, Backend-Sort) fort:
+    assert 'id="benutzer-pending-block"' not in html
+    assert 'id="benutzer-pending-liste"' not in html
     assert 'id="benutzer-tabelle"' in html
     assert 'id="benutzer-tabellenkoerper"' in html
-    position_pending = html.index('id="benutzer-pending-block"')
-    position_tabelle = html.index('id="benutzer-tabelle"')
-    assert position_pending < position_tabelle
 
     # Spaltenset (Issue #20: email, flags, is_admin, gesperrt, pending):
     for spalte in ("E-Mail", "Flags", "Admin", "Status", "Aktionen"):
