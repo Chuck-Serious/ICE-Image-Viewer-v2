@@ -125,10 +125,5 @@
     "synchronisiert": "Date is in sync with the file",
     "offen": "Date sync pending — the nightly run will update the file",
     "nicht_schreibbar": "Date cannot be stored in this file (no EXIF)"
-  },
-  "melden": {
-    "anmeldung": "{uhrzeit}, user {benutzer} signed in to {app}.",
-    "anfrage_neu": "Access request: {benutzer} ({uhrzeit}).",
-    "freigabe": "User {benutzer} has been approved for access ({uhrzeit})."
   }
 }

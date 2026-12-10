@@ -125,10 +125,5 @@
     "synchronisiert": "Datum isch mit de Datei abgliche",
     "offen": "Datum-Sync offe — de Nachtlauf gliicht d'Datei ab",
     "nicht_schreibbar": "S Datum chan i däre Datei nid gspeicheret wärde (kai EXIF)"
-  },
-  "melden": {
-    "anmeldung": "{uhrzeit}, Benutzer {benutzer} hed sich an {app} aagmäldet.",
-    "anfrage_neu": "Aafrog für e neui Aamäldig: {benutzer} ({uhrzeit}).",
-    "freigabe": "Benutzer {benutzer} darf sich ab jetzt aamälde ({uhrzeit})."
   }
 }

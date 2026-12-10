@@ -11,6 +11,7 @@ hat, sonst still übersprungen).
 
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 from app.schema import init_database
 
@@ -159,11 +160,17 @@ def test_reise_ein_dedupe_innerhalb_60_sekunden_kein_zweites_schreiben(
     anders = reise_ein(conn, "einloesung",
                        {"email": "x@example.org", "geraet": "Tablet"})
     assert isinstance(anders, int)
-    # Altes Fenster: Zeile außerhalb der 60 s darf wieder zählen.
+    # Altes Fenster: Zeile außerhalb der 60 s darf wieder zählen — der
+    # Seed benutzt DASSELBE isoformat wie die Produktion (kein
+    # SQLite-datetime-Kreuzformat, sonst bewiese der Test nur die
+    # Lexikalik zweier Formate, nicht die Fensterlogik).
+    alt = (datetime.now(timezone.utc)
+           - timedelta(seconds=61)).isoformat()
     conn.execute(
-        "UPDATE melden_outbox SET erstellt_at ="
-        " datetime('now', '-61 seconds'), parameter = ? WHERE id = ?",
-        (json.dumps({"email": "x@example.org", "geraet": "Handy"},
+        "UPDATE melden_outbox SET erstellt_at = ?, parameter = ?"
+        " WHERE id = ?",
+        (alt,
+         json.dumps({"email": "x@example.org", "geraet": "Handy"},
                     sort_keys=True, ensure_ascii=False), erster),
     )
     conn.commit()
@@ -201,9 +208,9 @@ def test_einloesung_ergaenzt_besitzer_nur_mit_nummer(tmp_path):
     empfaenger = json.loads(conn.execute(
         "SELECT empfaenger FROM melden_outbox WHERE id = ?",
         (outbox_id,)).fetchone()[0])
-    assert besitzer not in empfaenger or stummer != besitzer
-    assert stummer not in empfaenger, (
-        "Besitzer ohne Nummer wird still übersprungen — keine Fehlerzeile")
+    assert empfaenger == [chef], (
+        "Der stumme Besitzer taucht NICHT auf (keine Nummer); der"
+        " Empfängerkreis besteht nur aus den Admins mit Nummer")
 
     # Besitzer, der zugleich Admin ist: eine Id, nicht zwei.
     chef_id = reise_ein(conn, EREIGNIS_EINLOESUNG,

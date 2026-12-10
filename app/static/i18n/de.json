@@ -125,10 +125,5 @@
     "synchronisiert": "Datum ist mit der Datei abgeglichen",
     "offen": "Datums-Sync offen — der Nachtlauf gleicht die Datei ab",
     "nicht_schreibbar": "Datum kann in dieser Datei nicht gespeichert werden (kein EXIF)"
-  },
-  "melden": {
-    "anmeldung": "{uhrzeit}, Benutzer {benutzer} hat sich an {app} angemeldet.",
-    "anfrage_neu": "Anfrage für eine neue Anmeldung: {benutzer} ({uhrzeit}).",
-    "freigabe": "Benutzer {benutzer} wurde für die Anmeldung freigegeben ({uhrzeit})."
   }
 }
