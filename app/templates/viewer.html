@@ -130,9 +130,19 @@
     <figure class="zelle aktuell" id="bild-aktuell"><img id="bild-img" alt="Aktuelles Bild" hidden></figure>
     <figure class="zelle nachbar rechts"><img id="bild-rechts" alt="" hidden><figcaption>Nächstes</figcaption></figure>
   </div>
-  <button type="button" id="greif-einstellungen" class="greifer greifer-oben" aria-label="Einstellungen aufziehen">▾ Einstellungen ▾</button>
-  <button type="button" id="greif-metadaten" class="greifer greifer-unten" aria-label="Metadaten aufziehen">▴ Metadaten ▴</button>
 </main>
+
+<!-- ══ Greifer (User-Befund 10.12., pruefer1) ══
+     Die beiden Greifer wohnen mit ABSICHT HIER (direkt am body, NICHT
+     in #filmstreifen): #filmstreifen (position:fixed) bildet einen
+     STAPELKONTEXT — ein z-index:55-KIND darin verliert dennoch gegen
+     das #leerzustand-Overlay (z:50), weil der Kontext des Elters die
+     Kinder isoliert (elementFromPoint-Beweis 10.12.). Am body-Level
+     konkurriert z:55 direkt mit dem Overlay und GEWINNT. position:fixed
+     hält die Optik identisch (Filmstreifen deckt exakt den Viewport).
+     Der Kanten-Hover (zonenband) ist von diesem Markup unabhängig. -->
+<button type="button" id="greif-einstellungen" class="greifer greifer-oben" aria-label="Einstellungen aufziehen">▾ Einstellungen ▾</button>
+<button type="button" id="greif-metadaten" class="greifer greifer-unten" aria-label="Metadaten aufziehen">▴ Metadaten ▴</button>
 
 <!-- ══ Zone: METADATEN & BESCHREIBUNG (unten, ADR-0005) ══ -->
 <section id="zone-metadaten" class="zone zone-unten" aria-label="Metadaten und Beschreibung" hidden>
@@ -165,7 +175,13 @@
       <dt>Favorit</dt>
       <dd><label><input type="checkbox" id="md-favorit"> Als Favorit merken</label></dd>
       <dt>Privat</dt>
-      <dd><label><input type="checkbox" id="md-privat"> Als privat merken</label></dd>
+      <dd>
+        <label><input type="checkbox" id="md-privat"> Als privat merken</label>
+        <!-- User-Befund 10.12. (F2): Admins sehen private Bilder, wussten
+             aber nicht WER markiert hat — klein und still neben dem Flag,
+             nur sichtbar wenn der State privat_von liefert (Admin-gated). -->
+        <small id="md-privat-von" class="still" hidden></small>
+      </dd>
       <!-- #31 (TB-26b): Restore-Aktion im Favorit/Privat-Muster (Bild-
            aktionen leben in der Metadaten-Zone). Zeile nur im Geloeschte-
            Modus sichtbar (viewer.js); Knopf-Enable folgt dem REAL-

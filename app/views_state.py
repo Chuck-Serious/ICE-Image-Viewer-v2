@@ -128,18 +128,34 @@ def nutzerzustand_bulk(
         (user_id, user_id, *paths),
     ).fetchall()
 
-    ergebnis = {
-        path: {"seen": False, "favorited": False, "privat": False, "viewed_at": None}
+    ergebnis: dict[str, dict] = {
+        path: {"seen": False, "favorited": False, "privat": False,
+               "viewed_at": None, "privat_von": None}
         for path in paths
     }
+    # E-Mail-Auflösung des Markierers NUR für Admins (User-Befund
+    # 10.12., F2): Admins sehen private Bilder ohnehin — die Frage
+    # 'WER hat markiert' beantwortet dieser Zusatz. Nicht-Admins
+    # erhalten STETS None (Existenz nicht ratbar, ADR-0006).
+    adressen: dict[int, str] = {}
+    if ist_admin:
+        adressen = {
+            zeile["id"]: zeile["email"]
+            for zeile in conn.execute("SELECT id, email FROM users")
+        }
     for zeile in zeilen:
+        durch_id = zeile["privat_durch"]
         ergebnis[zeile["path_rel"]] = {
             "seen": zeile["viewed_at"] is not None,
             "favorited": zeile["favorited_at"] is not None,
             "privat": (
-                (zeile["privat_durch"] is not None) if ist_admin
-                else zeile["privat_durch"] == user_id
+                (durch_id is not None) if ist_admin
+                else durch_id == user_id
             ),
             "viewed_at": zeile["viewed_at"],
+            "privat_von": (
+                adressen.get(durch_id)
+                if ist_admin and durch_id is not None else None
+            ),
         }
     return ergebnis

@@ -39,20 +39,26 @@ def baue_app(verzeichnis):
     return TestClient(create_app(settings=settings))
 
 
-def seed_benutzer(db_pfad: str, email: str, token: str) -> None:
+def seed_benutzer(db_pfad: str, email: str, token: str,
+                  *, admin: bool = False) -> None:
+    moment = "2026-12-10T10:00:00+00:00"
     conn = sqlite3.connect(db_pfad)
     try:
-        conn.execute(
+        cur = conn.execute(
             "INSERT INTO users (email, created_at) VALUES (?, ?)",
-            (email, "2026-12-10T10:00:00+00:00"),
+            (email, moment),
         )
+        if admin:
+            conn.execute(
+                "UPDATE users SET is_admin = 1 WHERE email = ?", (email,)
+            )
         benutzer_id = conn.execute(
             "SELECT id FROM users WHERE email = ?", (email,)
         ).fetchone()[0]
         conn.execute(
-            "INSERT INTO device_tokens (user_id, token_hash, label,"
-            " created_at) VALUES (?, ?, ?, ?)",
-            (benutzer_id, hash_token(token), "test", "2026-12-10T10:00:01+00:00"),
+            "INSERT INTO devices (user_id, token_hash, label, created_at, last_seen_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (cur.lastrowid, hash_token(token), "Testgerät", moment, moment),
         )
         conn.commit()
     finally:
@@ -89,7 +95,7 @@ def welt(tmp_path):
         assert client.post("/api/admin/rescan").status_code == 200
         db = str(tmp_path / "viewer.sqlite3")
         seed_benutzer(db, "pruefer1@example.org", "tok-1")
-        seed_benutzer(db, "admin@example.org", "tok-admin")
+        seed_benutzer(db, "admin@example.org", "tok-admin", admin=True)
         yield SimpleNamespace(client=client, db=db)
 
 
@@ -146,4 +152,4 @@ def test_frontend_zeigt_markierer_bei_flag():
         encoding="utf-8")
     assert '"md-privat-von"' in js
     assert "privat_von" in js  # Feld aus dem State gelesen
-    assert "privat von" in html.lower()  # Beschriftung vorhanden
+    assert '"privat von "' in js  # Beschriftung erzeugt im JS-Zweig

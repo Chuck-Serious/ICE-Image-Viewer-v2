@@ -334,12 +334,24 @@ def test_leerzustand_laesst_steuerung_erreichen_und_zonen_zentriert():
     mittig, nicht rechtsbuendig sitzen."""
     css = (WEB_STATIC / "css" / "viewer.css").read_text(encoding="utf-8")
     js = (WEB_STATIC / "js" / "viewer.js").read_text(encoding="utf-8")
-    # 1) Greifer ueberragen das Overlay und verschwinden vor der Anmeldung:
+    # 1) Greifer überragen das Overlay und verschwinden vor der Anmeldung:
     import re
     greifer = re.search(r"\.greifer\s*\{[^}]*z-index:\s*(\d+)", css)
     overlay = re.search(r"#leerzustand\s*\{[^}]*z-index:\s*(\d+)", css)
     assert greifer and overlay and int(greifer.group(1)) > int(overlay.group(1)), \
         "Greifer liegen unter dem Leerzustand-Overlay (Sackgasse)"
+    # 1b) User-Befund 10.12. (pruefer1): z-index allein reicht NICHT —
+    # #filmstreifen (position:fixed) bildet einen Stapelkontext und
+    # isoliert die Kind-Greifer vom Overlay-Vergleich. Die Knöpfe
+    # hängen deshalb direkt am body (Markup-Nest) und sind fixed:
+    knopfe = (WEB_STATIC.parent / "templates" / "viewer.html").read_text(
+        encoding="utf-8")
+    streifen_block = knopfe[knopfe.index('<main id="filmstreifen"'):]
+    streifen_block = streifen_block[:streifen_block.index("</main>")]
+    assert "greif-einstellungen" not in streifen_block, (
+        "Greifer hängen noch in #filmstreifen (Stapelkontext-Falle)")
+    greifer_pos = re.search(r"\.greifer\s*\{[^}]*position:\s*(\w+)", css)
+    assert greifer_pos and greifer_pos.group(1) == "fixed"
     assert "vor-anmeldung" in css and ".vor-anmeldung" in css, \
         "Anmeldeseite blendet Greifer nicht aus"
     assert 'classList.add("vor-anmeldung")' in js, \

@@ -122,7 +122,13 @@ body.quersicht .zelle.nachbar.rechts figcaption {
 
 /* Ziehgriffe für Maus/Touch an beiden Streifenrändern */
 .greifer {
-  position: absolute;
+  /* FIXED statt absolute (User-Befund 10.12.): die Knöpfe hängen am
+     BODY (nicht mehr in #filmstreifen) — der Streifen bildet einen
+     Stapelkontext, der z-index:55-Kinder gegen das Leerzustand-Overlay
+     (z:50) isoliert hat (Greifer "unsichtbar" trotz korrektem z-Wert).
+     fixed am body-Level konkurriert DIREKT mit dem Overlay. Optik
+     unverändert: #filmstreifen deckt exakt inset:0. */
+  position: fixed;
   left: 50%;
   transform: translateX(-50%);
   border: 1px solid var(--farbe-grenz);

@@ -185,6 +185,7 @@
     // TB-11a (#42): kleines Dauer-Select neben dem Slideshow-Knopf
     "auswahl-slideshow-dauer",
     "profil-info", "md-pfad", "md-album", "md-datum", "md-datum-edit", "md-orientierung",
+    "md-privat-von",
     "md-datums-sync", /* #41 Teil B: Datums-Sync-Indikator */
     "md-favorit", "md-privat", "md-beschreibung", "md-beschreibung-speichern", "dreh-buttons",
     "toast", "leerzustand", "leerzustand-text", "leerzustand-titel", "dev-anmeldung", "dev-email",
@@ -742,6 +743,16 @@
     // Privat-Zustand: vom Bulk-Zustand (Initial), Rückfall: Sitzungs-Set.
     ELEMENT["md-privat"].checked =
       wz.privat !== undefined ? !!wz.privat : zustand.privatGemerkte.has(item.path_rel);
+    // User-Befund 10.12. (F2): der Markierer reist nur für ADMINS im
+    // State (privat_von) — Anzeige direkt unter dem Flag, sonst still.
+    const privatVon = ELEMENT["md-privat-von"];
+    if (wz.privat_von) {
+      privatVon.textContent = "privat von " + wz.privat_von;
+      privatVon.hidden = false;
+    } else {
+      privatVon.textContent = "";
+      privatVon.hidden = true;
+    }
     ELEMENT["md-orientierung"].textContent = "wie gespeichert (Platzhalter)";
     ELEMENT["md-datum-edit"].hidden = true;
     ELEMENT["md-datum"].hidden = false;
@@ -1548,6 +1559,12 @@
       zustand.zustandProPfad.set(item.path_rel, {
         ...(zustand.zustandProPfad.get(item.path_rel) || {}),
         privat: setzePrivat,
+        /* Markierer-Anzeige SOFORT mitschwenken (F2): eigene Markierung
+           zeigt den eigenen Namen (selbes Wissen, das der State liefert),
+           Lösen versteckt die Zeile. */
+        privat_von: setzePrivat
+          ? (zustand.benutzer && zustand.benutzer.email) || null
+          : null,
       });
       zeigeToast(setzePrivat ? TEXTE.privat_setzen_ok : TEXTE.privat_loesen_ok);
     } catch (fehler) {

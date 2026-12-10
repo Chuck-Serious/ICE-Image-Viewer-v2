@@ -186,6 +186,7 @@ def test_state_liefert_korrekte_booleans_pro_nutzer(views):
         "favorited": False,
         "privat": False,
         "viewed_at": None,
+        "privat_von": None,
     }
 
 
@@ -218,6 +219,7 @@ def test_nutzertrennung_annas_seen_taucht_nicht_in_bens_state_auf(views):
         "favorited": False,
         "privat": False,
         "viewed_at": None,
+        "privat_von": None,
     }
 
     # Und Bens eigener seen-POST erzeugt eine getrennte Zeile.
@@ -264,6 +266,7 @@ def test_state_bulk_limit_500_paths(views):
         "favorited": False,
         "privat": False,
         "viewed_at": None,
+        "privat_von": None,
     }  # nicht im Index → neutrale Defaults, kein 404 im Bulk
 
     zu_viele = [f"Urlaub/p{i:03d}.jpg" for i in range(501)]
