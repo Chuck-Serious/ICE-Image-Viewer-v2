@@ -138,6 +138,12 @@ def erzeuge_http_transport(api_key: str) -> Callable[[str], list[dict]]:
 
     def transport(url: str) -> list[dict]:
         anfrage = urllib.request.Request(url, method="GET")
+        # Jellyfin-Auth: die PROVEN Form 'Authorization: MediaBrowser
+        # Token="<key>"' (Live-Gegenprobe 10.12.: nacktes X-Emby-Token
+        # wird mit 401 abgewiesen; User-Preflight-Form greift) —
+        # X-Emby-Token bleibt kompatibelshalber parallel mit.
+        anfrage.add_header("Authorization",
+                           f'MediaBrowser Token="{api_key}"')
         anfrage.add_header("X-Emby-Token", api_key)
         anfrage.add_header("Accept", "application/json")
         try:
