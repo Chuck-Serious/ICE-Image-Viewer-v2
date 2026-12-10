@@ -209,7 +209,7 @@ def test_http_transport_holt_items_mit_token_header():
 
     class _JellyfinStub(http.server.BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802 (http.server-API)
-            gesehen["token"] = self.headers.get("X-Emby-Token")
+            gesehen["authorization"] = self.headers.get("Authorization")
             körper = json.dumps({"Items": [
                 _item("SessionStarted", "2026-12-10T10:29:00.500Z", "Bob"),
             ], "TotalRecordCount": 1}).encode()
@@ -224,8 +224,9 @@ def test_http_transport_holt_items_mit_token_header():
     try:
         transport = erzeuge_http_transport("sekret-42")
         items = transport(f"http://127.0.0.1:{server.server_port}/x")
-        assert gesehen["token"] == "sekret-42", (
-            "Der API-Schluessel geht als X-Emby-Token mit")
+        assert gesehen["authorization"] == 'MediaBrowser Token="sekret-42"', (
+            "Der Key geht als Authorization MediaBrowser-Token mit "
+            "(Jellyfin-weis proven Form, User-Preflight)")
         assert items[0]["Name"] == "Bob"
     finally:
         server.shutdown()
