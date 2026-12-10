@@ -354,20 +354,33 @@ def test_worker_beat_pollt_jellyfin_und_reiht_ein(tmp_path, monkeypatch):
         conn.close()
 
 
-def test_worker_default_konfiguration_liest_umgebung(monkeypatch):
-    """CONFIG-Nagel: die Default-Konfigleserin nimmt JELLYFIN_URL /
-    JELLYFIN_API_KEY aus der Umgebung (T7 wird sie später aus der DB
-    legen); leer bleibt sie bei zwei Leerstrings — Disabled-Vertrag."""
+def test_worker_default_konfiguration_liest_einstellungen_aus_db(
+        tmp_path):
+    """CONFIG-Nagel (T7/S2): die Default-Konfigleserin nimmt
+    jellyfin_url/jellyfin_api_key aus der Settings-Tabelle EINSTELLUNGEN
+    (DIE DB ist die EINZIGE Quelle — gesetzte ENV-Werte sind wittertot,
+    geprüft in test_meldungen_panel); leere Ablage bleibt bei zwei
+    Leerstrings — Disabled-Vertrag."""
+    from app.einstellungen import JELLYFIN_API_KEY, JELLYFIN_URL, setzen
     from app.melden_worker import MeldenWorker
 
-    monkeypatch.setenv("JELLYFIN_URL", "http://jf.example")
-    monkeypatch.setenv("JELLYFIN_API_KEY", "kkk")
-    worker = MeldenWorker(":memory:")
+    db_pfad = str(tmp_path / "viewer.sqlite3")
+    conn = sqlite3.connect(db_pfad)
+    init_database(conn)
+    setzen(conn, JELLYFIN_URL, "http://jf.example")
+    setzen(conn, JELLYFIN_API_KEY, "kkk")
+    conn.commit()
+    conn.close()
+
+    worker = MeldenWorker(db_pfad)
     assert worker._lies_jellyfin_konfig() == ("http://jf.example", "kkk")
 
-    monkeypatch.delenv("JELLYFIN_URL")
-    monkeypatch.delenv("JELLYFIN_API_KEY")
-    assert worker._lies_jellyfin_konfig() == ("", "")
+    leere_conn = sqlite3.connect(str(tmp_path / "leer.sqlite3"))
+    init_database(leere_conn)
+    leere_conn.commit()
+    leere_conn.close()
+    nackter_worker = MeldenWorker(str(tmp_path / "leer.sqlite3"))
+    assert nackter_worker._lies_jellyfin_konfig() == ("", "")
 
 
 def _frische_db_fuer(tmp_path):
