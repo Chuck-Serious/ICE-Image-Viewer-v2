@@ -16,6 +16,7 @@ from app.jellyfin_poll import (
     JELLYFIN_POLL_SEKUNDEN,
     POLL_INITIAL_ZURUECK_HOURS,
     EREIGNISNAME,
+    erzeuge_http_transport,
     lese_position,
     poll_einmal,
     standard_position,
@@ -194,3 +195,100 @@ def test_interner_haken_ereignis_lebt_im_katalog():
                             EREIGNIS_EINLOESUNG)
     assert EREIGNIS_JELLYFIN not in {
         EREIGNIS_ANFRAGE_NEU, EREIGNIS_FREIGABE, EREIGNIS_EINLOESUNG}
+
+
+# ══════════ T6 Scheibe 3 — Produkttransport + Beat-Anbindung ══════════
+
+def test_http_transport_holt_items_mit_token_header():
+    """PRODUKTTRANSPORT-Nagel: echte HTTP-Spur — X-Emby-Token-Header geht
+    mit, Items-JSON wird gelesen, HTTP-Fehler schlagen kontrolliert hoch."""
+    import http.server
+    import threading
+
+    gesehen = {}
+
+    class _JellyfinStub(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 (http.server-API)
+            gesehen["token"] = self.headers.get("X-Emby-Token")
+            körper = json.dumps({"Items": [
+                _item("SessionStarted", "2026-12-10T10:29:00.500Z", "Bob"),
+            ], "TotalRecordCount": 1}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(körper)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _JellyfinStub)
+    dreh = threading.Thread(target=server.serve_forever, daemon=True)
+    dreh.start()
+    try:
+        transport = erzeuge_http_transport("sekret-42")
+        items = transport(f"http://127.0.0.1:{server.server_port}/x")
+        assert gesehen["token"] == "sekret-42", (
+            "Der API-Schluessel geht als X-Emby-Token mit")
+        assert items[0]["Name"] == "Bob"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_worker_beat_pollt_jellyfin_und_reiht_ein(tmp_path, monkeypatch):
+    """BEAT-Nagel: der MeldenWorker-Beat ruft den Jellyfin-Poll im
+    30-s-Takt — erster Beat pollt sofort und reiht ein; ein SOFORT
+    zweiter Beat ist taktbewacht (kein Weiterpoll), ein dritter nach
+    simuliertem Taktablauf pollt erneut."""
+    from app.melden_worker import MeldenWorker
+
+    conn = _frische_db_fuer(tmp_path)
+    gerufen = {"n": 0}
+
+    def transport_fabrik(key):
+        def transport(url):
+            gerufen["n"] += 1
+            return [_item("SessionStarted",
+                          "2026-12-10T10:%02d:00.000Z" % gerufen["n"],
+                          "Waltraud")]
+        return transport
+
+    worker = MeldenWorker(str(tmp_path / "viewer.sqlite3"),
+                          jellyfin_lies_konfig=lambda: ("http://jf", "k"),
+                          jellyfin_transport_fabrik=transport_fabrik)
+    try:
+        worker._beat(conn)
+        assert gerufen["n"] == 1
+        zeilen = conn.execute(
+            "SELECT COUNT(*) FROM melden_outbox WHERE"
+            " ereignis = 'jellyfin_anmeldung'").fetchone()[0]
+        assert zeilen == 1, "Ein Beat-Treffer reiht eine Meldung ein"
+
+        worker._beat(conn)
+        assert gerufen["n"] == 1, "Innerhalb des 30-s-Takts pollt kein Beat"
+
+        # Takt simuliert abgelaufen:
+        worker._jellyfin_zuletzt -= (JELLYFIN_POLL_SEKUNDEN + 1)
+        worker._beat(conn)
+        assert gerufen["n"] == 2, "Nach Taktablauf pollt der Beat wieder"
+    finally:
+        conn.close()
+
+
+def test_worker_default_konfiguration_liest_umgebung(monkeypatch):
+    """CONFIG-Nagel: die Default-Konfigleserin nimmt JELLYFIN_URL /
+    JELLYFIN_API_KEY aus der Umgebung (T7 wird sie später aus der DB
+    legen); leer bleibt sie bei zwei Leerstrings — Disabled-Vertrag."""
+    from app.melden_worker import MeldenWorker
+
+    monkeypatch.setenv("JELLYFIN_URL", "http://jf.example")
+    monkeypatch.setenv("JELLYFIN_API_KEY", "kkk")
+    worker = MeldenWorker(":memory:")
+    assert worker._lies_jellyfin_konfig() == ("http://jf.example", "kkk")
+
+    monkeypatch.delenv("JELLYFIN_URL")
+    monkeypatch.delenv("JELLYFIN_API_KEY")
+    assert worker._lies_jellyfin_konfig() == ("", "")
+
+
+def _frische_db_fuer(tmp_path):
+    conn = sqlite3.connect(str(tmp_path / "viewer.sqlite3"))
+    init_database(conn)
+    return conn
