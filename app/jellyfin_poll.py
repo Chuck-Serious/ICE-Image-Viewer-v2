@@ -174,6 +174,9 @@ def erzeuge_http_transport(api_key: str) -> Callable[[str], list[dict]]:
                 daten = json.loads(antwort.read().decode("utf-8"))
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
             raise RuntimeError(f"Jellyfin-Abfrage misslang: {exc}") from exc
+        if isinstance(daten, list):
+            # /Users (Verzeichnislader-Naht) antwortet NACKT:
+            return [z for z in daten if isinstance(z, dict)]
         items = daten.get("Items")
         return items if isinstance(items, list) else []
 
