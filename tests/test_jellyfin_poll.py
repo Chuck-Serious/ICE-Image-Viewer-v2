@@ -177,6 +177,50 @@ def test_ausfall_transport_veraendert_nichts(poll_db):
         "Der Stand bleibt unverändert (kein Fortrücken am Loch)")
 
 
+def test_benutzer_wird_ueber_userid_verzeichnis_aufgeloest(poll_db):
+    """AUFLÖSUNGS-Nagel: SessionStarted trägt NUR UserId + lokalen
+    Satz im Name-Feld (Live-Befund 10.12.: 'ICE ist online von
+    Firefox', kein Username-Feld) — der Poller löst den Nutzernamen
+    über das /Users-Verzeichnis auf; unauflösbare UserId fällt auf den
+    rohen Name zurück."""
+    conn, _ = poll_db
+    items = [
+        _item("SessionStarted", "2026-12-10T10:29:00.500Z",
+              "ICE ist online von Firefox") | {"UserId": "u42"},
+        _item("SessionStarted", "2026-12-10T10:28:00.000Z",
+              "Anna ist online von Safari") | {"UserId": "unbekannt-id"},
+    ]
+
+    def lader(url):
+        assert url.endswith("/Users"), "Das Verzeichnis kommt von /Users"
+        return [{"Id": "u42", "Name": "waltraud"}]
+
+    poll_einmal(conn, "http://jf.local", "key", _treffer_transport(items),
+                verzeichnis_lader=lader)
+
+    parameter_zeilen = [
+        json.loads(z[1])
+        for z in conn.execute("SELECT ereignis, parameter FROM melden_outbox")
+    ]
+    benutzer = {z["benutzer"] for z in parameter_zeilen}
+    assert "waltraud" in benutzer, (
+        "Die UserId wird zum Nutzernamen aufgeloest")
+    assert "Anna ist online von Safari" in benutzer, (
+        "Unaufloesbare UserId faellt auf den rohen Name zurueck")
+
+
+def test_ohne_verzeichnis_lader_bleibt_es_beim_rohen_name(poll_db):
+    """VERTRAGS-Nagel: ohne Lader (alte Naht) bleibt das Verhalten
+    stabil — rohes Name-Feld als Benutzer (kein Abrufzwang)."""
+    conn, _ = poll_db
+    poll_einmal(conn, "http://jf.local", "key", _treffer_transport([
+        _item("SessionStarted", "2026-12-10T10:29:00.500Z", "Bob"),
+    ]))
+    parameter = json.loads(conn.execute(
+        "SELECT parameter FROM melden_outbox").fetchone()[0])
+    assert parameter["benutzer"] == "Bob"
+
+
 def test_ohne_konfiguration_bleibt_stumm(poll_db):
     """DISABLED-Nagel: fehlende URL/Key → transport-frei, 0 eingereiht —
     der Poller degradiert ruhig statt zu werfen (Deploy ohne Jellyfin)."""
