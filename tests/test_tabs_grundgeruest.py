@@ -163,3 +163,18 @@ def test_endpunkt_vertrag_unveraendert(client):
     daten = antwort.json()
     assert list(daten.keys()) == [
         "jellyfin_url", "jellyfin_api_key", "invite_gueltigkeit_tage"]
+
+
+# ── Punkt-Fix F1 (User 10.12.): Cursor über Reitern ──────────────────────
+
+
+def test_reiter_cursor_zeigt_pointer_nicht_verbotssignal():
+    """Punkt-Fix F1: Die .reiter-Regel ÜBERSCHREIBT die historische
+    not-allowed-Konvention (TB-19a-Disabled-Platzhalter-Zeit) — hovering
+    inaktiver Reiter zeigt Pointer, kein Verbotssignal."""
+    html = (REPO / "app" / "templates" / "admin.html").read_text(
+        encoding="utf-8")
+    css = html[html.index("<style>"):html.index("</style>")]
+    reiter_regel = css[css.index("a.reiter"):]
+    assert "cursor: pointer" in reiter_regel, (
+        "Reiter tragen kein cursor: pointer (F1 ungefixt)")

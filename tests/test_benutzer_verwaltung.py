@@ -588,3 +588,46 @@ def test_panel_html_benutzerbereich_struktur(client):
     for endpoint in ("/admin/users", "/admin/freigaben", "/admin/sperren/"):
         assert endpoint in skript, f"Skript ruft nicht: {endpoint}"
     assert "X-Admin-Token" not in html, "Admin-Token darf nie ins HTML"
+
+
+# ── Punkt-Fixe F2/F6 (User 10.12.) ──────────────────────────────────────
+
+
+def test_invite_code_anzeige_oben_beim_titel_punkt_fix_f2(client):
+    """F2: zeigeInviteCode schreibt in die NEUE Anzeige-Stelle OBEN
+    rechts vom Titel 'Benutzer' (benutzer-code-anzeige in einer
+    titel-zeile) — NICHT mehr in den unteren rueckmeldung-Absatz (der
+    bleibt für Fehlermeldungen/Melde-Feedback)."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    html = client.get("/admin").text
+    assert 'id="benutzer-code-anzeige"' in html
+    assert 'class="titel-zeile"' in html
+    # titel-zeile (h2 + Anzeige) steht INNERHALB des Benutzer-Panels,
+    # VOR der Tabelle:
+    assert html.index('class="titel-zeile"') < html.index('id="benutzer-tabelle"')
+    # zeigeInviteCode zielt auf die neue Stelle:
+    block_start = html.index("function zeigeInviteCode")
+    block = html[block_start:block_start + 400]
+    assert "benutzer-code-anzeige" in block
+
+
+def test_flags_zelle_administrator_kompakt_punkt_fix_f6(client):
+    """F6: In der Flags-Zelle zeigen ADMINS nur 'Administrator' (keine
+    sechs Einzeltitel, kein 'implizit alle'-Hint AN DER ZELLE — der
+    Hinweis bleibt allein im fliegenden Editor); Normalbenutzer weiter
+    die wirksamen Titelliste."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    html = client.get("/admin").text
+    block_start = html.index("function baueNutzerzeile")
+    block = html[block_start:block_start + 2200]
+    assert '"Administrator"' in block, (
+        "Flags-Zelle zeigt für Admins nicht 'Administrator'")
+    # Der Hint-String existiert WEITERHIN (Fliegender-Editor-Zweck,
+    # test_flag_editor nagelt ihn dort) — aber die ZELLE baut ihn nicht
+    # mehr ein (Slice endet an der Signal-Zelle, vor dem Editor-Code):
+    zellen_block = block[:block.index("const signalZelle")]
+    assert "implizit alle" not in zellen_block
