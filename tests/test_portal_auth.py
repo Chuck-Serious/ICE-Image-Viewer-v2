@@ -316,9 +316,16 @@ def test_einloesen_hat_eine_unsichtbare_stundensperre(portal):
     antwortet /auth/redeem EXAKT wie bei falschem Code (401, gleicher
     Detailkoerpers) — die Sperre selbst ist nicht ablesbar, kein
     schnellerer/zusaetzlicher Fehlerkoerper. Falschversuche werden auch
-    UEber der Limite registriert (versucht ist versucht)."""
+    UEber der Limite registriert (versucht ist versucht).
+
+    TESTPHASE-robust: gesaet wird die AKTUELLE Limite-Konstante, nicht
+    die magische Zahl 3 — die Semantik (Saen = Limite, Knapp-drueber =
+    Riegel) bleibt bei jedem Konstantenstand identisch."""
+    from app.maske_limite import EINLOESE_LIMITE
+
     seed_einladung(portal.db_pfad, "lim-abc123456789")
-    _saee_versuche(portal.db_pfad, "einloesen", 3, stunden_alt=0)
+    _saee_versuche(portal.db_pfad, "einloesen", EINLOESE_LIMITE,
+                   stunden_alt=0)
 
     ueber_limite = portal.client.post(
         "/auth/redeem", json={"code": "ganz-falsch!", "label": "Riegel"})
@@ -330,7 +337,7 @@ def test_einloesen_hat_eine_unsichtbare_stundensperre(portal):
     assert frisch.status_code == 401, (
         "Auch der gueltige Code wird oben angelunken — spaetestens beim "
         "vielleicht nächsten Versuchsslot wieder verdeutlichbar")
-    assert _maske_rows(portal.db_pfad, "einloesen") == 5, (
+    assert _maske_rows(portal.db_pfad, "einloesen") == EINLOESE_LIMITE + 2, (
         "Abgelehnte Versuche müssen mitgezählt werden (Anti-Pendeln)")
 
 
@@ -365,12 +372,14 @@ def test_anmelden_max_drei_pro_stunde_je_ip(portal):
         dev_autologin_emails=(
             "probe-x@example.org", "probe-y@example.org"),
     )
-    _saee_versuche(portal.db_pfad, "anmelden", 3, stunden_alt=0)
+    from app.maske_limite import ANMELDEN_LIMITE
+
+    _saee_versuche(portal.db_pfad, "anmelden", ANMELDEN_LIMITE, stunden_alt=0)
     mit_gate = TestClient(create_app(settings=settings))
     with mit_gate:
         for mail in ("probe-x@example.org", "probe-y@example.org"):
             mit_gate.post("/dev/login", json={"email": mail})
-    assert _maske_rows(portal.db_pfad, "anmelden") >= 5, (
+    assert _maske_rows(portal.db_pfad, "anmelden") >= ANMELDEN_LIMITE + 2, (
         "Ueber der Limite laeuft die Registrierung weiter (Anti-Pendeln)")
 
 
@@ -378,15 +387,20 @@ def test_erfolgserkundung_und_antrag_haben_breite_riegel(portal):
     """Ergaenzung 10.12. II: Adressen-Kundschaft über anmeldestatus /
     request-access wird begrenzt (Riegel 9 je Stunde/IP) —
     im Überschreitfall verhält sich BEIDES wie 'unbekannt'/normale
-    202-Annahme, ohne INSERT: fuer die eigentliche Unterscheidung in keinem Fall lesbar."""
-    _saee_versuche(portal.db_pfad, "anmeldestatus", 9, stunden_alt=0)
+    202-Annahme, ohne INSERT: fuer die eigentliche Unterscheidung in keinem Fall lesbar.
+
+    TESTPHASE-robust: Riegel-Konstanten statt magischer Neunen."""
+    from app.maske_limite import ANMELDESTATUS_RIEGEL, ANTRAG_RIEGEL
+
+    _saee_versuche(portal.db_pfad, "anmeldestatus", ANMELDESTATUS_RIEGEL,
+                   stunden_alt=0)
     status = portal.client.post(
         "/auth/anmeldestatus", json={"email": "lauscher@example.org"})
     assert status.status_code == 200
     assert status.json()["status"] == "unbekannt", (
         "Der Anmeldestatus-Riegel muss als 'unbekannt' durchscheinen")
 
-    _saee_versuche(portal.db_pfad, "antrag", 9, stunden_alt=0)
+    _saee_versuche(portal.db_pfad, "antrag", ANTRAG_RIEGEL, stunden_alt=0)
     antrag = portal.client.post(
         "/auth/request-access", json={"email": "lauscher@example.org"})
     assert antrag.status_code == 202, (
