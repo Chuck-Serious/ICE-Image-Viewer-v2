@@ -79,18 +79,30 @@ def baue_abfrage_url(base_url: str, min_date: str) -> str:
             + "/System/ActivityLog/Entries?" + query)
 
 
+def _treffer_sort(paar):
+    """Sortierschlüssel der Treffer (chronologisch; stabil bei Gleichstand)."""
+    return paar[0]
+
+
 def poll_einmal(
     conn,
     base_url: str,
     api_key: str,
     transport: Callable[[str], list[dict]],
+    verzeichnis_lader: Callable[[str], list[dict]] | None = None,
 ) -> int:
     """EIN Poll-Durchlauf: fragen, filtern, einreihen, fortsetzen.
 
     Rückgabe: Zahl der neu eingereihten Anlässe. Ohne base_url ODER
     api_key → 0 ohne Transportkontakt (still degradiert). Beim
-    Transportfehl schlägt die Ausnahme hier durch (Aufrufer wamt ein-
+    Transportfehl schlägt die Ausnahme hier durch (Aufrufer warnt ein-
     malig); Outbox und Position bleiben unangetastet.
+
+    Live-Befund 10.12.: Jellyfins ActivityLog trägt beim SessionStarted
+    KEIN Username-Feld — nur UserId und einen LOKALEN Satz im Name
+    („ICE ist online von Firefox"). Mit ``verzeichnis_lader`` wird der
+    Nutzername je UserId über /Users aufgelöst (ein Abruf je Poll,
+    nur wenn gebraucht); unaufgelöste UserId → roher Name.
     """
     base_url = (base_url or "").strip()
     api_key = (api_key or "").strip()
@@ -113,11 +125,22 @@ def poll_einmal(
         # STRIKT > (Boundary-Fang: inclusive minDate refetcht nicht):
         if datum <= stand:
             continue
-        treffer.append((datum, (item.get("Name") or "").strip()))
+        treffer.append((datum, item))
         if datum > juengstes:
             juengstes = datum
 
-    for _, name in sorted(treffer):
+    verzeichnis: dict[str, str] | None = None
+    for _, item in sorted(treffer, key=_treffer_sort):
+        name = (item.get("Name") or "").strip()
+        user_id = item.get("UserId")
+        if user_id and verzeichnis_lader is not None:
+            if verzeichnis is None:
+                verzeichnis = {}
+                for zeile in verzeichnis_lader(
+                        base_url.rstrip("/") + "/Users") or []:
+                    if zeile.get("Id") is not None and zeile.get("Name"):
+                        verzeichnis[str(zeile["Id"])] = str(zeile["Name"])
+            name = verzeichnis.get(str(user_id), name)
         if not name:
             continue
         reise_ein(conn, EREIGNIS_JELLYFIN, {"benutzer": name})
@@ -125,7 +148,7 @@ def poll_einmal(
     # Position zwingend fortschreiben — AUCH bei null Treffern, sonst
     # bleibt das Erstinitial-Lawinenfenster permanent bestehen.
     _schreibe_position(conn, juengstes.isoformat())
-    return len([n for _, n in treffer if n])
+    return len(treffer)
 
 
 def erzeuge_http_transport(api_key: str) -> Callable[[str], list[dict]]:

@@ -329,7 +329,8 @@ class MeldenWorker:
             base_url, api_key = self._lies_jellyfin_konfig()
             if base_url and api_key:
                 transport = self._jellyfin_transport_fabrik(api_key)
-                poll_einmal(conn, base_url, api_key, transport)
+                poll_einmal(conn, base_url, api_key, transport,
+                            verzeichnis_lader=transport)
                 conn.commit()
 
     def start(self) -> None:
