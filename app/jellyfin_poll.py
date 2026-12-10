@@ -32,16 +32,15 @@ JELLYFIN_POLL_SEKUNDEN: Final[int] = 30
 #: Erstinitial der Poll-Position bei BOOT-leerer Tabelle (Spec T6).
 POLL_INITIAL_ZURUECK_HOURS: Final[int] = 24
 
-#: Ereignisname im Outbox-Katalog (Alias auf den melden-Katalog —
-#: REVIEW 10.12.: Zweitliteral vermeiden).
+#: Ereignisname im Outbox-Katalog (Alias auf den melden-Katalog:
+#: kein Zweitliteral).
 EREIGNISNAME: Final[str] = EREIGNIS_JELLYFIN
 
 
 class JellyfinKonfig(NamedTuple):
-    """REVIEW 10.12. (Smell 'Data Clump' VOR T7): URL + Key reisen als
-    EIN Objekt — die T7-Umzugsstelle (Environment → DB-Lesung) wird
-    damit eine reine Ersetzung dieser Naht, keine Aufrufketten-Baustelle.
-    Gleitet wie ein Tuple (Tests vergleichen ``(url, key)`` unverändert)."""
+    """URL + Key als EIN Objekt: die Konfignaht des Workers hat genau
+    diesen Typ (T7-DB-Lesung ersetzt NUR diese Stelle). Gleitet wie ein
+    2-Tuple."""
     base_url: str
     api_key: str
 
@@ -57,8 +56,8 @@ def standard_position() -> str:
 def lese_position(conn) -> str | None:
     """Persistierte Poll-Position (None = BOOT-vacant, noch nie gepollt).
 
-    REVIEW 10.12. (Insider-Trading-Vereinheitlichung): positionszugriff
-    ÜBERALL — die Suite erzeugt Verbindungen ohne Row-Factory."""
+    Positionsweis-Zugriff: die Suite erzeugt Verbindungen ohne
+    Row-Factory."""
     zeile = conn.execute(
         "SELECT min_date FROM jellyfin_poll WHERE id = 1").fetchone()
     return None if zeile is None else zeile[0]
@@ -140,9 +139,8 @@ def poll_einmal(
         if datum > juengstes:
             juengstes = datum
 
-    # REVIEW 10.12. (Doppelnahlt explizit machen): ohne eigenen Lader
-    # dient DERSELBE Transport für /Entries UND /Users — eine Naht,
-    # zwei Endpunkte, nun als Default-Vertrag statt versteckt am Rufort.
+    # Ohne eigenen Lader dient derselbe Transport für /Entries UND
+    # /Users (Default-Vertrag).
     if verzeichnis_lader is None:
         verzeichnis_lader = transport
 
@@ -170,7 +168,7 @@ def poll_einmal(
 
 def erzeuge_http_transport(api_key: str) -> Callable[[str], list[dict]]:
     """Produkttransport: echter HTTP-GET gegen die Jellyfin-REST-API.
-    LIVEREFINDNIS 10.12. (Skill-Referenz jellyfin-rest-live-befunde):
+    Live-Befunde (Skill-Referenz jellyfin-rest-live-befunde):
     - Auth PRIMÄR als 'Authorization: MediaBrowser Token="<key>"'
       (nacktes X-Emby-Token wird mit 401 abgewiesen, X-Emby-Token
       bleibt kompatibelshalber parallel mit);

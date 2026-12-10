@@ -56,9 +56,9 @@ def _normalisiere_email(email: str | None) -> str:
     return (email or "").strip().lower()
 
 
-#: REVIEW 10.12.: das „belieferbare Nummer“-Kriterium EINMAL benannt —
-#: melden._empfaenger_ids UND melden_worker._nummern_der_empfaenger
-#: zitieren dieses Fragment, damit Empfängerkreis-Änderungen nicht driftet.
+#: Das „belieferbare Nummer“-Kriterium EINMAL benannt — melden und der
+#: Melden-Worker zitieren dieses Fragment (Empfängerkreis ändert sich
+#: nur hier). Siehe Spec-6c, Empfängerkreis-Abschnitt.
 NUMMER_BELIEFERBAR_SQL: Final[str] = (
     "signal_nummer IS NOT NULL AND TRIM(signal_nummer) <> ''")
 
@@ -99,10 +99,9 @@ def _anlass_schluessel(ereignis: str, parameter: dict) -> str:
 
 
 def _reinige_text(wert) -> str:
-    """REVIEW 10.12.: freie Eingaben (Geraetelabel!) fließen in die
-    EINzeilige ASCII-Meldung — Zeilenumbrüche kollabieren zum Leerzeichen,
-    Steuerzeichen wandern raus (sonst textet ein Angreifer die Admin-
-    Meldung um, Standards-Review URTEIL)."""
+    """Freie Eingaben (Geraetelabel!) bleiben in der EINzeiligen
+    ASCII-Meldung: Zeilenumbrüche kollabieren zum Leerzeichen,
+    Steuerzeichen raus (Weiteres: Spec-6c Meldungsvertrag)."""
     text = str(wert)
     text = "".join(z if z.isprintable() or z == " " else " " for z in text)
     return " ".join(text.split()).strip()
@@ -141,9 +140,8 @@ def reise_ein(conn, ereignis: str, parameter: dict) -> int | None:
         try:
             bestands_parameter = json.loads(zeile[1])
         except (ValueError, TypeError):
-            # REVIEW 10.12.: eine handverletzte Bestandszeile im Fenster
-            # darf KEINE Hook-Transaktion erschiessen — still überspringen
-            # (symmetrisch zur Gift-Zeilen-Defensive des Workers).
+            # Handverletzte Bestandszeile im Fenster: still überspringen
+            # statt Hook-Transaktionen zu sprengen (wie beim Worker).
             continue
         if _anlass_schluessel(zeile[0],
                               bestands_parameter) == anlass:

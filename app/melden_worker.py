@@ -24,15 +24,12 @@ Daemon wird wiederverwendet, KEINE zweite Signal-Instanz). Journal auf
 Logger ``ice.melden`` mit stderr-Handler nach dem medienstamm-Muster
 (damit INFO-Marken im journald ankommen, nicht am lastResort sterben).
 
-REVIEW 10.12., bewusste Degradationen (Hausregel: Degradation gehört
-dokumentiert): (1) AT-LEAST-ONCE — stirbt der Prozess zwischen
-Senderfolg und Abschluss-UPDATE, bleibt die Zeile 'wartend' und geht
-beim Neustart EIN zweites Mal raus (Doppel-Signal möglich, beim Outbox-
-Muster alternativlos und akzeptiert). (2) RETENTION — versandte/
-verworfene Zeilen bleiben liegen (Bewusst-Entscheid, Spec-Review-
-Nachtrag 10.12. II): bei dieser Betriebsgröße wächst die Tabelle
-vernachlässigbar; falls jemals ein WAL-Rückstand sichtbar wird, holt
-ein Boot-Cleanup nach.
+Bewusste Degradationen (bindend, Spec-6c Review-Nachtrag 10.12. II):
+(1) AT-LEAST-ONCE — stirbt der Prozess zwischen Senderfolg und
+Abschluss-UPDATE, geht die Zeile beim Neustart EIN zweites Mal raus
+(Doppel-Signal möglich, beim Outbox-Muster alternativlos und
+akzeptiert). (2) RETENTION — versandte/verworfene Zeilen bleiben
+liegen; bei sichtbarem Wachstum holt ein Boot-Cleanup nach.
 """
 
 import json

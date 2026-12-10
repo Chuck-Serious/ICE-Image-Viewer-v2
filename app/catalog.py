@@ -1,4 +1,4 @@
-"""Bildindex – Persistenz & Ingest (TB-4, ADR-0006).
+"""Bildindex – Persistenz & Ingest (ADR-0006).
 
 Datenmodell laut ADR-0006: Bild-Schluessel = Pfad relativ zum
 Bildstamm (path_rel, UNIQUE). Geloeschte Dateien werden nur weich
@@ -32,7 +32,7 @@ from app.views_state import ensure_views_schema
 #: (journalctl-freundlich, Grossbuchstaben-Keywords).
 RESILIENZ_LOGGER = logging.getLogger("ice.resilienz")
 
-#: #43a (Welle 6b, Block 1, Befund C): Transaktionsumfang des Ingest —
+#: Transaktionsumfang des Ingest —
 #: stückweise Committierung je SCAN-Batch. Bisher hielt der Ingest die
 #: Schreibtransaktion über den GESAMTen Loop offen (inkl. exiftool-Spawns
 #: je neuem/geändertem File); parall laufende seen-UPSERTs stießen auf
@@ -40,7 +40,7 @@ RESILIENZ_LOGGER = logging.getLogger("ice.resilienz")
 #: BEGIN IMMEDIATE am Batch-Start (Writer-Lock früh und ehrlich holen,
 #: statt den Konflikt erst am COMMIT zu erleben), conn.commit() nach
 #: JEDEM Batch von INGEST_BATCH_GROESSE Scan-Einträgen. Die Statistik
-#: zählt WEITERHIN über den GESAMTen Lauf (Idempotenz-Kontrakte TB-4
+#: zählt WEITERHIN über den GESAMTen Lauf (Idempotenz-Kontrakte
 #: bleiben unverändert). Konstante im Modul-Kopf, KEIN Env-Override
 #: (Creep-Regel).
 INGEST_BATCH_GROESSE = 128
@@ -59,12 +59,12 @@ CREATE TABLE IF NOT EXISTS images (
     deleted_at  TEXT
 );
 
--- Quersicht 'Alle Alben' (TB-17): LIKE-freie Querliste ohne Album-Bound
+-- Quersicht 'Alle Alben': LIKE-freie Querliste ohne Album-Bound
 -- laeuft sortiert nach (album, path_rel) ueber den gesamten Bestand –
 -- zusammengesetzter Index macht Paging dort zu einem Indexbereichs-Scan.
 CREATE INDEX IF NOT EXISTS idx_images_album_path_rel ON images(album, path_rel);
 
--- Privat-Markierung (TB-5, ADR-0006): GLOBAL pro Bild, nicht pro
+-- Privat-Markierung (ADR-0006): GLOBAL pro Bild, nicht pro
 -- Benutzer. marked_by traegt den LETZTEN Markierer (Upsert); die
 -- historische Vereinfachung ist in app/privacy.py dokumentiert.
 CREATE TABLE IF NOT EXISTS private_marks (
@@ -78,11 +78,11 @@ CREATE TABLE IF NOT EXISTS private_marks (
 def ensure_schema(conn: sqlite3.Connection) -> None:
     """Legt Tabellen/Indizes an (idempotent, CREATE IF NOT EXISTS).
 
-    TB-7b (#37): das Aufnahmedatum ``aufgenommen`` kommt zusaetzlich als
+    Das Aufnahmedatum ``aufgenommen`` kommt zusaetzlich als
     ISOLIERTER ALTER-Block herein — bestehende Installationen werden
     datenerhaltend nachgerüstet (Stil-Rubrik app/schema.py).
 
-    #35 (Welle 6b, Block 2): Redundanz-Abbau — der Einzellindex
+    -- Redundanz-Abbau: der Einzellindex
     ``idx_images_album`` (album) ist ein reines Präfix des Verbundindex
     ``idx_images_album_path_rel`` (album, path_rel); er kostete beim
     Ingest jede Änderung DREIFACH (Zeile + zwei Indexpfade) ohne
@@ -98,7 +98,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     _rueste_datum_synchro_nach(conn)
 
 
-#: TB-7b (#37): Spalten-Nachruestung der images-Tabelle, Format wie in
+#: Spalten-Nachruestung der images-Tabelle, Format wie in
 #: app/schema.py (_NACHTRAEGLICHE_SPALTEN): (Spaltenname, SQL-Typdefinition).
 #: Semantik: DateTimeOriginal je Datei, TEXT, ISO-8601 (naiv); NULL =
 #: kein EXIF-Wert (PNG ohne EXIF bleibt legitim, Anzeige '-').
@@ -107,7 +107,7 @@ _AUFNAHME_SPALTEN_IMAGES: tuple[tuple[str, str], ...] = (
 )
 
 
-#: #40 (Welle 6b, Block 3): Spalten-Nachruestung der images-Tabelle,
+#: Spalten-Nachruestung der images-Tabelle,
 #: Format wie in app/schema.py (_NACHTRAEGLICHE_SPALTEN): (Spaltenname,
 #: SQL-Typdefinition). Semantik: HEIC-JPG-Zwilling bestandsgleich
 #: neben dem Original (Ticket-Entscheid Modell A); 0 = keins bekannt,
@@ -120,7 +120,7 @@ _ZWILLING_SPALTEN_IMAGES: tuple[tuple[str, str], ...] = (
 
 
 def _rueste_aufgenommen_nach(conn: sqlite3.Connection) -> None:
-    """TB-7b (#37): images.aufgenommen datenerhaltend nachruesten.
+    """images.aufgenommen datenerhaltend nachruesten.
 
     Idempotent per PRAGMA table_info — frische Datenbanken tragen die
     Spalte schon im CREATE oben, hier bleibt der Lauf wirkungslos.
@@ -136,10 +136,10 @@ def _rueste_aufgenommen_nach(conn: sqlite3.Connection) -> None:
 
 
 def _rueste_has_jpg_zwilling_nach(conn: sqlite3.Connection) -> None:
-    """#40 (Welle 6b, Block 3): images.has_jpg_zwilling nachruesten.
+    """images.has_jpg_zwilling nachruesten.
 
     Datenerhaltend/idempotent per PRAGMA table_info — exakt das
-    #37-Muster (_rueste_aufgenommen_nach); frische Datenbanken tragen
+    ALTER-Muster (_rueste_aufgenommen_nach); frische Datenbanken tragen
     die Spalte schon im CREATE oben, hier bleibt der Lauf wirkungslos.
     """
     vorhandene = {
@@ -152,9 +152,9 @@ def _rueste_has_jpg_zwilling_nach(conn: sqlite3.Connection) -> None:
             )
 
 
-#: #41 (Welle 6b, Teil B): Spalten-Nachruestung der images-Tabelle im
+#: Spalten-Nachruestung der images-Tabelle im
 #: vertrauten Format (Spaltenname, SQL-Typdefinition). Semantik (bindend,
-#: Ticketkommentar #41): INTEGER mit NULL-Semantik — 1 SYNCHRONISIERT,
+#: INTEGER mit NULL-Semantik — 1 SYNCHRONISIERT,
 #: 0 OFFEN, 2 NICHT_SCHREIBBAR, NULL 'kein Aufnahmedatum, Flag irrele-
 #: vant'. Migrationstext: Initialbestand SYNCHRONISIERT wo aufgenommen
 #: NOT NULL (das historische Datum kam AUS der Datei), sonst NULL.
@@ -164,9 +164,9 @@ _DATUM_SYNCHRO_SPALTEN_IMAGES: tuple[tuple[str, str], ...] = (
 
 
 def _rueste_datum_synchro_nach(conn: sqlite3.Connection) -> None:
-    """#41 (Welle 6b, Teil B): images.datum_synchro datenerhaltend nach-
+    """images.datum_synchro datenerhaltend nach-
 
-    rüsten — #37-ALTER-Muster (PRAGMA-gated, idempotent; frische DBs
+    rüsten — ALTER-Muster (PRAGMA-gated, idempotent; frische DBs
     tragen die Spalte schon im CREATE). Die Migrations-Rückfüllung
     läuft bewusst nur im frisch ge-ALTERten Zweig (Spalte brandneu ⇒
     überall NULL): aufgenommen NOT NULL → SYNCHRONISIERT, sonst NULL
@@ -193,11 +193,11 @@ def _jetzt_iso() -> str:
 
 
 def _lese_aufnahme(datei: str | None) -> str | None:
-    """DateTimeOriginal je Datei lesen (TB-7b #37); Lesefehler -> None.
+    """DateTimeOriginal je Datei lesen; Lesefehler -> None.
 
     Kein einziges Dateiproblem darf den Ingest sprengen: exiftool-Fehler
     (korrupte Bytes, Kommando-Niete) tauchen als NULL durch — der
-    naechste Rescan versucht es ohnehin wieder. Review-Fix #40: das
+    naechste Rescan versucht es ohnehin wieder. Das
     gilt SINNGEMAESS auch fuer ein fehlendes exiftool-Binary
     (FileNotFoundError ist ein OSError und wurde vorher NICHT
     gefangen — im Phase-1b-Kreis lief es als Konvertier-Fehler durch).
@@ -230,14 +230,14 @@ def ingest(
     root (optional): Wenn gesetzt, wird mtime je Datei mitgeschrieben;
     ohne root bleibt mtime NULL (Scan-Signatur liefert nur Pfade).
 
-    TB-7b (#37) Aufnahmedatum-Readout: Beim Ingest liest exiftool
+    Aufnahmedatum-Readout: Beim Ingest liest exiftool
     DateTimeOriginal je Datei EINMAL und schreibt ``aufgenommen``
     (ISO-8601) — neu angelegte Zeilen, strukturelle Updates (mtime/
     Album/Reaktivierung) sowie Altbestand mit NULL ("Nacht-Rescan
     fuellt NULLs auf"); NULL-Ergebnis (kein EXIF, defekte Lesung)
     bleibt legitim und kostet den Retry beim naechsten Rescan.
 
-    #43a (Welle 6b, Block 1, Befund C) — Transaktionsumfang: Der Lauf
+    -- Transaktionsumfang: Der Lauf
     gliedert sich in zwei Phasen:
 
     1. LESERPHASE (ohne Schreibsperre): je Pfad einmalig mtime-Stat und
@@ -253,16 +253,16 @@ def ingest(
 
     Die Statistik (added/updated/deleted_soft) zählt WEITERHIN über den
     GESAMTen Lauf — die Batch-Grenzen sind beobachtbar UNSICHTBAR
-    (Idempotenz-Kontrakte TB-4, Dubletten-Abwehr Befund 2026-12-09).
+    (Idempotenz-Kontrakte, Dubletten-Abwehr).
 
-    #40 (Welle 6b, Block 3) — HEIC-JPG-Zwillings-Pipeline: In derselben
+    -- HEIC-JPG-Zwillings-Pipeline: In derselben
     Zwei-Phasen-Struktur läuft zusätzlich Phase 1b (Konvertierung/
     Erkennung in der LESERPHASE, Flag-Schreibung in der SCHREIBPHASE,
     siehe app/heic_zwilling). Die Rückgabe führt die drei neuen Zähler
     zwillinge_konvertiert/zwillinge_registriert/zwillinge_fehler mit —
     sie zählen ebenfalls über den Gesamten Lauf und werden über den
     Statistik-Pfad (RESCAN_STATISTIK / Prozess-Cache) für den
-    Nachtbericht (#41) durchgereicht. Ohne root ruht die Pipeline.
+    Nachtbericht durchgereicht. Ohne root ruht die Pipeline.
     """
     ensure_schema(conn)
     jetzt = _jetzt_iso()
@@ -281,7 +281,7 @@ def ingest(
 
     # ── Phase 1: Leserphase — Scan deduplizieren, mtime + EXIF lesen.
     # dict.fromkeys behält die Scan-Reihenfolge und wirft Dubletten im
-    # SCAN-ERGEBNIS raus (Befund 2026-12-09; Guard am EINEN Kern, weil
+    # SCAN-ERGEBNIS raus (Guard am EINEN Kern, weil
     # alle Rescan-Herkünfte serve/watcher/cli durch ingest laufen): ein
     # einmal gesehener Pfad zählt GENAU EINMAL — weder Statistik noch
     # Bestand ändern sich gegenüber einem dublettenfreien Scan.
@@ -310,9 +310,9 @@ def ingest(
             aufnahme = _lese_aufnahme(datei)
         verarbeitet[path_rel] = (album, mtime, aufnahme)
 
-    # ── Phase 1b: HEIC-JPG-Zwillings-Pipeline (#40) — schweres Dekodie-
+    # ── Phase 1b: HEIC-JPG-Zwillings-Pipeline — schweres Dekodie-
     # ren/Encodieren wie die exiftool-Lesung bewusst AUSSERHALB jeglicher
-    # Schreibtx (Phasenvertrag #43a bleibt unangetastet). Ohne root (nur
+    # Schreibtx (Phasenvertrag bleibt unangetastet). Ohne root (nur
     # Pfadsignatur) gibt es keine Dateiarbeit: Pipeline stillgelegt.
     #
     # - Bestands-Paar befindet sich im Scan (case-insensitive, .jpg/.jpeg):
@@ -321,7 +321,7 @@ def ingest(
     # - HEIC ohne Zwilling: Konvertierung mit pillow-heif (bindend, im
     #   Python-Prozess), Zwilling MIT DEMSELBEN Basisnamen (.jpg) NEBEN
     #   dem Original; DateTimeOriginal des HEIC wandert per exiftool in
-    #   den Zwilling (Koppel Datumssync #41) — das Datum wird hierfür
+    #   den Zwilling (Koppel Datumssync) — das Datum wird hierfür
     #   bewusst JEDEM Konvertierer frisch gelesen, unabhängig vom
     #   lies_aufnahme-Gate (das nur bei neu/ändert/NULL öffnet).
     # - MISSERFOLG (Korruption, exiftool-Ausfall): Zähler
@@ -329,7 +329,7 @@ def ingest(
     #   einzelner Fehler killt den Lauf nicht (Ticket-Point c). Halbgare
     #   Zwillingsziele räumt der Konvertierer selbst ab.
     #
-    # Rollentrennung/Degradation (Review-Fix): Der KONVERTIERER ist
+    # Rollentrennung/Degradation: Der KONVERTIERER ist
     # pillow-heif (im Python-Prozess, binaerfrei); nur die DateTime-
     # Original-UEBERNAHME braucht exiftool. Feilt das Binary, wird
     # TROTZDEM konvertiert — bewusst OHNE EXIF-Transfer (Zwilling ohne
@@ -339,9 +339,9 @@ def ingest(
     # fehlendes Binary) tauchen als NULL durch und kosten keinen
     # Fehlerzaehler mehr.
     #
-    # Datums-Rueckfall (Review-Fix): Scheitert die frische Lesung
+    # Datums-Rueckfall: Scheitert die frische Lesung
     # (None), faellt die Uebernahme auf das Bestands-Aufnahmedatum der
-    # DB-Zeile (Spalte ``aufgenommen``, #37-Backfill) zurueck, BEVOR der
+    # DB-Zeile (Spalte ``aufgenommen``, Backfill) zurueck, BEVOR der
     # Flag gesetzt wird — ein datumsloser Zwilling mit Flag entsteht
     # nur noch, wenn gar keine bekannte gute Datumquelle existierte
     # (HEIC trug nie EXIF). Scheitert hingegen der KONVERTIER- oder
@@ -362,7 +362,7 @@ def ingest(
     zwilling_aktion: dict[str, str] = {}  # path_rel -> konvertiert/registriert
     if root is not None:
         zwilling_index = bilde_zwilling_index(eindeutig)
-        #: Gate SYMMETRISCH zu Phase 1 (Review-Fix #40): das exiftool-
+        #: Gate SYMMETRISCH zu Phase 1: das exiftool-
         #: Binary ist nur fuer die DATUMSUEBERNAHME noetig — der
         #: Konvertierer ist pillow-heif und binaerfrei. Ohne Binary
         #: wird TROTZDEM konvertiert, bewusst ohne EXIF-Transfer.
@@ -373,8 +373,8 @@ def ingest(
                 continue
             alt_zeile = bestaand.get(path_rel)
             if alt_zeile is not None and alt_zeile[4] == 1:
-                # Flag-Rueckweg bewusst NICHT implementiert (Review-
-                # Kleinigkeit #40, 2026-12-09): ist ein Zwilling
+                # Flag-Rueckweg bewusst NICHT implementiert (Randfall:
+                # ist ein Zwilling
                 # spaeter geloescht worden, bleibt Flag=1 — eine
                 # Nacht-Neukonvertierung wuerde ein ehemals byte-
                 # gleiches Bestands-JPG durch einen Neu-Konvertierer
@@ -388,10 +388,10 @@ def ingest(
                 continue
             datei = os.path.join(root, *path_rel.split("/"))
             ziel = os.path.splitext(datei)[0] + ZWILLING_SUFFIX
-            # Datumsquelle in zwei Stufen (Review-Fix #40): Stufe 1 ist
+            # Datumsquelle in zwei Stufen (Stufe 1 ist
             # die frische exiftool-Lesung am Eltern-HEIC; scheitert sie
             # (None), greift Stufe 2 — das Bestands-Aufnahmedatum der
-            # DB-Zeile (alt_zeile[3], #37-Backfill). Erst wenn BEIDE
+            # DB-Zeile (alt_zeile[3], Backfill). Erst wenn BEIDE
             # leer sind, wandert der Zwilling datumslos und mit Flag
             # in die Welt (legitimer Fall: das HEIC trug nie EXIF).
             # Ohne Binary entfaellt der Transfer ganz (Degradation,
@@ -413,8 +413,8 @@ def ingest(
                 if aufnahme_zwilling is not None:
                     uebernimme_datetime_original(ziel, aufnahme_zwilling)
             except Exception as fehler:
-                # Fehlerpfad (Review-Fix #40, Punkt B): der Zaehler
-                # allein sagt dem Nachtbericht (#41) nicht, WELCHE
+                # Fehlerpfad: der Zaehler
+                # allein sagt dem Nachtbericht nicht, WELCHE
                 # Datei hier naechtlich haengt — Pfad und Grund stehen
                 # jetzt auf ice.resilienz (Hauskonvention, wie
                 # MEDINSTAMM_FEHLT).
@@ -448,7 +448,7 @@ def ingest(
             alt = bestaand.get(path_rel)
             aktion = zwilling_aktion.get(path_rel)
             if alt is None:
-                # #41 Teil B: Neue Zeilen starten mit dem Flag im
+                # Neue Zeilen starten mit dem Flag im
                 # Historien-Sinn (Datum kam AUS der Datei → SYNCHRONI-
                 # SIERT); ohne Datum NULL (Flag irrelevant). Struktur-
                 # UPDATES andererseits fassen das Flag bewusst NICHT an
@@ -488,7 +488,7 @@ def ingest(
                         (aufnahme, path_rel),
                     )
                 if aktion is not None and flag_alt != 1:
-                    # #40: Flag-Flip in der Schreibphase (Micro-DML im
+                    #: Flag-Flip in der Schreibphase (Micro-DML im
                     # Batch-Kreis wie jede andere Schreibung hier).
                     conn.execute(
                         "UPDATE images SET has_jpg_zwilling = 1"
@@ -532,7 +532,7 @@ def ingest(
 
 def soft_delete_pfad(conn: sqlite3.Connection, path_rel: str) -> bool:
     """Markiert den Eintrag eines Pfades weich geloescht (User-Entscheid
-    2026-12-07: Self-Healing beim Bildhit 'Datei fehlt'). Idempotent:
+    inkl. Self-Healing beim Bildhit 'Datei fehlt'). Idempotent:
     fehlt der Eintrag oder ist schon geloescht, passiert nichts.
     Return True, wenn eine Zeile FRISCH geloescht wurde."""
     zeit = datetime.now(timezone.utc).isoformat()
@@ -549,7 +549,7 @@ def restore_eintrag(
     album: str,
     path_rel: str,
 ) -> dict | None:
-    """Setzt deleted_at eines weich geloeschten Eintrags zurueck (#31, TB-26b).
+    """Setzt deleted_at eines weich geloeschten Eintrags zurueck.
 
     ID-ERHALTEND (Bindung, Move-Semantik-Analogie): bewusst UPDATE auf der
     BESTEHENDEN Zeile statt Neuinsert — favorites/private_marks/image_views
@@ -584,7 +584,7 @@ def list_albums(
 ) -> list[dict]:
     """Alle Alben mit Bildzahl; weich geloeschte Bilder zaehlen nicht mit.
 
-    TB-5 (ADR-0006): Fuer Nicht-Berechtigte (weder Admin noch der
+    Fuer Nicht-Berechtigte (ADR-0006; weder Admin noch der
     aktuelle Markierer) sind privat markierte Bilder AUSGEBLENDET –
     auch in den Zaehlungen. Anonymous (betrachter_id None) sieht kein
     privates Bild.
@@ -617,7 +617,7 @@ def _sichtbarkeits_filter(
     sonst gilt "aktuelle Markiererin ja, alle anderen nein" – Anonymous
     (betrachter_id None) sieht kein privates Bild. Die existenzielle
     Nicht-Ratbarkeit zieht durch ALLE Listen und Meta-Auswertungen
-    (inkl. Quersicht-Kandidatenmenge, TB-17).
+ (inkl. Quersicht-Kandidatenmenge).
     """
     if ist_admin:
         return "", ()
@@ -642,11 +642,11 @@ def list_images_page(
     """Eine Seite von Bildern eines Albums, sortiert nach path_rel.
 
     Seite hinter dem Ende liefert eine leere items-Liste (kein 404).
-    TB-5 (ADR-0006): Private Bilder sind fuer Nicht-Berechtigten
+    Private Bilder (ADR-0006) sind fuer Nicht-Berechtigten
     (weder Admin noch aktueller Markierer) ausgeblendet; total zaehlt
     ebenfalls nur die sichtbaren Bilder (differenzierte Sicht).
 
-    #34 (TB-28): ``nur_privat`` verengt die Sichtmenge BACKEND-seitig
+    ``nur_privat`` verengt die Sichtmenge BACKEND-seitig
     auf privat markierte Bilder (PRIVAT_MARKIERT_FRAGMENT) — die
     Sichtbarkeits-Filterung bleibt VORGELAGERT unangetastet.
     """
@@ -683,7 +683,7 @@ def list_images_page(
 def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
     """Index-Eintrag holen, wenn aktiv (nicht weich geloescht), sonst None.
 
-    TB-5: liefert zusaetzlich die interne Bild-ID (Join-Schluessel fuer
+    liefert zusaetzlich die interne Bild-ID (Join-Schluessel fuer
     private_marks, ADR-0006).
     """
     zeile = conn.execute(
@@ -700,11 +700,11 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
         "album": zeile[2],
         "taken_at": zeile[3],
         "aufgenommen": zeile[4],
-        # #40 Teil 2: Flag ride along — der Serve mapped bei gesetztem
+ # Flag ride along — der Serve mapped bei gesetztem
         # Flag die ANZEIGE auf den JPG-Zwilling (Studie und Wahl des
         # Ortes im bilddatei-Docstring).
         "has_jpg_zwilling": zeile[5],
-        # #41 Teil B: Datums-Sync-Flag ride along — Quelle des kleinen
+ # Datums-Sync-Flag ride along — Quelle des kleinen
         # Indikators im Metadaten-Panel (viewer.js, md-datums-sync).
         "datum_synchro": zeile[6],
     }
@@ -714,7 +714,7 @@ def list_deleted_images(
     conn: sqlite3.Connection,
     album: str,
 ) -> list[dict]:
-    """Weich geloeschte Eintraege EINES Albums, sortiert nach path_rel (#30).
+    """Weich geloeschte Eintraege EINES Albums, sortiert nach path_rel.
 
     Anker des Admin-Filters 'Nur Geloeschte' (GET /api/albums/{name}/
     images?geloeschte=1, Admin-only — das 404-fuer-Nicht-Admins entschei-
@@ -726,14 +726,14 @@ def list_deleted_images(
     laeuft ueber das vorhandene Prefix des Verbundindex
     idx_images_album_path_rel (album = Gleichheit, path_rel = Sortier-
     folge) — ein Indexbereichs-Scan je Album, keine Temp-B-Sorts.
-    EXPLAIN-Verifikation und Index-Entscheid 2026-12-07: die vorhandene
+ EXPLAIN-Verifikation und Index-Entscheid: die vorhandene
     Indexform genuegt; ein dedizierter (album, deleted_at)-Index brächte
     bei Null-Gleichheit auf deleted_at (IS NOT NULL ist Range, keine
     Suche) keinen messbaren Vorteil gegenüber dem Prefix-Scan — darum
     KEIN neuer Index, Dokumentation hier statt Schema-Erweiterung.
 
-    Fuer #31 notiert: Kombination mit der Quersicht (/api/images/all)
-    ist in #30 nicht gefordert; die _quersicht_anfrage-
+ Notiert: Kombination mit der Quersicht (/api/images/all)
+ ist dort nicht gefordert; die _quersicht_anfrage-
     Form koennte ein analoges geloeschte-Verhalten spaeter frei geben.
     """
     ensure_schema(conn)
@@ -749,32 +749,32 @@ def list_deleted_images(
     ]
 
 
-#: Technikordner-Pseudoalbum (User-Entscheid 2026-12-07): '#root' bleibt
+#: Technikordner-Pseudoalbum (User-Entscheid): '#root' bleibt
 #: aus jeder Quersicht draussen – der Stamm ist Technik (Logo.png), die
 #: API-Einzelalbum-Adresse bleibt davon unangetastet. Semantik: PSEUDO-
 #: ALBUM des Stammverzeichnisses (kein echtes Benutzer-Album).
 ROOT_PSEUDOALBUM = "#root"
 
-#: #34 (TB-28): Filterfragment 'Nur private' — korrelierter EXISTS über
+#: Filterfragment 'Nur private' — korrelierter EXISTS über
 #: die Privat-Markierung. Bewusst OHNE marked_by-Einschränkung im
-#: Fragment: Die Sichtbarkeitsregeln der TB-5-Welt (ADR-0006, Admin +
+#: Fragment: Die Sichtbarkeitsregeln (ADR-0006, Admin +
 #: aktueller Markierer; _sichtbarkeits_filter) bleiben VORGELAGERT und
 #: unangetastet — der FILTER verengt nur die Sichtmenge. Da
 #: private_marks PRIMARY KEY(image_id) hat (höchstens EINE Zeile je
 #: Bild), ergibt die Schnittmenge strukturell: Admin → alle markierten
 #: Bilder, Markierer → ausschließlich die EIGENEN Marks (Fremd-Marks
 #: sind ihm ohnehin unsichtbar); niemals Bilder, die er nicht sähe.
-#: Hausregel TB-26a (EXPLAIN-Verifikation in tests/test_privat_filter.
+#: Hausregel (EXPLAIN-Verifikation in tests/test_privat_filter.
 #: py): der EXISTS nimmt den bestehenden Primary-Key — KEIN neuer Index.
 PRIVAT_MARKIERT_FRAGMENT = (
     " AND EXISTS (SELECT 1 FROM private_marks pf"
     "     WHERE pf.image_id = i.id)"
 )
 
-#: Bausteine der Quersicht-Queries (TB-17): EIN gemeinsames WHERE-Fragment
+#: Bausteine der Quersicht-Queries: EIN gemeinsames WHERE-Fragment
 #: (aktiv, nicht '#root', Sichtbarkeit) + optionales image_views-JOIN —
 #: alle vier Statements (Count, Page, Kandidaten anon/JOIN) leiten sich
-#: aus EINER Form ab (Remediation 2026-12-07: dedupliziert).
+#: aus EINER Form ab (dedupliziert).
 _QUERSICHT_WHERE = " WHERE i.deleted_at IS NULL AND i.album != ?"
 _QUERSICHT_VIEWS_JOIN = " LEFT JOIN image_views v ON v.image_id = i.id AND v.user_id = ?"
 
@@ -805,7 +805,7 @@ def _quersicht_anfrage(
     return sql + where + filter_sql + abschluss
 
 
-#: Deckel fuer ungegesehene Kandidaten der Quersicht (TB-17, 1:1 wie die
+#: Deckel fuer ungegesehene Kandidaten der Quersicht (1:1 wie die
 #: clientseitige 'ungesehen'-Bedeutung im Einzelalbum): Der Server uebergibt
 #: vom Filter 'ungesehen' nur die ERSTEN 1000 ungegesehenen Kandidaten; die
 #: Gesamtzahl steht daneben im Meta, der Zuschnitt wird dokumentiert.
@@ -821,7 +821,7 @@ def list_all_images_page(
     ist_admin: bool = False,
     nur_privat: bool = False,
 ) -> dict:
-    """Eine Seite Bilder QUER ueber alle Alben (TB-17, eigener Endpoint).
+    """Eine Seite Bilder QUER ueber alle Alben (eigener Endpoint).
 
     Eigene Semantik statt '%'-Album-Konvention: alle aktiven, fuer den
     Betrachter sichtbaren Bilder, sortiert nach (album, path_rel), sauber
@@ -838,7 +838,7 @@ def list_all_images_page(
     vermerk. Für anonyme Betrachtung ist jedes sichtbare Bild ungegesehen
     (kein Nutzerzustand existiert).
 
-    #34 (TB-28): ``nur_privat`` verengt die Sichtmenge BACKEND-seitig
+    ``nur_privat`` verengt die Sichtmenge BACKEND-seitig
     auf privat markierte Bilder (PRIVAT_MARKIERT_FRAGMENT) — dieselbe
     Semantik wie im Einzelalbum-Endpoint, Sichtbarkeit vorgelagert.
     """
