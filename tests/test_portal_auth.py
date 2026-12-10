@@ -450,3 +450,48 @@ def test_redeem_misserfolg_reiht_nichts_ein(portal):
 
     assert _outbox_zeilen(portal.db_pfad) == [], (
         "Ein Misserfolg darf die Outbox nicht beruehren")
+
+
+def _gate_client(tmp_path, adressen):
+    """Portal-Client mit EINGESCHALTETEM Dev-Autologin (T2-Muster:
+    Settings-Feld als Tupel; lifespan via Kontextmanager)."""
+    from app.config import Settings
+    from app.main import create_app
+
+    settings = Settings(
+        media_path=str(tmp_path / "images"),
+        db_path=str(tmp_path / "viewer.sqlite3"),
+        admin_token="test-admin-token",
+        cookie_secure=False,
+        dev_autologin_emails=tuple(adressen),
+    )
+    return TestClient(create_app(settings=settings))
+
+
+def test_devlogin_erfolg_reiht_genau_eine_einloesung_ein(tmp_path):
+    """T4-POSITIV-Nagel: nach dem Token-INSERT reiht /dev/login genau
+    EINE 'einloesung'-Meldung ein (Geraetelabel = dev-autologin)."""
+    client = _gate_client(tmp_path, ["gate@example.org"])
+    with client:
+        # Erst der lifespan-Start legt das Portalschema an — danach seeden.
+        seed_einladung(tmp_path / "viewer.sqlite3", "eing-gate1",
+                       email="gate@example.org")
+        client.post("/dev/login", json={"email": "gate@example.org"})
+
+    zeilen = _outbox_zeilen(tmp_path / "viewer.sqlite3", "einloesung")
+    assert len(zeilen) == 1, "Autologin feuert exakt eine Meldung"
+    assert zeilen[0][2]["email"] == "gate@example.org"
+    assert zeilen[0][2]["geraet"] == "dev-autologin"
+
+
+def test_devlogin_misserfolg_reiht_nichts_ein(tmp_path):
+    """T4-NEGATIV-Nagel: Ablehnungsfaelle (unbekannte Adresse trotz
+    eingeschaltetem Feature) erzeugen KEINE Meldung."""
+    client = _gate_client(tmp_path, ["gate@example.org"])
+    with client:
+        seed_einladung(tmp_path / "viewer.sqlite3", "eing-gate2",
+                       email="gate@example.org")
+        client.post("/dev/login", json={"email": "fremd@example.org"})
+
+    assert _outbox_zeilen(tmp_path / "viewer.sqlite3") == [], (
+        "Abgelehnte Autologins duerfen die Outbox nicht beruehren")
