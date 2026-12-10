@@ -277,6 +277,36 @@ def test_http_transport_holt_items_mit_token_header():
         server.server_close()
 
 
+def test_http_transport_parsen_auch_nackte_arrays():
+    """NAHTEN-Formen-Nagel (Live-Befund 10.12.): Jellyfin antwortet auf
+    /Users mit NAKKTEM ARRAY (kein Items-Wrapper) — derselbe Transport
+    dient als Verzeichnislader und muss beide Formen lesen."""
+    import http.server
+    import threading
+
+    class _ArrayStub(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 (http.server-API)
+            körper = json.dumps([
+                {"Id": "u1", "Name": "waltraud"},
+            ]).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(körper)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _ArrayStub)
+    dreh = threading.Thread(target=server.serve_forever, daemon=True)
+    dreh.start()
+    try:
+        transport = erzeuge_http_transport("kkk")
+        zeilen = transport(f"http://127.0.0.1:{server.server_port}/Users")
+        assert zeilen == [{"Id": "u1", "Name": "waltraud"}], (
+            "Nackte Arrays werden ohne Wrapper gelesen")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_worker_beat_pollt_jellyfin_und_reiht_ein(tmp_path, monkeypatch):
     """BEAT-Nagel: der MeldenWorker-Beat ruft den Jellyfin-Poll im
     30-s-Takt — erster Beat pollt sofort und reiht ein; ein SOFORT
