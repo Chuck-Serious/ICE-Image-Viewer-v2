@@ -342,6 +342,29 @@
        (kein Gerüst-Text), damit S6c ohne Bestandsmigrationslast baut. -->
   <section id="slot-journal" class="slot" data-reiter="journal"
            role="tabpanel" aria-label="Journal" hidden>
+    <!-- Spec-6c/T7 S6c: zeilenweise Zeit · Quelle · Text; Kategoriefilter,
+         Default letzte 100, Mehr-laden über Offset (bindend). Schlicht. -->
+    <div class="titel-zeile">
+      <h2>Journal</h2>
+      <label class="still">Quelle
+        <select id="journal-filter">
+          <option value="">alle</option>
+          <option value="rescan">Rescan</option>
+          <option value="outbox">Meldungen</option>
+          <option value="nachtlauf">Nachtlauf</option>
+          <option value="admin">Admin</option>
+        </select>
+      </label>
+    </div>
+    <p id="journal-status" class="still" hidden></p>
+    <table class="benutzer-tabelle">
+      <thead>
+        <tr><th>Zeit (UTC)</th><th>Quelle</th><th>Ereignis</th></tr>
+      </thead>
+      <tbody id="journal-liste"></tbody>
+    </table>
+    <p id="journal-leer" class="still" hidden>Noch keine Einträge.</p>
+    <p><button type="button" id="journal-mehr" hidden>Mehr laden</button></p>
   </section>
 </main>
 
@@ -1220,6 +1243,82 @@
       knopf.disabled = false;
     }
   }
+
+  /* ════════ Spec-6c/T7 S6c: Journal-Reiter ════════ */
+
+  const journalListe = document.getElementById("journal-liste");
+  const journalFilter = document.getElementById("journal-filter");
+  const journalMehr = document.getElementById("journal-mehr");
+  const journalLeer = document.getElementById("journal-leer");
+  const journalStatus = document.getElementById("journal-status");
+  /* Offset-Buchhaltung: Zustand des Mehr-laden-Knopfs zwischen den
+     Läufen (bindend: Mehr-laden arbeitet über Offset, nicht über
+     immer größere Limits). */
+  let journalOffset = 0;
+
+  function journalQuelle() {
+    return journalFilter.value || null;
+  }
+
+  function journalZeile(eintrag) {
+    const zeile = document.createElement("tr");
+    const zeit = document.createElement("td");
+    zeit.textContent = eintrag.zeit_utc.replace("T", " ").slice(0, 19);
+    const quelle = document.createElement("td");
+    quelle.textContent = eintrag.quelle;
+    const text = document.createElement("td");
+    text.textContent = eintrag.text;
+    zeile.append(zeit, quelle, text);
+    return zeile;
+  }
+
+  async function ladeJournal(weitere = false) {
+    journalStatus.hidden = true;
+    try {
+      const parameter = new URLSearchParams({
+        offset: String(journalOffset),
+      });
+      const quelle = journalQuelle();
+      if (quelle) { parameter.set("quelle", quelle); }
+      const antwort = await fetch(
+        "/admin/journal?" + parameter.toString(),
+        { headers: { "Accept": "application/json" } });
+      if (!antwort.ok) {
+        journalStatus.textContent =
+          "Journal nicht abrufbar (" + antwort.status + ").";
+        journalStatus.hidden = false;
+        return;
+      }
+      const korpus = await antwort.json();
+      if (!weitere) { journalListe.replaceChildren(); }
+      for (const eintrag of korpus.eintraege) {
+        journalListe.appendChild(journalZeile(eintrag));
+      }
+      journalOffset += korpus.eintraege.length;
+      /* Default-Anzeige „letzte 100": volles Tableau → Mehr-laden
+         anbieten; kürzere Charge → Ende erreicht, Knopf versteckt. */
+      journalMehr.hidden = korpus.eintraege.length < korpus.limit;
+      journalLeer.hidden = journalListe.children.length > 0;
+    } catch (verbindung) {
+      journalStatus.textContent =
+        "Journal nicht erreichbar (" + verbindung.message + ").";
+      journalStatus.hidden = false;
+    }
+  }
+
+  function journalZuruecksetzenUndLaden() {
+    journalOffset = 0;
+    ladeJournal(false);
+  }
+
+  journalFilter.addEventListener("change", journalZuruecksetzenUndLaden);
+  journalMehr.addEventListener("click", () => { ladeJournal(true); });
+
+  /* S6a-Aktivierungshook: Rückkehr zum Reiter lädt FRISCH (gleiche
+     Tafel wie ladeBenutzer — dieser Block liegt VOR dem Benutzer-Block,
+     daher legt er die Tafel notfalls selbst an). */
+  window.AdminReiterAktivierung = window.AdminReiterAktivierung || {};
+  window.AdminReiterAktivierung.journal = journalZuruecksetzenUndLaden;
 
   async function ladeBenutzer() {
     let daten;

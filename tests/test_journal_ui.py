@@ -43,7 +43,7 @@ def test_journal_js_ladesteuerung_und_hook():
     js = _html()
 
     journeal_abschnitt = js[js.index("function ladeJournal"):]
-    assert '"/admin/journal"' in journeal_abschnitt
+    assert '"/admin/journal?' in journeal_abschnitt
     assert "offset" in journeal_abschnitt
     assert "AdminReiterAktivierung.journal" in journeal_abschnitt
     assert "createElement" in journeal_abschnitt
