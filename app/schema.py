@@ -111,6 +111,15 @@ CREATE TABLE IF NOT EXISTS jellyfin_poll (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     min_date TEXT NOT NULL
 );
+
+-- Spec-6c/T7 (T7-Ausführungsentwürfe 10.12.): Schlüssel-Wert-Ablage der
+-- Panel-Einstellungen (jellyfin_url, jellyfin_api_key,
+-- invite_gueltigkeit_tage) — DIE DB ist die einzige Konfigquelle
+-- (KEIN ENV-Fallback); Zugriff nur via app/einstellungen.py.
+CREATE TABLE IF NOT EXISTS einstellungen (
+    key TEXT PRIMARY KEY,
+    wert TEXT
+);
 """
 
 # ── Spalten-Nachrüstung (ALTER-Blöcke) ────────────────────────────────────
