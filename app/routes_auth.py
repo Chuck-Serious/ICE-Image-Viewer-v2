@@ -143,6 +143,13 @@ def request_access(payload: EmailIn, request: Request,
         "INSERT INTO pending_requests (email, requested_at, status) VALUES (?, ?, 'pending')",
         (email, jetzt_iso()),
     )
+    # T5-Hook (Spec-Anschluss): der frische Antrag IST die Meldung
+    # 'anfrage_neu' — synchrones Micro-DML im selben Commit-Kreis;
+    # der idempotente 'haengig'-Zweig oben feuert bewusst NICHT
+    # (Wiederholungsklicks bleiben meldungsstumm, Dedupe-Vertrag).
+    from app.melden import EREIGNIS_ANFRAGE_NEU, reise_ein
+
+    reise_ein(conn, EREIGNIS_ANFRAGE_NEU, {"email": email})
     conn.commit()
     return {"status": "pending"}
 
