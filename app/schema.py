@@ -103,6 +103,14 @@ CREATE TABLE IF NOT EXISTS melden_outbox (
 
 CREATE INDEX IF NOT EXISTS idx_melden_outbox_zustand_naechster
     ON melden_outbox (zustand, naechster_versuch_at);
+
+-- Spec-6c/T6: Poll-Position des Jellyfin-ActivityLog-Leses — EINE Zeile,
+-- erzwingt der Singleton-Check (PRIMARY KEY CHECK(id=1)); BOOT-vacant:
+-- Erstinitial = NOW-24h (kein Melde-Lawine nach First-Deploy).
+CREATE TABLE IF NOT EXISTS jellyfin_poll (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    min_date TEXT NOT NULL
+);
 """
 
 # ── Spalten-Nachrüstung (ALTER-Blöcke) ────────────────────────────────────
