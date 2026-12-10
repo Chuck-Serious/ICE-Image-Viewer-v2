@@ -1800,10 +1800,39 @@
      Auto-Weiter, sobald die volle Codebreite erreicht ist
      (EINLOESE_CODE_LAENGE — vom Nagel gegen security.generate_invite_
      code abgeglichen); Enter deckt Teileingaben explizit ab. Kein
-     Geraetefeld: devices.label kommt technisch aus navigator.platform.
+     Geraetefeld: devices.label entsteht GERÄTESEITIG via geraeteLabel
+     (TB-46: „OS · Browser"), kein Input in der Maske.
      Misserfolg (401/410/403/Netz) → ehrliche Meldung, Feld bleibt. */
 
   const EINLOESE_CODE_LAENGE = 16;
+
+  /* ── TB-46 (#46): Gerätelabel „OS · Browser" ────────────────────────────
+     Reine Funktion (testbar ohne Browser); UA-Parsen CLIENT-seitig —
+     das Label entsteht am Gerät, der Server speichert es ROH (Payload
+     der einloesung-Meldung ebenso). KASKADEN-ORDNUNG bindend: Android
+     VOR Linux (Android-UAs enthalten „Linux"), Edge/Opera VOR dem
+     Chrome-Token (deren UAs enthalten „Chrome"), Safari nur mit
+     Version/+ ohne Chrome-Token. BESTAND bleibt unangetastet — nur
+     NEU generierte Labels (Einlösen) tragen das kombinierte Format;
+     Rückfälle: navigator.platform-getrimmt, dann „Geraet". */
+  function geraeteLabel(ua, plattform) {
+    const text = String(ua || "");
+    const system = /Android/i.test(text) ? "Android"
+      : /(iPhone|iPad|iPod)/i.test(text) ? "iOS"
+      : /Windows/i.test(text) ? "Windows"
+      : /Mac OS X/i.test(text) ? "macOS"
+      : /CrOS/i.test(text) ? "ChromeOS"
+      : /Linux/i.test(text) ? "Linux"
+      : (String(plattform || "").trim() || "Geraet");
+    const programm = /Edg\//.test(text) ? "Edge"
+      : /OPR\//.test(text) ? "Opera"
+      : /SamsungBrowser/.test(text) ? "Samsung Internet"
+      : /Firefox\//.test(text) ? "Firefox"
+      : /Chrome\//.test(text) ? "Chrome"
+      : /Version\/.+Safari/.test(text) ? "Safari"
+      : "";
+    return programm ? `${system} · ${programm}` : system;
+  }
 
   /* Ergaenzung 10.12. II (Orakel-Schutz): Eingaben UNTER der Arbeits-
   breite werden NICHT sofort abgewiesen — bewusste Pause, danach
@@ -1833,7 +1862,8 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           code,
-          label: (navigator.platform || "Geraet").slice(0, 60),
+          label: geraeteLabel(navigator.userAgent, navigator.platform)
+            .slice(0, 60),
         }),
       });
       if (antwort.ok) {

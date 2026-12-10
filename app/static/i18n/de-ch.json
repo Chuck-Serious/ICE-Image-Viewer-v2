@@ -30,7 +30,7 @@
         "knopf": "Teschtsändig a d'Admins",
         "status": "Teschtsändig wird verschickt…",
         "erfolg": "Teschtsändig verschickt ({empfaenger} Empfänger).",
-        "keine_nummer": "Kei Admin het e Signal-Messenger-Nummere hinterlegt — nüt gsändet.",
+        "keine_nummer": "Kei Admin het e Signal-Messenger-Nummere hinterlegt, nüt gsändet.",
         "fehlgeschlagen": "Teschtsändig nid gange (HTTP {status})."
       }
     }

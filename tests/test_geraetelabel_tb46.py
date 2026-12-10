@@ -82,7 +82,7 @@ def test_payload_ruft_geraetelabel_mit_ua_und_plattform():
     # 60er-Schnitt bleibt (DB-Spaltenrücksicht wie gehabt):
     assert re.search(
         r"label: geraeteLabel\(navigator\.userAgent, navigator\.platform\)"
-        r"\.slice\(0, 60\)", js), "60er-Schnitt am Label verloren gegangen"
+        r"\s*\.slice\(0, 60\)", js), "60er-Schnitt am Label verloren gegangen"
     # ALT-Pattern direkt im Payload ist weg:
     assert '(navigator.platform || "Geraet").slice(0, 60)' not in js
 
