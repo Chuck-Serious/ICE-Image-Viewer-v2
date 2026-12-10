@@ -234,7 +234,7 @@ def redeem(payload: RedeemIn, response: Response, request: Request,
     # bestand, vor TB-23b erzeugt): Eine bereits getroffene Wahl bleibt
     # unangetastet.
     sprach_zeile = conn.execute(
-        "SELECT sprache FROM users WHERE id = ?",
+        "SELECT sprache, email FROM users WHERE id = ?",
         (code_zeile["user_id"],),
     ).fetchone()
     if sprach_zeile["sprache"] is None:
@@ -255,6 +255,16 @@ def redeem(payload: RedeemIn, response: Response, request: Request,
         " VALUES (?, ?, ?, ?, ?)",
         (code_zeile["user_id"], hash_token(token), payload.label, moment, moment),
     )
+    # T4-Hook (Spec-Anschluss): die Einloesung IST die Meldung 'einloesung'
+    # — synchrones Micro-DML in DIESEM Commit-Kreis (der Worker versendet
+    # spaeter; Sponsor der Zeile ist hier). Geraetelabel ist Metrik, nicht
+    # Anlass-Identitaet (siehe Spec T4-Auslegung, Dedupe je E-Mail).
+    from app.melden import EREIGNIS_EINLOESUNG, reise_ein
+
+    reise_ein(conn, EREIGNIS_EINLOESUNG, {
+        "email": sprach_zeile["email"],
+        "geraet": payload.label,
+    })
     conn.commit()
 
     response.set_cookie(
