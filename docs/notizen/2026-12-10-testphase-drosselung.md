@@ -1,5 +1,15 @@
 # Notiz 10.12.2026 — Testphase-Drosselung (Maske-Limite haushoch)
 
+> **ERLEDIGT (10.12. Abend, User-Freigabe „Rest erledigen"):**
+> Rücknahme durchgeführt — Beweislage aus `maske_versuche` (ganze
+> Phase): MAX 14 Versuche je (IP, Ziel)-Topf, Spitze 6/Minute. Es
+> kam nie großer Druck an. Neue Wahl (User-Unangenemt-Abwägung 3↔
+> Sicherheit): ANMELDEN_LIMITE = 10, EINLOESE_LIMITE = 10,
+> ANMELDESTATUS_RIEGEL = 30, ANTRAG_RIEGEL = 30 — neuer Mittelstand
+> zwischen altem Riegel (3/9, blockierte Tests bei händischem
+> Durchklicken) und Testphase (500/1500). Semantik/Mechanik weiter
+> unverändert (rollierende Stunde, 127.0.0.1 eigener Topf).
+
 ## Motivation
 
 Die am 10.12. eingebaute Anti-Missbrauch-Drossel (`app/maske_limite.py`,
