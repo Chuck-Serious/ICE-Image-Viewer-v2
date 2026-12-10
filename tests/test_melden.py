@@ -52,11 +52,19 @@ def test_outbox_postalium_komplett_und_idempotent(tmp_path):
     conn.commit()
 
     init_database(conn)  # Zweitlauf: keine Exception, keine Duplikate
-    indizes = [zeile[1] for zeile in conn.execute(
-        "PRAGMA index_list(melden_outbox)")]
-    assert any("naechster_versuch_at" in name for name in indizes), (
-        "Dem T3-Worker fehlt der Zugriffspfad (zustand, naechster_versuch_at)"
-    )
+    # Zugriffspruefung ueber die Index-SPALten (der Name luegt nie, ist
+    # aber auch kein Vertrag): (zustand, naechster_versuch_at) muss als
+    # Praefix eines Outbox-Indexes existieren.
+    for indexname in (zeile[1] for zeile in
+                      conn.execute("PRAGMA index_list(melden_outbox)")):
+        spalten = [zeile[2] for zeile in
+                   conn.execute(f"PRAGMA index_info({indexname})")]
+        if spalten[:2] == ["zustand", "naechster_versuch_at"]:
+            break
+    else:
+        raise AssertionError(
+            "Dem T3-Worker fehlt der Zugriffspfad (zustand, "
+            "naechster_versuch_at)")
 
 
 def test_users_signal_nummer_datenerhaltend_idempotent(tmp_path):

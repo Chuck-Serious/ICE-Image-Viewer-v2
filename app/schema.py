@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS users (
     edit_capture_date INTEGER NOT NULL DEFAULT 0,
     is_admin INTEGER NOT NULL DEFAULT 0,
     gesperrt INTEGER NOT NULL DEFAULT 0,
+    signal_nummer TEXT,
     created_at TEXT NOT NULL
 );
 
@@ -79,6 +80,29 @@ CREATE TABLE IF NOT EXISTS maske_versuche (
 
 CREATE INDEX IF NOT EXISTS idx_maske_versuche_ip_ziel_ts
     ON maske_versuche (ip, ziel, ts);
+
+-- Spec-6c/T2 (Ergaenzung 10.12. III): Postausgangstabelle des Meldewesens
+-- (Signal). Das VERSAND-Postalium steht EINSTIG — der T3-Worker fuettert
+-- nur (zustand/naechster_versuch_at/versandt_at/verworfen_at), es ruestet
+-- NIE nach. empfaenger = JSON-Array user_ids, parameter = JSON der
+-- Ereignisdaten; KEINE sprache-Spalte (Texte pauschal englisch, Literale
+-- in app/melden.py). Index dient der Worker-Abrage wartender Zeilen.
+CREATE TABLE IF NOT EXISTS melden_outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ereignis TEXT NOT NULL,
+    empfaenger TEXT NOT NULL DEFAULT '[]',
+    parameter TEXT NOT NULL DEFAULT '{}',
+    erstellt_at TEXT NOT NULL,
+    zustand TEXT NOT NULL DEFAULT 'wartend'
+        CHECK (zustand IN ('wartend', 'versandt', 'verworfen')),
+    versuche INTEGER NOT NULL DEFAULT 0,
+    naechster_versuch_at TEXT,
+    versandt_at TEXT,
+    verworfen_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_melden_outbox_zustand_naechster
+    ON melden_outbox (zustand, naechster_versuch_at);
 """
 
 # ── Spalten-Nachrüstung (ALTER-Blöcke) ────────────────────────────────────
@@ -119,7 +143,13 @@ def _rueste_users_spalten_nach(conn) -> None:
 #: vor dem Tick erhalten die Spalte mit DEFAULT 0 (Bestand gilt als nicht
 #: gesperrt), frische Datenbanken tragen sie schon im DDL oben.
 _NACHTRAEGLICHE_SPALTEN: Final[dict[str, tuple[str, ...]]] = {
-    "users": ("gesperrt INTEGER NOT NULL DEFAULT 0",),
+    "users": (
+        "gesperrt INTEGER NOT NULL DEFAULT 0",
+        # Spec-6c/T2 (Ergaenzung 10.12. III): Signal-Empfangsnummer je
+        # Benutzer; NULL = keine Nummer hinterlegt (erscheint in keinem
+        # Meldungs-Empfaengerkreis). Bestand gilt als 'keine Nummer'.
+        "signal_nummer TEXT",
+    ),
 }
 
 

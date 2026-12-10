@@ -1,0 +1,116 @@
+"""Melden-Fundament: Outbox-Einreihung (Spec-6c/T2, Ergänzung 10.12. III).
+
+Dieses Modul ist die EINZIGE Schreibstelle in die Meldews-Postausgangs-
+tabelle ``melden_outbox``. Es erledigt NUR das Einreihen — als synchrones
+Micro-DML IN der bestehenden Endpunkt-Transaktion des Aufrufers (KEIN
+Eigen-Commit, KEIN Thread: der T3-Worker versendet später aus der
+Tabelle). Versand-Spalten (zustand/versuche/…) trägt die Migration
+EINSTIG; der Worker füttert sie, dieses Modul setzt die Defaults.
+
+Meldungstexte: PAUSCHAL ENGLISCH (User-Entscheid 10.12.) — sie leben
+erst ab T3 als Literale, NICHT als i18n-Keys (bewusste Hausregel-
+Ausnahme, vier Locale-Dateien mit identischem englischen Text wären
+reine Duplikatpflege).
+"""
+
+import json
+from datetime import datetime, timedelta, timezone
+from typing import Final
+
+#: Dedupe-Fenster: derselbe Anlass (Ereignis + Parameterinhalt) erzeugt
+#: binnen 60 Sekunden KEINE zweite Meldung — der Feuert doppelte Hooks
+#: (Einlösen + direkt danach Autologin) bleibt stumm; nach Ablauf des
+#: Fensters ist derselbe Anlass wieder einreihbar (zweites Gerät).
+DEDUPE_FENSTER_SEKUNDEN: Final[int] = 60
+
+#: Ereigniskatalog (Spec 10.12. III). 'testmeldung' (T7) umgeht die
+#: Outbox bewusst und gehört NICHT in diesen Katalog.
+EREIGNIS_ANFRAGE_NEU: Final[str] = "anfrage_neu"
+EREIGNIS_FREIGABE: Final[str] = "freigabe"
+EREIGNIS_EINLOESUNG: Final[str] = "einloesung"
+
+
+def jetzt_iso() -> str:
+    """UTC-ISO-Zeitstempel (Zwillingsform zu routes_auth.jetzt_iso — hier
+    lokal gehalten, weil T4/T5 routes_auth imports in DIESES Modul ziehen
+    und ein Zurückimport Kreise schlagen würde)."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _kanonisieren(parameter: dict) -> str:
+    """Stabiler Parameterinhalt als Dedupe-Schlüsselhälfte: sortierte
+    Schlüssel, Unicode unverändert."""
+    return json.dumps(parameter, sort_keys=True, ensure_ascii=False)
+
+
+def _normalisiere_email(email: str | None) -> str:
+    """Trim + Kleinbuch — derselbe Schnitt wie routes_auth.normalisiere_email
+    (ohne dessen Validierungsanteil; hier bleibt das Modul schlicht)."""
+    return (email or "").strip().lower()
+
+
+def _empfaenger_ids(conn, ereignis: str, parameter: dict) -> list[int]:
+    """Empfänger der Zeile (Spec 10.12. III): alle Admins mit
+    signal_nummer; bei 'einloesung' ZUSÄTZLICH der Gerätebesitzer —
+    nur wenn ER eine Nummer hat (sonst still übersprungen, kein
+    Fehlerfall). Admin-Besitzer erscheinen genau einmal."""
+    ids: list[int] = [
+        zeile[0] for zeile in conn.execute(
+            "SELECT id FROM users"
+            " WHERE is_admin = 1 AND signal_nummer IS NOT NULL"
+            " AND TRIM(signal_nummer) <> ''"
+            " ORDER BY id"
+        )
+    ]
+    if ereignis == EREIGNIS_EINLOESUNG:
+        email = _normalisiere_email(parameter.get("email"))
+        if email:
+            zeile = conn.execute(
+                "SELECT id FROM users"
+                " WHERE email = ? AND signal_nummer IS NOT NULL"
+                " AND TRIM(signal_nummer) <> ''",
+                (email,),
+            ).fetchone()
+            if zeile and zeile[0] not in ids:
+                ids.append(zeile[0])
+    return ids
+
+
+def reise_ein(conn, ereignis: str, parameter: dict) -> int | None:
+    """Reiht eine Meldung in die Outbox ein (Micro-DML, kein Commit).
+
+    Contract (Spec 10.12. III): innerhalb des Dedupe-Fensters
+    (EREIGNIS + kanonisierter Parameterinhalt) gibt ein zweiter Aufruf
+    None zurück und schreibt NICHTS; sonst trägt die neue Zeile
+    zustand='wartend', versuche=0 und den ermittelten Empfänger-JSON-
+    Array, und die Outbox-Id kehrt zurück. Der Aufrufer besitzt die
+    Transaktion (KEIN commit hier — der Endpunkt committet seine
+    Sacheinstellung samt Meldung atomar).
+    """
+    parameter_normalisiert = dict(parameter)
+    if "email" in parameter_normalisiert:
+        parameter_normalisiert["email"] = _normalisiere_email(
+            parameter_normalisiert["email"])
+    parameter_json = _kanonisieren(parameter_normalisiert)
+
+    grenze = (datetime.now(timezone.utc)
+              - timedelta(seconds=DEDUPE_FENSTER_SEKUNDEN)).isoformat()
+    treffer = conn.execute(
+        "SELECT id FROM melden_outbox"
+        " WHERE ereignis = ? AND parameter = ? AND erstellt_at >= ?",
+        (ereignis, parameter_json, grenze),
+    ).fetchone()
+    if treffer:
+        return None
+
+    empfaenger = _empfaenger_ids(conn, ereignis, parameter_normalisiert)
+    cursor = conn.execute(
+        "INSERT INTO melden_outbox"
+        " (ereignis, empfaenger, parameter, erstellt_at, zustand, versuche)"
+        " VALUES (?, ?, ?, ?, 'wartend', 0)",
+        (ereignis,
+         json.dumps(empfaenger, ensure_ascii=False),
+         parameter_json,
+         jetzt_iso()),
+    )
+    return cursor.lastrowid
