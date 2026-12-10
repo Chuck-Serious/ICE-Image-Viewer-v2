@@ -56,6 +56,13 @@ def _normalisiere_email(email: str | None) -> str:
     return (email or "").strip().lower()
 
 
+#: REVIEW 10.12.: das „belieferbare Nummer“-Kriterium EINMAL benannt —
+#: melden._empfaenger_ids UND melden_worker._nummern_der_empfaenger
+#: zitieren dieses Fragment, damit Empfängerkreis-Änderungen nicht driftet.
+NUMMER_BELIEFERBAR_SQL: Final[str] = (
+    "signal_nummer IS NOT NULL AND TRIM(signal_nummer) <> ''")
+
+
 def _empfaenger_ids(conn, ereignis: str, parameter: dict) -> list[int]:
     """Empfänger der Zeile (Spec 10.12. III): alle Admins mit
     signal_nummer; bei 'einloesung' ZUSÄTZLICH der Gerätebesitzer —
@@ -64,8 +71,7 @@ def _empfaenger_ids(conn, ereignis: str, parameter: dict) -> list[int]:
     ids: list[int] = [
         zeile[0] for zeile in conn.execute(
             "SELECT id FROM users"
-            " WHERE is_admin = 1 AND signal_nummer IS NOT NULL"
-            " AND TRIM(signal_nummer) <> ''"
+            f" WHERE is_admin = 1 AND {NUMMER_BELIEFERBAR_SQL}"
             " ORDER BY id"
         )
     ]
@@ -74,8 +80,7 @@ def _empfaenger_ids(conn, ereignis: str, parameter: dict) -> list[int]:
         if email:
             zeile = conn.execute(
                 "SELECT id FROM users"
-                " WHERE email = ? AND signal_nummer IS NOT NULL"
-                " AND TRIM(signal_nummer) <> ''",
+                f" WHERE email = ? AND {NUMMER_BELIEFERBAR_SQL}",
                 (email,),
             ).fetchone()
             if zeile and zeile[0] not in ids:
@@ -91,6 +96,16 @@ def _anlass_schluessel(ereignis: str, parameter: dict) -> str:
     voll (anderer Code = andere Freigabe)."""
     kern = {k: v for k, v in parameter.items() if k != "geraet"}
     return ereignis + "\x1f" + _kanonisieren(kern)
+
+
+def _reinige_text(wert) -> str:
+    """REVIEW 10.12.: freie Eingaben (Geraetelabel!) fließen in die
+    EINzeilige ASCII-Meldung — Zeilenumbrüche kollabieren zum Leerzeichen,
+    Steuerzeichen wandern raus (sonst textet ein Angreifer die Admin-
+    Meldung um, Standards-Review URTEIL)."""
+    text = str(wert)
+    text = "".join(z if z.isprintable() or z == " " else " " for z in text)
+    return " ".join(text.split()).strip()
 
 
 def reise_ein(conn, ereignis: str, parameter: dict) -> int | None:
@@ -109,6 +124,9 @@ def reise_ein(conn, ereignis: str, parameter: dict) -> int | None:
     if "email" in parameter_normalisiert:
         parameter_normalisiert["email"] = _normalisiere_email(
             parameter_normalisiert["email"])
+    for schluessel, wert in parameter_normalisiert.items():
+        if isinstance(wert, str):
+            parameter_normalisiert[schluessel] = _reinige_text(wert)
     parameter_json = _kanonisieren(parameter_normalisiert)
     anlass = _anlass_schluessel(ereignis, parameter_normalisiert)
 
@@ -120,8 +138,15 @@ def reise_ein(conn, ereignis: str, parameter: dict) -> int | None:
             (grenze,),
     ):
         # positionsweise: Testverbindungen liefern Tupel, keine Row-objekte
+        try:
+            bestands_parameter = json.loads(zeile[1])
+        except (ValueError, TypeError):
+            # REVIEW 10.12.: eine handverletzte Bestandszeile im Fenster
+            # darf KEINE Hook-Transaktion erschiessen — still überspringen
+            # (symmetrisch zur Gift-Zeilen-Defensive des Workers).
+            continue
         if _anlass_schluessel(zeile[0],
-                              json.loads(zeile[1])) == anlass:
+                              bestands_parameter) == anlass:
             return None
 
     empfaenger = _empfaenger_ids(conn, ereignis, parameter_normalisiert)

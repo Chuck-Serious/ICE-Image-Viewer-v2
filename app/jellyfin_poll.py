@@ -22,7 +22,7 @@ Verträge:
 import json
 import urllib.parse
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Final
+from typing import Callable, Final, NamedTuple
 
 from app.melden import EREIGNIS_JELLYFIN, reise_ein
 
@@ -32,8 +32,18 @@ JELLYFIN_POLL_SEKUNDEN: Final[int] = 30
 #: Erstinitial der Poll-Position bei BOOT-leerer Tabelle (Spec T6).
 POLL_INITIAL_ZURUECK_HOURS: Final[int] = 24
 
-#: Ereignisname im Outbox-Katalog (melden.EREIGNIS_JELLYFIN-Spiegel).
-EREIGNISNAME: Final[str] = "jellyfin_anmeldung"
+#: Ereignisname im Outbox-Katalog (Alias auf den melden-Katalog —
+#: REVIEW 10.12.: Zweitliteral vermeiden).
+EREIGNISNAME: Final[str] = EREIGNIS_JELLYFIN
+
+
+class JellyfinKonfig(NamedTuple):
+    """REVIEW 10.12. (Smell 'Data Clump' VOR T7): URL + Key reisen als
+    EIN Objekt — die T7-Umzugsstelle (Environment → DB-Lesung) wird
+    damit eine reine Ersetzung dieser Naht, keine Aufrufketten-Baustelle.
+    Gleitet wie ein Tuple (Tests vergleichen ``(url, key)`` unverändert)."""
+    base_url: str
+    api_key: str
 
 _SESSION_STARTED: Final[str] = "SessionStarted"
 
@@ -45,12 +55,13 @@ def standard_position() -> str:
 
 
 def lese_position(conn) -> str | None:
-    """Persistierte Poll-Position (None = BOOT-vacant, noch nie gepollt)."""
+    """Persistierte Poll-Position (None = BOOT-vacant, noch nie gepollt).
+
+    REVIEW 10.12. (Insider-Trading-Vereinheitlichung): positionszugriff
+    ÜBERALL — die Suite erzeugt Verbindungen ohne Row-Factory."""
     zeile = conn.execute(
         "SELECT min_date FROM jellyfin_poll WHERE id = 1").fetchone()
-    if zeile is None:
-        return None
-    return zeile[0] if not hasattr(zeile, "keys") else zeile["min_date"]
+    return None if zeile is None else zeile[0]
 
 
 def _schreibe_position(conn, stand: str) -> None:
@@ -129,11 +140,17 @@ def poll_einmal(
         if datum > juengstes:
             juengstes = datum
 
+    # REVIEW 10.12. (Doppelnahlt explizit machen): ohne eigenen Lader
+    # dient DERSELBE Transport für /Entries UND /Users — eine Naht,
+    # zwei Endpunkte, nun als Default-Vertrag statt versteckt am Rufort.
+    if verzeichnis_lader is None:
+        verzeichnis_lader = transport
+
     verzeichnis: dict[str, str] | None = None
     for _, item in sorted(treffer, key=_treffer_sort):
         name = (item.get("Name") or "").strip()
         user_id = item.get("UserId")
-        if user_id and verzeichnis_lader is not None:
+        if user_id:
             if verzeichnis is None:
                 verzeichnis = {}
                 for zeile in verzeichnis_lader(
@@ -152,10 +169,15 @@ def poll_einmal(
 
 
 def erzeuge_http_transport(api_key: str) -> Callable[[str], list[dict]]:
-    """Produkttransport: echter HTTP-GET gegen die Jellyfin-REST-API mit
-    X-Emby-Token-Header (Q6); liest das Items-JSON (Version der API
-    trägt Jellyfin) — Fehler schlagen kontrolliert hoch (stille
-    Retry-Spur liegt beim Beat)."""
+    """Produkttransport: echter HTTP-GET gegen die Jellyfin-REST-API.
+    LIVEREFINDNIS 10.12. (Skill-Referenz jellyfin-rest-live-befunde):
+    - Auth PRIMÄR als 'Authorization: MediaBrowser Token="<key>"'
+      (nacktes X-Emby-Token wird mit 401 abgewiesen, X-Emby-Token
+      bleibt kompatibelshalber parallel mit);
+    - Antworthyle DOPPELT: /Entries liefert den Items-Wrapper, /Users
+      ein NACKTES Array (dieser Transport dient als Doppelnahlt für
+      beide Poll-Arten — poll_einmal default);
+    - Fehler schlagen kontrolliert hoch (stille Retry-Spur beim Beat)."""
     import urllib.error
     import urllib.request
 

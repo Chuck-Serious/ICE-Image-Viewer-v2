@@ -16,6 +16,7 @@ from app.jellyfin_poll import (
     JELLYFIN_POLL_SEKUNDEN,
     POLL_INITIAL_ZURUECK_HOURS,
     EREIGNISNAME,
+    JellyfinKonfig,
     erzeuge_http_transport,
     lese_position,
     poll_einmal,
@@ -210,8 +211,11 @@ def test_benutzer_wird_ueber_userid_verzeichnis_aufgeloest(poll_db):
 
 
 def test_ohne_verzeichnis_lader_bleibt_es_beim_rohen_name(poll_db):
-    """VERTRAGS-Nagel: ohne Lader (alte Naht) bleibt das Verhalten
-    stabil — rohes Name-Feld als Benutzer (kein Abrufzwang)."""
+    """VERTRAGS-Nagel (REVIEW 10.12.: Doppelnahlt jetzt DEFAULT-Vertrag):
+    ohne eigenen Lader dient derselbe Transport auch fürs /Users-
+    Verzeichnis (manueller Abruf ALSO doch) — ein UserId-Treffer OHNE
+    Verzeichnistreffer fällt dennoch auf den ROHEN Name zurück (kein
+    leerer/abrissrender Benutzername)."""
     conn, _ = poll_db
     poll_einmal(conn, "http://jf.local", "key", _treffer_transport([
         _item("SessionStarted", "2026-12-10T10:29:00.500Z", "Bob"),
@@ -325,9 +329,12 @@ def test_worker_beat_pollt_jellyfin_und_reiht_ein(tmp_path, monkeypatch):
                           "Waltraud")]
         return transport
 
-    worker = MeldenWorker(str(tmp_path / "viewer.sqlite3"),
-                          jellyfin_lies_konfig=lambda: ("http://jf", "k"),
-                          jellyfin_transport_fabrik=transport_fabrik)
+    worker = MeldenWorker(
+        str(tmp_path / "viewer.sqlite3"),
+        # REVIEW 10.12.: die Naht liefert jetzt JellyfinKonfig (NamedTuple,
+        # gleitet wie ein 2-Tuple für die Testvergleiche).
+        jellyfin_lies_konfig=lambda: JellyfinKonfig("http://jf", "k"),
+        jellyfin_transport_fabrik=transport_fabrik)
     try:
         worker._beat(conn)
         assert gerufen["n"] == 1

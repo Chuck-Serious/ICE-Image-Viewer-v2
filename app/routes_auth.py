@@ -11,6 +11,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app.deps import get_connection, get_settings
+# REVIEW 10.12.: Modulkopf-Import statt funktionslokaler Blöcke —
+# app.melden importiert NUR stdlib (kein Zurückimport möglich), der
+# alte "Kreis"-Kommentar in den Hooks war eine unzutreffende Kopie.
+from app.melden import (
+    EREIGNIS_ANFRAGE_NEU,
+    EREIGNIS_EINLOESUNG,
+    reise_ein,
+)
 from app.maske_limite import (
     ANMELDEN_LIMITE,
     ANMELDESTATUS_RIEGEL,
@@ -147,8 +155,6 @@ def request_access(payload: EmailIn, request: Request,
     # 'anfrage_neu' — synchrones Micro-DML im selben Commit-Kreis;
     # der idempotente 'haengig'-Zweig oben feuert bewusst NICHT
     # (Wiederholungsklicks bleiben meldungsstumm, Dedupe-Vertrag).
-    from app.melden import EREIGNIS_ANFRAGE_NEU, reise_ein
-
     reise_ein(conn, EREIGNIS_ANFRAGE_NEU, {"email": email})
     conn.commit()
     return {"status": "pending"}
@@ -266,8 +272,6 @@ def redeem(payload: RedeemIn, response: Response, request: Request,
     # — synchrones Micro-DML in DIESEM Commit-Kreis (der Worker versendet
     # spaeter; Sponsor der Zeile ist hier). Geraetelabel ist Metrik, nicht
     # Anlass-Identitaet (siehe Spec T4-Auslegung, Dedupe je E-Mail).
-    from app.melden import EREIGNIS_EINLOESUNG, reise_ein
-
     reise_ein(conn, EREIGNIS_EINLOESUNG, {
         "email": sprach_zeile["email"],
         "geraet": payload.label,

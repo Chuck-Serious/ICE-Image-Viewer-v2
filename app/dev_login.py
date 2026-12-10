@@ -32,6 +32,7 @@ from sqlite3 import Connection
 
 from app.deps import get_connection
 from app.maske_limite import ANMELDEN_LIMITE
+from app.melden import EREIGNIS_EINLOESUNG, reise_ein
 from app.routes_auth import KEY_GESPERRT, normalisiere_email, _maske_versuch
 from app.security import (
     COOKIE_MAX_AGE_SECONDS,
@@ -111,8 +112,6 @@ def dev_login(
     # Micro-DML im selben Commit-Kreis wie redeem (EINE Schaltstelle pro
     # Login-Weg; Dedupe kürzt Doppel-Feuer auf die E-Mail, siehe
     # Spec T4-Auslegung).
-    from app.melden import EREIGNIS_EINLOESUNG, reise_ein
-
     reise_ein(conn, EREIGNIS_EINLOESUNG, {
         "email": email,
         "geraet": DEV_AUTOLOGIN_LABEL,

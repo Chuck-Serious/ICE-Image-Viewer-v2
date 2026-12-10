@@ -23,6 +23,16 @@ JSON-RPC (method 'send') mit dem signal-cli-Daemon (Q10: bestehender
 Daemon wird wiederverwendet, KEINE zweite Signal-Instanz). Journal auf
 Logger ``ice.melden`` mit stderr-Handler nach dem medienstamm-Muster
 (damit INFO-Marken im journald ankommen, nicht am lastResort sterben).
+
+REVIEW 10.12., bewusste Degradationen (Hausregel: Degradation gehört
+dokumentiert): (1) AT-LEAST-ONCE — stirbt der Prozess zwischen
+Senderfolg und Abschluss-UPDATE, bleibt die Zeile 'wartend' und geht
+beim Neustart EIN zweites Mal raus (Doppel-Signal möglich, beim Outbox-
+Muster alternativlos und akzeptiert). (2) RETENTION — versandte/
+verworfene Zeilen bleiben liegen (Bewusst-Entscheid, Spec-Review-
+Nachtrag 10.12. II): bei dieser Betriebsgröße wächst die Tabelle
+vernachlässigbar; falls jemals ein WAL-Rückstand sichtbar wird, holt
+ein Boot-Cleanup nach.
 """
 
 import json
@@ -39,6 +49,7 @@ from typing import Callable, Final
 from app.db import open_database
 from app.jellyfin_poll import (
     JELLYFIN_POLL_SEKUNDEN,
+    JellyfinKonfig,
     erzeuge_http_transport,
     poll_einmal,
 )
@@ -295,7 +306,7 @@ class MeldenWorker:
         sender: MeldeSender | None = None,
         takt_sekunden: int = VERSAND_TAKT_SEKUNDEN,
         *,
-        jellyfin_lies_konfig: Callable[[], tuple[str, str]] | None = None,
+        jellyfin_lies_konfig: Callable[[], "JellyfinKonfig"] | None = None,
         jellyfin_transport_fabrik: Callable[[str], Callable[[str], list[dict]]] | None = None,
     ) -> None:
         self._db_path = db_path
@@ -315,9 +326,15 @@ class MeldenWorker:
         self._jellyfin_zuletzt = 0.0
 
     @staticmethod
-    def _default_jellyfin_konfig() -> tuple[str, str]:
-        return (os.environ.get("JELLYFIN_URL", "").strip(),
-                os.environ.get("JELLYFIN_API_KEY", "").strip())
+    def _default_jellyfin_konfig() -> JellyfinKonfig:
+        """REVIEW 10.12. (Naht-Vertrag dokumentiert): T6 liest die
+        UMGEBUNG im Beat-Thread (keine conn nötig). T7 ersetzt DIESE
+        EINE Lesestelle durch eine DB-backende (öffnet dann ihren
+        eigenen Anschluss oder nutzt den Beat-conn — beides verträglich,
+        weil hier KEINE Verbindung geteilt wird)."""
+        return JellyfinKonfig(
+            os.environ.get("JELLYFIN_URL", "").strip(),
+            os.environ.get("JELLYFIN_API_KEY", "").strip())
 
     def _beat(self, conn) -> None:
         """Ein Beat: Outbox versenden + Jellyfin-Poll im 30-s-Takt."""
@@ -326,11 +343,10 @@ class MeldenWorker:
         jetzt_uhr = time.monotonic()
         if jetzt_uhr - self._jellyfin_zuletzt >= JELLYFIN_POLL_SEKUNDEN:
             self._jellyfin_zuletzt = jetzt_uhr
-            base_url, api_key = self._lies_jellyfin_konfig()
-            if base_url and api_key:
-                transport = self._jellyfin_transport_fabrik(api_key)
-                poll_einmal(conn, base_url, api_key, transport,
-                            verzeichnis_lader=transport)
+            konfig = self._lies_jellyfin_konfig()
+            if konfig.base_url and konfig.api_key:
+                transport = self._jellyfin_transport_fabrik(konfig.api_key)
+                poll_einmal(conn, konfig.base_url, konfig.api_key, transport)
                 conn.commit()
 
     def start(self) -> None:

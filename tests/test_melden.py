@@ -13,6 +13,7 @@ import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
+from app.melden import melde_text
 from app.schema import init_database
 
 
@@ -253,3 +254,46 @@ def test_leerer_empfaengerkreis_schreibt_trotzdem_auditzeile(tmp_path):
         "SELECT empfaenger FROM melden_outbox WHERE id = ?",
         (outbox_id,)).fetchone()[0])
     assert empfaenger == []
+
+
+def test_geraet_label_steuerzeichen_werden_geglättet(tmp_path):
+    """REVIEW-Nagel (Standards-Runde 10.12., URTEIL): payload.label ist
+    FREIE CLIENT-EINGABE — ein Mehrzeilen-/Control-Zeichen-Label darf den
+    einzeiligen ASCII-Meldungsvertrag nicht sprengen (sonst textet ein
+    Angreifer die Admin-Meldung um)."""
+    from app.melden import EREIGNIS_EINLOESUNG, reise_ein
+
+    conn = _frische_db(tmp_path)
+    reise_ein(conn, EREIGNIS_EINLOESUNG,
+              {"email": "x@example.org",
+               "geraet": "b\u00f6sesGer\u00e4t\r\nBetreff: PWN\u0007"})
+    parameter = json.loads(conn.execute(
+        "SELECT parameter FROM melden_outbox").fetchone()[0])
+    label = parameter["geraet"]
+    assert "\r" not in label and "\n" not in label and "\u0007" not in label, (
+        "Steuerzeichen kommen NICHT in die Outbox-Zeile")
+    text = melde_text(EREIGNIS_EINLOESUNG, parameter, "10:00")
+    assert len(text.splitlines()) == 1, (
+        "Die gerenderte Meldung bleibt EINzeilig")
+
+
+def test_dedupe_scan_ueberspringt_unlesbare_bestandszeile(tmp_path):
+    """REVIEW-Nagel (Standards-Runde 10.12., NOTE): eine handverletzte
+    parameter-Zeile im 60-s-Fenster darf KEINE spätere Hook-Transaktion
+    (redeem/freigabe/antrag) mit ValueError erschiessen — der Scan
+    springt still über sie (dieselbe Defensive, die der Worker für
+    Gift-Zeilen hat, symmetrisch gemacht)."""
+    from app.melden import EREIGNIS_FREIGABE, reise_ein
+
+    conn = _frische_db(tmp_path)
+    conn.execute(
+        "INSERT INTO melden_outbox (ereignis, empfaenger, parameter,"
+        " erstellt_at) VALUES ('einloesung', '[]', '{kaputtes json', ?)",
+        ((datetime.now(timezone.utc)
+          - timedelta(seconds=10)).isoformat(),))
+    conn.commit()
+
+    outbox_id = reise_ein(conn, EREIGNIS_FREIGABE,
+                          {"email": "x@example.org", "code": "abc"})
+    assert isinstance(outbox_id, int), (
+        "Die kaputte Bestandszeile blockiert das Einreihen nicht")

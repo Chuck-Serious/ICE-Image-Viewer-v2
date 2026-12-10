@@ -21,6 +21,7 @@ from app.guards import require_admin as _guards_require_admin
 from app.config import APP_VERSION
 from app.i18n import anfangssprache, fehlertext, loese_sprache
 from app.logo_pool import loesche_logo, pool_auflistung, speichere_logo
+from app.melden import EREIGNIS_FREIGABE, reise_ein
 from app.medienstamm import letzte_rescan_statistik
 from app.nachtlauf import lese_bericht
 from app.routes_auth import normalisiere_email, sitzung_aus_cookie
@@ -118,8 +119,6 @@ def freigabe_kern(conn, email_roh: str,
     # KLARTEXT mit (Spec 10.12. III: Signal = privater Kanal). Hier im
     # GETEILTEN Kern (TB-19b) feuert der Hook automatisch für BEIDE
     # Route-Oberflächen (Panel-Session UND X-Admin-Token).
-    from app.melden import EREIGNIS_FREIGABE, reise_ein
-
     reise_ein(conn, EREIGNIS_FREIGABE, {"email": email, "code": code})
     conn.commit()
     return {"email": email, "code": code}
