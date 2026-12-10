@@ -13,8 +13,8 @@
  *   (zentrale Kopplungsstelle für TB-12, wenn JSON-i18n kommt).
  * - Speichern-beim-Zurückkehren (ADR-0005): Zuklappen einer Zone
  *   committed ihren Entwurf – Einstellungen (Album/Filter/Sortierung)
- *   und Metadaten (Aufnahmedatum; Beschreibungs-Blur, Backend-Save
- *   folgt TB-10, der Knopf ist deshalb bewusst disabled).
+ *   und Metadaten (Aufnahmedatum; Beschreibung speichert über ihren
+ *   eigenen Knopf, TB-10).
  * - Gesten: gestures.js-Erkner (pure function) erhält die komplette
  *   Pointerfolge; die Ausführung mapped Gestenrichtungen auf Aktionen.
  */
@@ -97,6 +97,9 @@
     // die Zustandsmaschine ohne sichtbare Extras (Progressiv-Enthuellung).
     einloesung_code_label: "einloesung.code_label",
     einloesung_fehler: "einloesung.fehler",
+    // TB-10: Erfolgsmeldung des Beschreibung-Speicherns (Fehler fällt
+    // auf den generischen aktion_fehler zurück).
+    beschreibung_gespeichert: "beschreibung.gespeichert",
   };
 
   const TEXTE = new Proxy(Object.seal({}), {
@@ -372,8 +375,9 @@
     const hatPrivat = !!flags.mark_private;
     mdPrivat.disabled = !hatPrivat;
     mdPrivat.parentElement.title = hatPrivat ? "" : TOOLTIP_FLAG("mark_private");
-    ELEMENT["md-beschreibung-speichern"].disabled = true; // Backend folgt TB-10
-    ELEMENT["md-beschreibung-speichern"].title = "Backend-Speichern folgt mit Ticket TB-10";
+    ELEMENT["md-beschreibung-speichern"].disabled = !flags.edit_description;
+    ELEMENT["md-beschreibung-speichern"].title =
+      flags.edit_description ? "" : TOOLTIP_FLAG("edit_description");
   }
 
   /* ── Daten laden (Alben, Paging, Nutzerzustand) ───────────────────────── */
@@ -754,6 +758,9 @@
       privatVon.hidden = true;
     }
     ELEMENT["md-orientierung"].textContent = "wie gespeichert (Platzhalter)";
+    // TB-10: Beschreibung aus dem item (List-Endpoint liefert sie mit);
+    // NULL/fehlt → leeres Feld (Platzhalter 'Beschreibung …' sichtbar).
+    ELEMENT["md-beschreibung"].value = item.beschreibung || "";
     ELEMENT["md-datum-edit"].hidden = true;
     ELEMENT["md-datum"].hidden = false;
     zustand.geplantDatumsWert = null;
@@ -903,8 +910,42 @@
         }
       }
     }
-    ELEMENT["md-beschreibung"].blur(); // Blur = Änderungsende; Save folgt TB-10
+    ELEMENT["md-beschreibung"].blur(); // Blur = Änderungsende; Speichern via Knopf (TB-10)
   }
+
+  /* ── TB-10: Beschreibung speichern ──────────────────────────────────────
+     Eigener Knopf statt Blur-Commit: unbeabsichtigtes Wegklicken schreibt
+     nichts. Leerer Text LÖSCHT (Backend-Contract: trim + leer → NULL). */
+  async function speichereBeschreibung(item) {
+    const knopf = ELEMENT["md-beschreibung-speichern"];
+    const text = ELEMENT["md-beschreibung"].value;
+    const adresse = "/api/images/"
+      + pfadSegmenteCodiert(item.path_rel) + "/beschreibung";
+    knopf.disabled = true; // ein Flug, ein Schreiben
+    try {
+      const antwort = await api(adresse, {
+        methode: "POST",
+        bodyJson: { text },
+      });
+      item.beschreibung = antwort.beschreibung; // Persistierter Wert (getrimmt)
+      zeigeToast(TEXTE.beschreibung_gespeichert);
+    } catch (fehler) {
+      if (fehler.message !== "401") zeigeToast(TEXTE.aktion_fehler);
+    } finally {
+      const berechtigungen = (zustand.benutzer && zustand.benutzer.flags) || {};
+      knopf.disabled = !berechtigungen.edit_description;
+    }
+  }
+
+  ELEMENT["md-beschreibung-speichern"].addEventListener("click", () => {
+    const berechtigungen = (zustand.benutzer && zustand.benutzer.flags) || {};
+    if (!berechtigungen.edit_description) {
+      zeigeToast(TOOLTIP_FLAG("edit_description"));
+      return;
+    }
+    const item = aktuellerTreffer();
+    if (item) speichereBeschreibung(item);
+  });
 
   /* ── Gesehen markieren (Fire-and-forget, ADR-0006) ────────────────────── */
 

@@ -142,5 +142,8 @@
     "synchronisiert": "Datum ist mit der Datei abgeglichen",
     "offen": "Datums-Sync offen — der Nachtlauf gleicht die Datei ab",
     "nicht_schreibbar": "Datum kann in dieser Datei nicht gespeichert werden (kein EXIF)"
+  },
+  "beschreibung": {
+    "gespeichert": "Beschreibung gespeichert."
   }
 }

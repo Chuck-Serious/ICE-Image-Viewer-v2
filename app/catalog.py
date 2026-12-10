@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS images (
     aufgenommen  TEXT,
     has_jpg_zwilling INTEGER NOT NULL DEFAULT 0,
     datum_synchro INTEGER,
+    beschreibung TEXT,
     scanned_at  TEXT,
     deleted_at  TEXT
 );
@@ -96,6 +97,32 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     _rueste_aufgenommen_nach(conn)
     _rueste_has_jpg_zwilling_nach(conn)
     _rueste_datum_synchro_nach(conn)
+    _rueste_beschreibung_nach(conn)
+
+
+#: TB-10 (#46-Vorläufer): Spalten-Nachruestung der images-Tabelle im
+#: vertrauten Format (Spaltenname, SQL-Typdefinition). Semantik:
+#: freie Benutzer-Beschreibung je Bild, TEXT; NULL = keine Beschreibung
+#: ('leer = löschen' im Endpunkt, Muster wie signalnummer-Abmeldung).
+_BESCHREIBUNG_SPALTEN_IMAGES: tuple[tuple[str, str], ...] = (
+    ("beschreibung", "TEXT"),
+)
+
+
+def _rueste_beschreibung_nach(conn: sqlite3.Connection) -> None:
+    """images.beschreibung datenerhaltend nachruesten (TB-10).
+
+    Idempotent per PRAGMA table_info — frische Datenbanken tragen die
+    Spalte schon im CREATE oben, hier bleibt der Lauf wirkungslos.
+    """
+    vorhandene = {
+        zeile[1] for zeile in conn.execute("PRAGMA table_info(images)")
+    }
+    for name, typdefinition in _BESCHREIBUNG_SPALTEN_IMAGES:
+        if name not in vorhandene:
+            conn.execute(
+                f"ALTER TABLE images ADD COLUMN {name} {typdefinition}"
+            )
 
 
 #: Spalten-Nachruestung der images-Tabelle, Format wie in
@@ -662,7 +689,7 @@ def list_images_page(
     offset = (page - 1) * page_size
     zeilen = conn.execute(
         "SELECT i.path_rel, i.album, i.taken_at, i.aufgenommen,"
-        " i.has_jpg_zwilling, i.datum_synchro FROM images i"
+        " i.has_jpg_zwilling, i.datum_synchro, i.beschreibung FROM images i"
         " WHERE i.album = ? AND i.deleted_at IS NULL" + filter_sql +
         " ORDER BY i.path_rel LIMIT ? OFFSET ?",
         (album, *filter_params, page_size, offset),
@@ -674,8 +701,9 @@ def list_images_page(
         "total": gesamt,
         "items": [
             {"path_rel": p, "album": a, "taken_at": t, "aufgenommen": auf,
-             "has_jpg_zwilling": zwilling, "datum_synchro": synchro}
-            for p, a, t, auf, zwilling, synchro in zeilen
+             "has_jpg_zwilling": zwilling, "datum_synchro": synchro,
+             "beschreibung": beschreibung}
+            for p, a, t, auf, zwilling, synchro, beschreibung in zeilen
         ],
     }
 
@@ -688,7 +716,7 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
     """
     zeile = conn.execute(
         "SELECT id, path_rel, album, taken_at, aufgenommen,"
-        " has_jpg_zwilling, datum_synchro FROM images"
+        " has_jpg_zwilling, datum_synchro, beschreibung FROM images"
         " WHERE path_rel = ? AND deleted_at IS NULL",
         (path_rel,),
     ).fetchone()
@@ -707,6 +735,8 @@ def get_active_image(conn: sqlite3.Connection, path_rel: str) -> dict | None:
  # Datums-Sync-Flag ride along — Quelle des kleinen
         # Indikators im Metadaten-Panel (viewer.js, md-datums-sync).
         "datum_synchro": zeile[6],
+        # TB-10: Beschreibung reist mit (Metadaten-Panel füllt die Textarea).
+        "beschreibung": zeile[7],
     }
 
 
@@ -857,7 +887,7 @@ def list_all_images_page(
     zeilen = conn.execute(
         _quersicht_anfrage(
             "i.path_rel, i.album, i.taken_at, i.aufgenommen,"
-            " i.has_jpg_zwilling, i.datum_synchro",
+            " i.has_jpg_zwilling, i.datum_synchro, i.beschreibung",
             filter_sql,
             abschluss=" ORDER BY i.album, i.path_rel LIMIT ? OFFSET ?",
         ),
@@ -900,8 +930,9 @@ def list_all_images_page(
         "total": gesamt,
         "items": [
             {"path_rel": p, "album": a, "taken_at": t, "aufgenommen": auf,
-             "has_jpg_zwilling": zwilling, "datum_synchro": synchro}
-            for p, a, t, auf, zwilling, synchro in zeilen
+             "has_jpg_zwilling": zwilling, "datum_synchro": synchro,
+             "beschreibung": beschreibung}
+            for p, a, t, auf, zwilling, synchro, beschreibung in zeilen
         ],
         "meta": {
             "modus": "quersicht",

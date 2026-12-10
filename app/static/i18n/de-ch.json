@@ -142,5 +142,8 @@
     "synchronisiert": "Datum isch mit de Datei abgliche",
     "offen": "Datum-Sync offe — de Nachtlauf gliicht d'Datei ab",
     "nicht_schreibbar": "S Datum cha in däre Datei nid gspicheret wärde (kai EXIF)"
+  },
+  "beschreibung": {
+    "gespeichert": "Beschreibung gspeichert."
   }
 }

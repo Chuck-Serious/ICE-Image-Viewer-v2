@@ -24,6 +24,7 @@ from typing import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from sqlite3 import Connection
 
 from app.routes_auth import sitzung_aus_cookie
@@ -42,7 +43,7 @@ from app.catalog import (
 from app.config import Settings, load_config
 from app.current_user import sichtkontext
 from app.db import open_database
-from app.guards import require_download
+from app.guards import require_download, require_edit_description
 from app.heic_zwilling import finde_zwilling_datei, ist_heic
 from app.medienstamm import Medienziele, guarded_rescan
 from app.privacy import darf_bild_sehen
@@ -557,3 +558,56 @@ def rescan(
             detail=f"Bildstamm nicht erreichbar: {settings.media_path}",
         )
     return statistik
+
+
+# ── TB-10: Beschreibung erfassen (User-Finding 10.12., F1) ───────────────
+
+#: Deckel der freien Beschreibung (Zeichen). Präventiver Riegel gegen
+#: plausible-Spoof-Bodies mit Megabyte-Text; 2000 sind weit über jeder
+#: sinnvollen Bildunterschrift.
+BESCHREIBUNG_DECKEL: int = 2000
+
+
+class BeschreibungIn(BaseModel):
+    """Body von POST .../beschreibung. Leer/Weißraum nach Trim = löschen."""
+
+    text: str = ""
+
+
+@router.post("/images/{path_rel:path}/beschreibung")
+def setze_beschreibung(
+    path_rel: str,
+    nutzlast: BeschreibungIn,
+    conn: Connection = Depends(_connection),
+    sitzung=Depends(require_edit_description),  # 401/403 VOR Validierung
+) -> dict:
+    """Setzt/löscht die Beschreibung eines aktiven Bildes (TB-10).
+
+    Reiner DB-Schrieb (KEIN Dateisystem/EXIF); Contract:
+    trim; NUR Weißraum → NULL ('leer = löschen', Muster wie die
+    signalnummer-Abmeldung); > BESCHREIBUNG_DECKEL → 422 BEVOR
+    geschrieben wird; unbekanntes/weich gelöschtes Bild → 404.
+    Antwort {ok, beschreibung} mit dem PERSISTIERTEN Wert.
+    """
+    text = nutzlast.text.strip()
+    if len(text) > BESCHREIBUNG_DECKEL:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Beschreibung zu lang (max {BESCHREIBUNG_DECKEL} Zeichen)"
+            ),
+        )
+
+    wert: str | None = text if text else None
+    cursor = conn.execute(
+        "UPDATE images SET beschreibung = ?"
+        " WHERE path_rel = ? AND deleted_at IS NULL",
+        (wert, path_rel),
+    )
+    if cursor.rowcount != 1:
+        conn.rollback()
+        raise HTTPException(
+            status_code=404, detail="Bild nicht im aktiven Index"
+        )
+    conn.commit()
+    return {"ok": True, "beschreibung": wert}

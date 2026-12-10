@@ -224,7 +224,7 @@ def test_frontend_beschreibung_verkabelt():
     # {text} an /beschreibung und füllt die Textarea aus dem item.
     assert "Backend-Speichern folgt mit Ticket TB-10" not in js
     assert '"/beschreibung"' in js
-    assert "bodyJson: { text:" in js
+    assert "bodyJson: { text" in js  # Shorthand-Payload { text }
     assert 'ELEMENT["md-beschreibung"].value =' in js
 
     # i18n: Success-Toastschlüssel in ALLEN VIER Sprachen (Parität).
