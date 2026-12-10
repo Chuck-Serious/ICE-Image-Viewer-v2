@@ -25,12 +25,12 @@
     },
     "meldungen": {
       "erfolg": "Iistellige gspeichert.",
-      "fehler": "Speichere fehlgeschlage (HTTP {status}).",
+      "fehler": "Speichere isch nid gange (HTTP {status}).",
       "test": {
         "knopf": "Teschtsändig a d'Admins",
-        "status": "Teschtsändig louft…",
+        "status": "Teschtsändig wird verschickt…",
         "erfolg": "Teschtsändig verschickt ({empfaenger} Empfänger).",
-        "keine_nummer": "Chainer Admin hät chainer Signal-Nummer hinterleit — nüt gsändet.",
+        "keine_nummer": "Kei Admin het e Signal-Messenger-Nummere hinterlegt — nüt gsändet.",
         "fehlgeschlagen": "Teschtsändig nid gange (HTTP {status})."
       }
     }
@@ -91,17 +91,17 @@
     "abgemeldet": "Abgmäldet."
   },
   "ansicht": {
-    "angewandt": "Filter aagwändet – Streife startet bim erschte Treffer.",
+    "angewandt": "Filter aagwändet – ich suech d Bilder.",
     "ok": "OK"
   },
   "album": {
-    "gewechselt": "Album gwächslet – Streife startet vorne.",
-    "alle_alben": "Ali Alben"
+    "gewechselt": "Album gwächslet – Streife startet vo vorne.",
+    "alle_alben": "Ali Albe"
   },
   "geloeschte": {
     "option": "Nur Gelöschti",
     "knopf": "Wider härstelle",
-    "hinweis_datei_fehlt": "Datei fählt – Wird bim nächste Rescan ändgütig glöscht.",
+    "hinweis_datei_fehlt": "Datei fählt – Wird bim nächste Rescan ändgültig glöscht.",
     "tooltip": "Glöscht am {zeit}",
     "wiederherstellen_ok": "Bild wieder härgestellt."
   },
@@ -111,10 +111,10 @@
     "knopf": "Neu lade"
   },
   "download": {
-    "knopf": "Herunterlade"
+    "knopf": "Abelade"
   },
   "teilen": {
-    "knopf": "Täile"
+    "knopf": "Teile"
   },
   "variante": {
     "frage": "JPG oder HEIC?",
@@ -124,11 +124,11 @@
   },
   "nachtbericht": {
     "titel": "Letschte Nachtlauf",
-    "kein_bericht": "S’hitte chno Nachtlauf glaufet.",
+    "kein_bericht": "Es isch kei Nachtlauf glofe.",
     "status_ok": "OK",
     "status_mit_fehlern": "mit Fähler",
     "status_abgebrochen": "abbroche",
-    "gescannt": "Bilder gescannt",
+    "gescannt": "Bilder gscannt",
     "dauer": "Duur",
     "fehler": "Fähler",
     "keine_fehler": "Kai Fähler",
@@ -141,6 +141,6 @@
   "datumsync": {
     "synchronisiert": "Datum isch mit de Datei abgliche",
     "offen": "Datum-Sync offe — de Nachtlauf gliicht d'Datei ab",
-    "nicht_schreibbar": "S Datum cha in däre Datei nid gspeicheret wärde (kai EXIF)"
+    "nicht_schreibbar": "S Datum cha in däre Datei nid gspicheret wärde (kai EXIF)"
   }
 }
