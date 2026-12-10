@@ -113,6 +113,14 @@ def freigabe_kern(conn, email_roh: str,
         " VALUES (?, ?, ?, ?)",
         (code, benutzer_id, erstellt.isoformat(), invite_expiry(erstellt).isoformat()),
     )
+    # T5-Hook (Spec-Anschluss): die Freigabe IST die Meldung 'freigabe'
+    # — synchrones Micro-DML im selben Commit-Kreis; der Code geht im
+    # KLARTEXT mit (Spec 10.12. III: Signal = privater Kanal). Hier im
+    # GETEILTEN Kern (TB-19b) feuert der Hook automatisch für BEIDE
+    # Route-Oberflächen (Panel-Session UND X-Admin-Token).
+    from app.melden import EREIGNIS_FREIGABE, reise_ein
+
+    reise_ein(conn, EREIGNIS_FREIGABE, {"email": email, "code": code})
     conn.commit()
     return {"email": email, "code": code}
 

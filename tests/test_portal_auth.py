@@ -547,3 +547,48 @@ def test_antrag_wiederholung_laesst_es_bei_einer_meldung(portal):
 
     assert len(_outbox_zeilen(portal.db_pfad, "anfrage_neu")) == 1, (
         "Wiederholungsantrag bleibt meldungsstumm")
+
+
+def test_freigabe_reiht_meldung_mit_code_und_admin_empfaenger_ein(portal):
+    """T5-POSITIV-Nagel (über /admin/approve — der GETEILTE Kern
+    TB-19b bedient auch die Panel-Route): die Freigabe reiht eine
+    'freigabe'-Meldung MIT dem Klartext-Code ein; Empfänger sind die
+    Admins MIT signal_nummer (hier: der vorab geseedete)."""
+    conn = sqlite3.connect(portal.db_pfad)
+    conn.execute(
+        "INSERT INTO users (email, created_at, is_admin, signal_nummer)"
+        " VALUES ('pult@example.org', '2026-12-10T10:00:00+00:00', 1,"
+        " '+4179000111')")
+    conn.commit()
+    admin_id = conn.execute(
+        "SELECT id FROM users WHERE email = 'pult@example.org'"
+    ).fetchone()[0]
+    conn.close()
+
+    portal.client.post("/auth/request-access",
+                       json={"email": "Zulas@Example.org"})
+    antwort = portal.client.post(
+        "/admin/approve",
+        json={"email": "Zulas@Example.org"},
+        headers={"X-Admin-Token": "test-admin-token"})
+    assert antwort.status_code == 200
+    code = antwort.json()["code"]
+
+    zeilen = _outbox_zeilen(portal.db_pfad, "freigabe")
+    assert len(zeilen) == 1, "Eine Freigabe = eine Meldung"
+    assert zeilen[0][2]["email"] == "zulas@example.org"
+    assert zeilen[0][2]["code"] == code, (
+        "Der Code geht im KLARTEXT in die Meldung (Spec: privater Kanal)")
+    assert zeilen[0][1] == [admin_id], (
+        "Empfängerkreis = Admins mit signal_nummer")
+
+
+def test_freigabe_ungueltige_email_nichts_in_der_outbox(portal):
+    """T5-NEGATIV-Nagel: eine abgewiesene Freigabe (422) berührt die
+    Outbox nicht."""
+    antwort = portal.client.post(
+        "/admin/approve", json={"email": ""},
+        headers={"X-Admin-Token": "test-admin-token"})
+    assert antwort.status_code == 422
+    assert _outbox_zeilen(portal.db_pfad) == [], (
+        "Abgewiesene Freigaben duerfen die Outbox nicht beruehren")
