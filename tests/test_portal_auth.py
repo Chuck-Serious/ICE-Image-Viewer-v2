@@ -518,3 +518,32 @@ def test_cross_hook_redeem_dann_devlogin_eine_meldung(tmp_path):
     # Das Label der ERSTEN Zeile bleibt Rendermetrik (Payloaderbe des
     # Einloesens), nicht das zweite:
     assert zeilen[0][2]["geraet"] == "Pixel Max"
+
+
+# ══════════ T5 — Zulassungs-Hooks (anfrage_neu + freigabe) ══════════
+
+def test_antrag_erfolg_reiht_genau_eine_anfrage_neu_ein(portal):
+    """T5-POSITIV-Nagel: ein FRISCHER Antrag (202, INSERT) reiht genau
+    EINE 'anfrage_neu'-Meldung ein — E-Mail normalisiert."""
+    antwort = portal.client.post(
+        "/auth/request-access", json={"email": "Neu.Antrag@Example.org"})
+    assert antwort.status_code == 202
+
+    zeilen = _outbox_zeilen(portal.db_pfad, "anfrage_neu")
+    assert len(zeilen) == 1, "Ein neuer Antrag = eine Meldung"
+    assert zeilen[0][2]["email"] == "neu.antrag@example.org", (
+        "Die E-Mail geht normalisiert in die Meldung")
+
+
+def test_antrag_wiederholung_laesst_es_bei_einer_meldung(portal):
+    """T5-DEDUPE-Nagel über den Endpunkt: der idempotente Zweitklick
+    (Antwort 'haengig') feuert NICHTS nach — binnen 60 s bleibt es bei
+    EINER Meldung (T4-Auslegung Dedupe, hier über den echten Weg)."""
+    portal.client.post("/auth/request-access",
+                       json={"email": "doppelt@example.org"})
+    zweiter = portal.client.post(
+        "/auth/request-access", json={"email": "doppelt@example.org"})
+    assert zweiter.status_code == 202
+
+    assert len(_outbox_zeilen(portal.db_pfad, "anfrage_neu")) == 1, (
+        "Wiederholungsantrag bleibt meldungsstumm")
