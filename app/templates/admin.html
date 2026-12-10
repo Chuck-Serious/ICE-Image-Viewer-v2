@@ -57,6 +57,8 @@
   .titel-zeile { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
   #benutzer-code-anzeige { font-size: .9rem; }
   #benutzer-code-anzeige:empty { display: none; }
+  tr.selbst .still { opacity: .85; } /* Umgebung der Selbstzeile leicht gedeckelt */
+  tr.selbst { outline: 1px dotted var(--kartenlinie); outline-offset: -1px; }
   section.slot { background: var(--karte); border: 1px dashed var(--kartenlinie); border-radius: 6px; min-height: 3rem; margin-bottom: 1rem; padding: .75rem; }
   .still { color: var(--still); font-size: .85rem; }
   /* TB-19e Betriebsbereich (minimaler Inline-Skin wie TB-19a): */
@@ -85,7 +87,7 @@
   .flag-editor-formular fieldset { border: 0; margin: 0; padding: 0; }
 </style>
 </head>
-<body>
+<body data-aktuelle-email="{{ aktuelle_email }}">
 
 <header class="admin-kopf">
   <!-- TODO(i18n): key admin.nav.titel -->
@@ -847,6 +849,16 @@
   const tabellenKoerper = document.getElementById("benutzer-tabellenkoerper");
   const rueckmeldung = document.getElementById("benutzer-rueckmeldung");
 
+  /* Ergänzung 1 (User 10.12. IV): Rückkehr zu diesem Reiter lädt die
+     Liste FRISCH — Tab-Klick eintragen, kleinstmögliche Tafel: */
+  window.AdminReiterAktivierung = window.AdminReiterAktivierung || {};
+  window.AdminReiterAktivierung.benutzer = () => { ladeBenutzer(); };
+
+  /* Ergänzung 2 (User 10.12. IV): Wer selbst angemeldet ist, erkennt
+     sich in der Tabelle (E-Mail fett, Klasse 'selbst'). Quelle ist die
+     Panel-Sitzung (body data-aktuelle-email), nicht die Liste selbst: */
+  const EIGENE_EMAIL = (document.body.dataset.aktuelleEmail || "").toLowerCase();
+
   function melde(text) { rueckmeldung.textContent = text; }
 
   function fehlermeldung(schluessel, platzhalter) {
@@ -878,7 +890,20 @@
   function baueNutzerzeile(nutzer) {
     const zeile = document.createElement("tr");
     zeile.dataset.benutzerId = String(nutzer.id);
-    zeile.appendChild(zelle(nutzer.email));
+    /* Ergänzung 2 (User 10.12. IV): eigene Zeile markieren (fett) —
+       Vergleich E-Mail-NORMALFORM gegen Panel-Sitzung. */
+    const istSelbst = EIGENE_EMAIL !== "" &&
+      String(nutzer.email).toLowerCase() === EIGENE_EMAIL;
+    if (istSelbst) zeile.classList.add("selbst");
+    const emailZelle = document.createElement("td");
+    if (istSelbst) {
+      const fett = document.createElement("strong");
+      fett.textContent = nutzer.email;
+      emailZelle.appendChild(fett);
+    } else {
+      emailZelle.textContent = nutzer.email;
+    }
+    zeile.appendChild(emailZelle);
 
     /* Punkt-Fix F6 (User 10.12.): Admin-Zeilen zeigen in der Flags-
        Spalte KOMPAKT 'Administrator' — die sechs Einzeltitel sind
@@ -1549,6 +1574,7 @@
   "use strict";
 
   const REITER = ["benutzer", "betrieb", "konfiguration", "logo", "journal"];
+  let letzter = "benutzer"; /* Sperrklinke: erster Aufruf ist kein Wechsel */
 
   function panelsJeReiter() {
     return document.querySelectorAll("[data-reiter]");
@@ -1567,6 +1593,20 @@
       link.classList.toggle("aktiv", aktiv);
       link.setAttribute("aria-selected", aktiv ? "true" : "false");
     }
+
+    /* Ergänzung 1 (User 10.12. IV): Aktivierungs-Hooks — ein Bereich,
+       der WÄHREND der Abwesenheit veraltete Daten hinterließ (Benutzer-
+       liste), lädt bei RÜCKKEHR frisch. Tafel öffnet für beliebige
+       Bereiche (S6b-Journal dockt gleich an); der allererste Aufruf
+       gilt NICHT als Wechsel (kein doppelter Initial-Fetch). */
+    if (letzter !== ziel) {
+      const hook = window.AdminReiterAktivierung &&
+        window.AdminReiterAktivierung[ziel];
+      if (typeof hook === "function") {
+        try { hook(); } catch (_) { /* bestehender Stand bleibt */ }
+      }
+    }
+    letzter = ziel;
   }
 
   window.addEventListener("hashchange", () => wechseleReiter(location.hash));

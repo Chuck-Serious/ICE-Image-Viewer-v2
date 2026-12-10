@@ -196,12 +196,13 @@ def test_ruckkehr_zu_benutzer_laadt_listen_frisch():
         "Keine Aktivierungs-Hook-Tafel im Routing")
     # Nur bei tatsächlichem Wechsel auslösen (Sperrklinke gegen doppelten
     # Initial-Fetch):
-    assert "let letzter =" in routing or "const letzter =" in routing
-    # Der Benutzer-Block meldet ladeBenutzer als Hook an:
-    bloc = html[html.index("function ladeBenutzer"):]
-    fenster = bloc[bloc.index("AdminReiterAktivierung") - 400:
-                   bloc.index("AdminReiterAktivierung") + 200] \
-        if "AdminReiterAktivierung" in bloc else ""
+    assert "let letzter =" in routing, (
+        "Sperrklinke 'let letzter' fehlt im Routing")
+    # Der Benutzer-Block meldet ladeBenutzer als Hook an (Registrierung
+    # sitzt bei den Block-Konstanten, VOR der Erstnutzung):
+    kopf = html[html.index('id="benutzer-tabellenkoerper"'):]
+    fenster = kopf[kopf.index("AdminReiterAktivierung") - 300:
+                   kopf.index("AdminReiterAktivierung") + 300]
     assert "ladeBenutzer" in fenster, (
         "Benutzer-Block registriert ladeBenutzer nicht als Aktivierung")
 
@@ -223,5 +224,9 @@ def test_aktueller_benutzer_in_der_liste_markiert(client):
     block = html[block_start:block_start + 2600]
     assert 'classList.add("selbst")' in block, (
         "Eigene Zeile wird nicht markiert")
-    assert 'document.body.dataset.aktuelleEmail' in block, (
+    # Identitätsvergleich: EIGENE_EMAIL-Konstante liest die Panel-Sitzung
+    # aus dem body-Attribut (liegt VOR der Zeilenbauerfunktion):
+    quelle = html[html.index("const EIGENE_EMAIL"):
+                  html.index("function melde(")]
+    assert "document.body.dataset.aktuelleEmail" in quelle, (
         "Markierung vergleicht nicht mit der eigenen Identität")

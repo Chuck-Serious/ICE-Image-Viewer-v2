@@ -602,6 +602,10 @@ def panel_grundgeruest(request: Request, conn=Depends(get_connection)):
             "statik_v": statik_version(),
             # POLISH 0.8: Versionszeile im Betriebsbereich.
             "app_version": APP_VERSION,
+            # Ergänzung 2 (User 10.12. IV): E-Mail der angemeldeten Person
+            # ins body-data-attribut — die Benutzertabelle markiert
+            # DIESE Zeile (Selbst-Sicht beim Rundumblick).
+            "aktuelle_email": sitzung["email"],
             "sprache": loese_sprache(sitzung["sprache"],
                                      request.headers.get("accept-language")),
         },
