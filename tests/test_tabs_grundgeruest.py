@@ -178,3 +178,50 @@ def test_reiter_cursor_zeigt_pointer_nicht_verbotssignal():
     reiter_regel = css[css.index("a.reiter"):]
     assert "cursor: pointer" in reiter_regel, (
         "Reiter tragen kein cursor: pointer (F1 ungefixt)")
+
+
+# ── Ergänzungen (User 10.12. IV): Fresh-Load bei Reiterrückkehr + Selbstmarkierung ──
+
+
+def test_ruckkehr_zu_benutzer_laadt_listen_frisch():
+    """Ergänzung 1 (User 10.12. IV): Beim Wechsel ZURÜCK auf einen Reiter
+    lädt der Benutzer-Bereich seine Liste FRISCH — die Registrierung läuft
+    über eine Aktivierungs-Hook-Tafel (window.AdminReiterAktivierung), die
+    wechseleReiter bei JEDEM echten Reiterwechsel auslöst (nicht beim
+    ersten Landen: doppelter Initial-Fetch erspart)."""
+    html = (REPO / "app" / "templates" / "admin.html").read_text(
+        encoding="utf-8")
+    routing = html[html.index("Reiter-Routing"):]
+    assert "AdminReiterAktivierung" in routing, (
+        "Keine Aktivierungs-Hook-Tafel im Routing")
+    # Nur bei tatsächlichem Wechsel auslösen (Sperrklinke gegen doppelten
+    # Initial-Fetch):
+    assert "let letzter =" in routing or "const letzter =" in routing
+    # Der Benutzer-Block meldet ladeBenutzer als Hook an:
+    bloc = html[html.index("function ladeBenutzer"):]
+    fenster = bloc[bloc.index("AdminReiterAktivierung") - 400:
+                   bloc.index("AdminReiterAktivierung") + 200] \
+        if "AdminReiterAktivierung" in bloc else ""
+    assert "ladeBenutzer" in fenster, (
+        "Benutzer-Block registriert ladeBenutzer nicht als Aktivierung")
+
+
+def test_aktueller_benutzer_in_der_liste_markiert(client):
+    """Ergänzung 2 (User 10.12. IV): Das Panel transportiert die E-Mail
+    der ANGEMELDETEN Person (body data-aktuelle-email aus der Panel-
+    Sitzung); baueNutzerzeile markiert DIESE Zeile (Klasse 'selbst',
+    E-Mail fett) — Rundumblick, wem man selbst im Feld begegnet."""
+    from test_admin_panel import EMAIL_ADMIN, als_angemeldet
+
+    als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
+    html = client.get("/admin").text
+    assert 'data-aktuelle-email="' in html, (
+        "Panel rendert die eigene E-Mail nicht ins body-data-attribut")
+    assert EMAIL_ADMIN.lower() in html.lower()
+
+    block_start = html.index("function baueNutzerzeile")
+    block = html[block_start:block_start + 2600]
+    assert 'classList.add("selbst")' in block, (
+        "Eigene Zeile wird nicht markiert")
+    assert 'document.body.dataset.aktuelleEmail' in block, (
+        "Markierung vergleicht nicht mit der eigenen Identität")
