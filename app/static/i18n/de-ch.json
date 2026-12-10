@@ -15,9 +15,9 @@
       },
       "signal": {
         "knopf": "Speichere",
-        "erfolg": "Signal-Nummer gspeichert.",
-        "geleert": "Signal-Nummer entfernt – kei Meldig mee aa {email}.",
-        "fehler": "Speichere fehlgeschlage (HTTP {status})."
+        "erfolg": "Signal-Nummer gspicheret.",
+        "geleert": "Signal-Nummer glöscht – kei Meldig mee aa {email}.",
+        "fehler": "Speichere isch nid gange (HTTP {status})."
       }
     },
     "nav": {
