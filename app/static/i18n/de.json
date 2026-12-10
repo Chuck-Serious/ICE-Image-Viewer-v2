@@ -12,6 +12,12 @@
         "abbrechen": "Abbrechen",
         "erfolg": "Benutzer {email} gelöscht ({marker} Marker entfernt).",
         "fehler": "Löschen fehlgeschlagen (HTTP {status})."
+      },
+      "signal": {
+        "knopf": "Speichern",
+        "erfolg": "Signal-Nummer gespeichert.",
+        "geleert": "Signal-Nummer entfernt – keine Meldungen mehr an {email}.",
+        "fehler": "Speichern fehlgeschlagen (HTTP {status})."
       }
     },
     "nav": {

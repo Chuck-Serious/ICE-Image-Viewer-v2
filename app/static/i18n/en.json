@@ -12,6 +12,12 @@
         "abbrechen": "Cancel",
         "erfolg": "User {email} deleted ({marker} marks removed).",
         "fehler": "Deletion failed (HTTP {status})."
+      },
+      "signal": {
+        "knopf": "Save",
+        "erfolg": "Signal number saved.",
+        "geleert": "Signal number removed – no notifications to {email} anymore.",
+        "fehler": "Saving failed (HTTP {status})."
       }
     },
     "nav": {

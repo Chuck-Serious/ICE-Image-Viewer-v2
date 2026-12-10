@@ -205,10 +205,52 @@ def benutzerliste(conn=Depends(get_connection)) -> dict:
             "is_admin": bool(zeile["is_admin"]),
             "gesperrt": bool(zeile["gesperrt"]),
             "pending": zeile["email"].strip().lower() in offene_emails,
+            # Spec-6c/T7 S3: die Anzeige der Empfangsnummer reist mit
+            # (None = keine Nummer hinterlegt / bewusst abgemeldet).
+            "signal_nummer": zeile["signal_nummer"],
         }
         for zeile in conn.execute("SELECT * FROM users ORDER BY email")
     ]
     return {"pending": pending_zeilen, "nutzer": nutzer}
+
+
+class SignalNummerIn(BaseModel):
+    """Body von PUT /admin/users/{id}/signalnummer (Spec-6c/T7 S3).
+
+    Bewusst EIN einfaches Textfeld: der Editor kennt KEINE
+    Formatpolitik (keine Plus/Ziffern-Prüfung) — trimmen und
+    nicht-leer ist die ganze Regel; nach Trim leer heißt bewusste
+    „keine Meldungen"-Abmeldung. Falscheingaben entdeckt der
+    Live-Test (Testknopf/Rundruf, S4), nicht das Panel."""
+
+    signal_nummer: str = ""
+
+
+@panel_api_router.put("/admin/users/{benutzer_id}/signalnummer")
+def setze_signal_nummer(benutzer_id: int, satz: SignalNummerIn,
+                        conn=Depends(get_connection)) -> dict:
+    """Signal-Empfangsnummer EINES Benutzers setzen/löschen (T7 S3).
+
+    LAX-Vertrag (Spec-6c, bindend): randweiße Abschneiden, dann
+    nicht-leer VERBATIM in ``users.signal_nummer`` (KEINE Plus/Ziffern-
+    Formatpolitik); leer nach Trim → NULL = bewusste Abmeldung — der
+    Empfängerkreis der Meldekette trifft die Zeile danach nicht mehr
+    (melden.NUMMER_BELIEFERBAR_SQL, hier NICHT erneut ausformuliert).
+    404 'Not Found' für unbekannte IDs (Muster /admin/sperren);
+    Router-Dependency erfordere_panel_admin deckt die Session ab.
+    """
+    zeile = conn.execute(
+        "SELECT id FROM users WHERE id = ?", (benutzer_id,)
+    ).fetchone()
+    if zeile is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    nummer = (satz.signal_nummer or "").strip()
+    conn.execute(
+        "UPDATE users SET signal_nummer = ? WHERE id = ?",
+        (nummer or None, benutzer_id),
+    )
+    conn.commit()
+    return {"id": benutzer_id, "signal_nummer": nummer or None}
 
 
 @panel_api_router.post("/admin/freigaben")

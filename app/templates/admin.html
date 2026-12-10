@@ -60,6 +60,8 @@
   #betrieb-nacht-protokoll { font-size: .8rem; overflow-wrap: anywhere; }
   #benutzer-tabelle td.flags-implizit { color: var(--implizit); }
   #benutzer-tabelle .flags-implizit-hinweis { font-size: .8rem; font-style: italic; }
+  /* Spec-6c/T7 S3: Signal-Feld in der Admin-Zeile — schmal neben dem Knopf: */
+  #benutzer-tabelle .signal-feld { width: 11rem; margin-right: .4rem; }
   tr.flag-editor-zeile > td { background: var(--zeile); }
   .flag-editor-formular { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; }
   .flag-editor-formular label { white-space: nowrap; }
@@ -106,7 +108,7 @@
       <thead>
         <tr>
           <!-- TODO(i18n): key admin.benutzer.spalte.* -->
-          <th>E-Mail</th><th>Flags</th><th>Admin</th><th>Status</th><th>Aktionen</th>
+          <th>E-Mail</th><th>Flags</th><th>Admin</th><th>Status</th><th id="benutzer-spalte-signal">Signal</th><th>Aktionen</th>
         </tr>
       </thead>
       <tbody id="benutzer-tabellenkoerper"></tbody>
@@ -744,6 +746,16 @@
       "Benutzer {email} gelöscht ({marker} Marker entfernt).",
     "admin.users.loeschen.fehler":
       "Löschen fehlgeschlagen (HTTP {status}).",
+
+    /* ═══ Spec-6c/T7 S3: Signal-Nummern-Editor (pro Admin-Zeile) ═══
+       LAX-Vertrag: Panel prüft NICHTS außer trim/nicht-leer (Backend
+       macht das); falsche Nummern entdeckt der Live-Test (S4). */
+    "admin.users.signal.knopf": "Speichern",
+    "admin.users.signal.erfolg": "Signal-Nummer gespeichert.",
+    "admin.users.signal.geleert":
+      "Signal-Nummer entfernt – keine Meldungen mehr an {email}.",
+    "admin.users.signal.fehler":
+      "Speichern fehlgeschlagen (HTTP {status}).",
   };
   const KEY_LOESCH_KNOPF = "admin.users.loeschen.knopf";
 
@@ -845,6 +857,31 @@
     const zustand = nutzer.pending ? "pending" : (nutzer.gesperrt ? "gesperrt" : "aktiv");
     zeile.appendChild(zelle(STATUS_TEXTE[zustand]));
 
+    /* Spec-6c/T7 S3: Signal-Empfangsnummer — Editor NUR an Admin-Zeilen
+       (Empfängerkreis der Meldungen: Admins mit Nummer); Normalbenutzer
+       zeigen den stillen Strich. Feld reist RANDWEISS-roh — das Trimmen
+       und die Nicht-leer-Entscheidung macht das Backend (LAX-Vertrag). */
+    const signalZelle = document.createElement("td");
+    if (nutzer.is_admin) {
+      signalZelle.className = "signal-zelle";
+      const feld = document.createElement("input");
+      feld.type = "text";
+      feld.className = "signal-feld";
+      feld.value = nutzer.signal_nummer || "";
+      feld.placeholder = "keine Nummer";
+      feld.setAttribute("aria-label", "Signal-Empfangsnummer von " + nutzer.email);
+      signalZelle.appendChild(feld);
+      const knopf = document.createElement("button");
+      knopf.type = "button";
+      knopf.textContent = loeschTextSync("admin.users.signal.knopf");
+      knopf.dataset.aktion = "signal";
+      knopf.dataset.wert = String(nutzer.id);
+      signalZelle.appendChild(knopf);
+    } else {
+      signalZelle.textContent = "–";
+    }
+    zeile.appendChild(signalZelle);
+
     const aktionen = document.createElement("td");
     if (nutzer.pending) aktionen.appendChild(aktionsknopf("Freigabe", "freigabe", nutzer.email));
     aktionen.appendChild(aktionsknopf("Bearbeiten", "flags", nutzer.id));
@@ -877,7 +914,7 @@
     editorZeile.className = "flag-editor-zeile";
 
     const zelle = document.createElement("td");
-    zelle.colSpan = 5;
+    zelle.colSpan = 6;
 
     const formular = document.createElement("fieldset");
     formular.className = "flag-editor-formular";
@@ -971,7 +1008,7 @@
     editorZeile.className = "loesch-dialog-zeile";
 
     const zelle = document.createElement("td");
-    zelle.colSpan = 5;
+    zelle.colSpan = 6;
 
     /* ZÄHLER VOR der Warnung (echte Zahlen, nie geraten): */
     let stand = null;
@@ -1073,6 +1110,46 @@
     if (!dialog) return;
     offenerEditor = dialog;
     benutzerzeile.after(dialog);
+  }
+
+  /* ═══ Signal-Nummern-Editor (Spec-6c/T7 S3): synchroner PUT je ═══
+     Admin-Zeile; KEIN Formatgeprüfel im Panel (LAX-Vertrag) — Feldinhalt
+     reist roh, das Backend trimmt und entscheidet leer=Abmeldung. */
+  async function speichereSignal(benutzerId) {
+    const nutzer = NUTZER_NACH_ID.get(Number(benutzerId));
+    if (!nutzer) return;
+    const benutzerzeile = Array.from(tabellenKoerper.children)
+      .find((zeile) => zeile.dataset &&
+            Number(zeile.dataset.benutzerId) === nutzer.id);
+    if (!benutzerzeile) return;
+    const feld = benutzerzeile.querySelector(".signal-feld");
+    const knopf = benutzerzeile.querySelector('[data-aktion="signal"]');
+    if (!feld || !knopf) return;
+
+    knopf.disabled = true;
+    try {
+      const antwort = await fetch(
+        "/admin/users/" + encodeURIComponent(nutzer.id) + "/signalnummer", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ signal_nummer: feld.value }),
+        });
+      if (antwort.ok) {
+        const korpus = await antwort.json().catch(() => ({}));
+        feld.value = korpus.signal_nummer || "";
+        melde(korpus.signal_nummer
+          ? await loeschText("admin.users.signal.erfolg")
+          : await loeschText("admin.users.signal.geleert",
+                             { email: nutzer.email }));
+        return;
+      }
+      melde(await loeschText("admin.users.signal.fehler",
+                             { status: String(antwort.status) }));
+    } catch (fehler) {
+      melde(await loeschText("admin.users.signal.fehler", { status: "?" }));
+    } finally {
+      knopf.disabled = false;
+    }
   }
 
   async function ladeBenutzer() {
@@ -1194,6 +1271,8 @@
       });
     } else if (knopf.dataset.aktion === "loeschen") {
       zeigeLoeschDialog(knopf.dataset.wert);
+    } else if (knopf.dataset.aktion === "signal") {
+      speichereSignal(knopf.dataset.wert);
     }
   });
 

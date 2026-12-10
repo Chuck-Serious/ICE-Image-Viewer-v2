@@ -219,7 +219,7 @@ def test_alte_key_set_nagel_extends_signal_nummer():
     rote Restfläche."""
     quelle = (REPO / "tests" / "test_benutzer_verwaltung.py").read_text(
         encoding="utf-8")
-    assert '"id", "email", "flags", "is_admin", "gesperrt", "pending"' \
+    assert '"id", "email", "flags", "is_admin", "gesperrt", "pending"}' \
         not in quelle, (
         "Alte exakte Schlüsselmenge OHNE signal_nummer noch präsent — "
         "Contract-Nagel mitziehen!")

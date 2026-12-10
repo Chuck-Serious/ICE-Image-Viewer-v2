@@ -12,6 +12,12 @@
         "abbrechen": "Abbräche",
         "erfolg": "Konto {email} glöscht ({marker} Beschriebige entfernt).",
         "fehler": "Fehler bim lösche (HTTP {status})."
+      },
+      "signal": {
+        "knopf": "Speichere",
+        "erfolg": "Signal-Nummer gspeichert.",
+        "geleert": "Signal-Nummer entfernt – kei Meldig mee aa {email}.",
+        "fehler": "Speichere fehlgeschlage (HTTP {status})."
       }
     },
     "nav": {
@@ -121,13 +127,13 @@
     "keine_fehler": "Kai Fähler",
     "neue_bilder": "Neui Bilder",
     "zwillinge": "Zwilling (konvertiert/registriert)",
-    "datume": "Datumsschribige",
+    "datume": "Datum Speichern",
     "datum_nicht_schreibbar": "Datum nöd schriibbar (PNG u. ä.)",
     "fehlerprotokoll": "Fählerprotokoll"
   },
   "datumsync": {
     "synchronisiert": "Datum isch mit de Datei abgliche",
     "offen": "Datum-Sync offe — de Nachtlauf gliicht d'Datei ab",
-    "nicht_schreibbar": "S Datum chan i däre Datei nid gspeicheret wärde (kai EXIF)"
+    "nicht_schreibbar": "S Datum cha in däre Datei nid gspeicheret wärde (kai EXIF)"
   }
 }

@@ -12,6 +12,12 @@
         "abbrechen": "Annuler",
         "erfolg": "Utilisateur {email} supprimé ({marker} marqueurs retirés).",
         "fehler": "Échec de la suppression (HTTP {status})."
+      },
+      "signal": {
+        "knopf": "Enregistrer",
+        "erfolg": "Numéro Signal enregistrée.",
+        "geleert": "Numéro Signal retirée – plus aucune notification vers {email}.",
+        "fehler": "Échec de l’enregistrement (HTTP {status})."
       }
     },
     "nav": {
