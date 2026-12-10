@@ -16,6 +16,10 @@
     },
     "nav": {
       "zum_panel": "Administration öffnen"
+    },
+    "meldungen": {
+      "erfolg": "Einstellungen gespeichert.",
+      "fehler": "Speichern fehlgeschlagen (HTTP {status})."
     }
   },
   "leer": {

@@ -17,6 +17,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 from app.deps import get_connection
+from app.einstellungen import (
+    INVITE_GUELTIGKEIT_TAGE,
+    JELLYFIN_API_KEY,
+    JELLYFIN_URL,
+    lesen,
+    setzen,
+)
 from app.guards import require_admin as _guards_require_admin
 from app.config import APP_VERSION
 from app.i18n import anfangssprache, fehlertext, loese_sprache
@@ -215,6 +222,59 @@ def panel_freigabe(payload: EmailIn, request: Request,
     """
     return freigabe_kern(conn, payload.email,
                          request.headers.get("accept-language"))
+
+
+class MeldungenIn(BaseModel):
+    """Body von POST /admin/meldungen — die DREI Panel-Felder (T7/S2).
+    Werte kommen VERBATIM in die Ablage (kein serverseitiger Trim); nur
+    invite_gueltigkeit_tage wird normalisiert (Ganzzahl-Text)."""
+
+    jellyfin_url: str
+    jellyfin_api_key: str
+    invite_gueltigkeit_tage: str
+
+
+@panel_api_router.get("/admin/meldungen")
+def meldungen_lesen(conn=Depends(get_connection)) -> dict:
+    """Liest die Meldungs-Einstellungen für das Panel (T7/S2).
+
+    Defaults: leere Jellyfin-Werte (Überwachung aus), tage '7'
+    (Spec Q12-Default, INVITE_VALIDITY_DAYS bleibt bis T8 gebunden).
+    """
+    return {
+        "jellyfin_url": lesen(conn, JELLYFIN_URL, ""),
+        "jellyfin_api_key": lesen(conn, JELLYFIN_API_KEY, ""),
+        "invite_gueltigkeit_tage": lesen(conn, INVITE_GUELTIGKEIT_TAGE, "7"),
+    }
+
+
+@panel_api_router.post("/admin/meldungen")
+def meldungen_speichern(payload: MeldungenIn,
+                        conn=Depends(get_connection)) -> dict:
+    """Speichert die Meldungs-Einstellungen aus dem Panel (T7/S2).
+
+    Ablage: einstellungen-Tabelle via setzen() als Micro-DML, der
+    Endpunkt COMMITTET selbst (hier herrscht er über die Transaktion).
+    VALIDIERUNG (Spec Q12-Bereich): invite_gueltigkeit_tage Ganzzahl
+    1–30, sonst 422; url/key VERBATIM — die Worker-Naht trimmt beim
+    Lesen, die Ablage tut nichts (leere Werte = bewusste Leerung,
+    legale Disabled-Fassung).
+    """
+    try:
+        tage = int(payload.invite_gueltigkeit_tage.strip())
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="invite_gueltigkeit_tage: Ganzzahl 1-30 erwartet")
+    if not 1 <= tage <= 30:
+        raise HTTPException(
+            status_code=422,
+            detail="invite_gueltigkeit_tage: Ganzzahl 1-30 erwartet")
+    setzen(conn, JELLYFIN_URL, payload.jellyfin_url)
+    setzen(conn, JELLYFIN_API_KEY, payload.jellyfin_api_key)
+    setzen(conn, INVITE_GUELTIGKEIT_TAGE, str(tage))
+    conn.commit()
+    return {"status": "ok"}
 
 
 @panel_api_router.post("/admin/sperren/{benutzer_id}")

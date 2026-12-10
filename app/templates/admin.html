@@ -79,6 +79,8 @@
   <!-- TODO(i18n): keys admin.nav.benutzer / admin.nav.betrieb / admin.nav.logo -->
   <a href="#slot-benutzer" id="nav-benutzer" class="aktiv">Benutzer</a>
   <a href="#slot-betrieb" id="nav-betrieb" class="aktiv">Betrieb</a>
+  <!-- TODO(i18n): key admin.meldungen.nav -->
+  <a href="#slot-meldungen" id="nav-meldungen" class="aktiv">Meldungen</a>
   <a href="#slot-logo" id="nav-logo" class="aktiv">Logo</a>
   <a href="/" class="aktiv" id="nav-zurueck">Zurück zum Betrachter</a>
   <a href="#" id="nav-abmelden" class="aktiv">Abmelden</a>
@@ -219,6 +221,42 @@
       </details>
     </section>
     <p id="betrieb-nacht-leer" class="still" hidden>Noch kein Nachtlauf gelaufen.</p>
+  </section>
+  <!-- ════════ Meldungen (T7/S2, Welle 6c) ════════
+       Panel-Pflege der Meldungskonfiguration: Jellyfin-REST-Adresse +
+       API-Schlüssel (Klartext-Anzeige, User-Entscheid 10.12.) und die
+       Gültigkeitstage der Einladungscodes (T8-GRENZE: dieses Feld wird
+       hier NUR gepflegt; an freigabe_kern angeschlossen wird es erst
+       in T8). Ablage: einstellungen-Tabelle — DIE DB ist die EINZIGE
+       Konfigquelle (KEIN ENV-Fallback, Grill-Entscheid 10.12.);
+       Kommunikation über GET/POST /admin/meldungen (Panel-Session-Gate,
+       404-Konvention). Eigene Element-IDs mit Präfix meldungen-,
+       Bedienung per eigenem Script-Block unten (ein Block je Bereich). -->
+  <section id="slot-meldungen" class="slot" aria-label="Meldungen">
+    <!-- TODO(i18n): key admin.meldungen.titel -->
+    <h2>Meldungen</h2>
+    <p>
+      <!-- TODO(i18n): key admin.meldungen.url_label -->
+      <label for="meldungen-url">Jellyfin-URL</label>
+      <input id="meldungen-url" type="text" autocomplete="off"
+             spellcheck="false" placeholder="http://localhost:8096">
+    </p>
+    <p>
+      <!-- TODO(i18n): key admin.meldungen.key_label -->
+      <label for="meldungen-api-key">Jellyfin-API-Schlüssel</label>
+      <input id="meldungen-api-key" type="text" autocomplete="off"
+             spellcheck="false">
+    </p>
+    <p>
+      <!-- TODO(i18n): key admin.meldungen.tage_label -->
+      <label for="meldungen-tage">Gültigkeit Einladungscodes (Tage)</label>
+      <input id="meldungen-tage" type="number" min="1" max="30" step="1">
+    </p>
+    <p>
+      <!-- TODO(i18n): key admin.meldungen.speichern -->
+      <button id="meldungen-speichern" type="button">Speichern</button>
+    </p>
+    <p id="meldungen-rueckmeldung" class="still" role="status"></p>
   </section>
   <!-- ════════ Logo-Verwaltung (TB-19g, Issue #25) ════════
        Pflege des Logo-POOLS: Bilddateien direkt im MEDIA_PATH-Root
@@ -1387,6 +1425,104 @@
     } catch (_) { /* Speicher verweigert → nichts zu raeumen */ }
     window.location.href = "/";
   });
+</script>
+
+<script>
+/* ════════ Meldungen-Einstellungen (T7/S2, Welle 6c) ════════
+   Lädt/speichert die DREI Panel-Felder über GET/POST /admin/meldungen
+   (Panel-Session-Gate, 404-Konvention; ein Script-Block je Bereich).
+   Ablage: einstellungen-Tabelle — DIE DB ist die EINZIGE Konfigquelle.
+   Feedback-Texte über i18n (Keyspace admin.meldungen.*, ALLE VIER
+   Sprachdateien) mit deutschen Fallback-Bausteinen für den
+   Ausfallfall (Fehlertext nie 'undefined' — Muster LOESCH_FALLBACK). */
+(function () {
+  "use strict";
+
+  const FELD_URL = document.getElementById("meldungen-url");
+  const FELD_KEY = document.getElementById("meldungen-api-key");
+  const FELD_TAGE = document.getElementById("meldungen-tage");
+  const KNOPF = document.getElementById("meldungen-speichern");
+  const RUECKMELDUNG = document.getElementById("meldungen-rueckmeldung");
+  if (!FELD_URL || !FELD_KEY || !FELD_TAGE || !KNOPF || !RUECKMELDUNG) {
+    return;
+  }
+
+  const FALLBACK = Object.freeze({
+    "admin.meldungen.erfolg": "Einstellungen gespeichert.",
+    "admin.meldungen.fehler":
+      "Speichern fehlgeschlagen (HTTP {status}).",
+  });
+
+  function meldungsText(schluessel, platzhalter) {
+    let wert = null;
+    try {
+      if (window.I18N && typeof window.I18N.t === "function") {
+        const kandidat = window.I18N.t(schluessel);
+        if (typeof kandidat === "string" && kandidat
+            && kandidat !== schluessel) {
+          wert = kandidat;
+        }
+      }
+    } catch (_) { /* Fallback unten */ }
+    if (wert === null) {
+      wert = Object.prototype.hasOwnProperty.call(FALLBACK, schluessel)
+        ? FALLBACK[schluessel] : schluessel;
+    }
+    let ergebnis = wert;
+    for (const [name, inhalt] of Object.entries(platzhalter || {})) {
+      ergebnis = ergebnis.split("{".concat(name, "}")).join(String(inhalt));
+    }
+    return ergebnis;
+  }
+
+  function gibRueckmeldung(text, guenstig) {
+    RUECKMELDUNG.textContent = text;
+    RUECKMELDUNG.classList.toggle("still", !guenstig);
+  }
+
+  async function lade() {
+    try {
+      const antwort = await fetch("/admin/meldungen", {
+        headers: { "Accept": "application/json" },
+      });
+      if (!antwort.ok) return; /* Felder bleiben leer (Disabled-Vertrag) */
+      const daten = await antwort.json();
+      FELD_URL.value = daten.jellyfin_url || "";
+      FELD_KEY.value = daten.jellyfin_api_key || "";
+      FELD_TAGE.value = daten.invite_gueltigkeit_tage || "7";
+    } catch (_) { /* Erreichbarkeitsstille — Felder bleiben leer */ }
+  }
+
+  KNOPF.addEventListener("click", async function () {
+    KNOPF.disabled = true;
+    try {
+      const antwort = await fetch("/admin/meldungen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jellyfin_url: FELD_URL.value,
+          jellyfin_api_key: FELD_KEY.value,
+          invite_gueltigkeit_tage: FELD_TAGE.value.trim(),
+        }),
+      });
+      if (antwort.ok) {
+        gibRueckmeldung(meldungsText("admin.meldungen.erfolg"), true);
+      } else {
+        gibRueckmeldung(
+          meldungsText("admin.meldungen.fehler", { status: antwort.status }),
+          false);
+      }
+    } catch (_) {
+      gibRueckmeldung(
+        meldungsText("admin.meldungen.fehler", { status: "Netz" }),
+        false);
+    } finally {
+      KNOPF.disabled = false;
+    }
+  });
+
+  lade();
+})();
 </script>
 
 </body>

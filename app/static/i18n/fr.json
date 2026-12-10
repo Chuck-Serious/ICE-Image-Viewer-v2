@@ -16,6 +16,10 @@
     },
     "nav": {
       "zum_panel": "Ouvrir l’administration"
+    },
+    "meldungen": {
+      "erfolg": "Paramètres enregistrés.",
+      "fehler": "Échec de l’enregistrement (HTTP {status})."
     }
   },
   "leer": {

@@ -47,6 +47,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Final
 
 from app.db import open_database
+from app.einstellungen import (
+    JELLYFIN_API_KEY as EINSTELLUNG_JELLYFIN_API_KEY,
+    JELLYFIN_URL as EINSTELLUNG_JELLYFIN_URL,
+    lesen,
+)
 from app.jellyfin_poll import (
     JELLYFIN_POLL_SEKUNDEN,
     JellyfinKonfig,
@@ -315,8 +320,8 @@ class MeldenWorker:
         self._stopp = threading.Event()
         self._arbeiter: threading.Thread | None = None
         self._beat_warnung_offen = False
-        #: T6: Konfigleserin (Default: Umgebung JELLYFIN_URL/API_KEY;
-        #: T7 legt die Lesung später auf die Panel-Settings in der DB).
+        #: T6: Konfigleserin (Default SEIT T7/S2: Settings-Tabelle
+        #: EINSTELLUNGEN in der DB — keine ENV-Lesung mehr).
         self._lies_jellyfin_konfig = (
             jellyfin_lies_konfig or self._default_jellyfin_konfig)
         #: T6: Transportfabrik (injektierbar für Tests).
@@ -325,16 +330,22 @@ class MeldenWorker:
         #: Monotoner Zeitstempel des letzten Jellyfin-Polls (taktbewacht).
         self._jellyfin_zuletzt = 0.0
 
-    @staticmethod
-    def _default_jellyfin_konfig() -> JellyfinKonfig:
-        """REVIEW 10.12. (Naht-Vertrag dokumentiert): T6 liest die
-        UMGEBUNG im Beat-Thread (keine conn nötig). T7 ersetzt DIESE
-        EINE Lesestelle durch eine DB-backende (öffnet dann ihren
-        eigenen Anschluss oder nutzt den Beat-conn — beides verträglich,
-        weil hier KEINE Verbindung geteilt wird)."""
-        return JellyfinKonfig(
-            os.environ.get("JELLYFIN_URL", "").strip(),
-            os.environ.get("JELLYFIN_API_KEY", "").strip())
+    def _default_jellyfin_konfig(self) -> "JellyfinKonfig":
+        """Konfigleserin-Default (T7/S2): liest jellyfin_url/api_key
+        aus der Settings-Tabelle EINSTELLUNGEN — DIE DB ist die EINZIGE
+        Quelle, KEIN ENV-Fallback (User-Entscheid 10.12.; die ENV-Zeilen
+        des Drop-ins sind entfernt). Eigener Anschluss je Lesung
+        (Naht-Vertrag: der Beat-Thread teilt KEINE Verbindung); leer
+        gelesen wird getrimmt (Whitespace-Zufuhren wischen), fehlende
+        Schlüssel zählen als Leerstring (Disabled-Vertrag)."""
+        conn = open_database(self._db_path)
+        try:
+            return JellyfinKonfig(
+                (lesen(conn, EINSTELLUNG_JELLYFIN_URL) or "").strip(),
+                (lesen(conn, EINSTELLUNG_JELLYFIN_API_KEY) or "").strip(),
+            )
+        finally:
+            conn.close()
 
     def _beat(self, conn) -> None:
         """Ein Beat: Outbox versenden + Jellyfin-Poll im 30-s-Takt."""

@@ -180,7 +180,8 @@ def test_template_traegt_nav_section_felder_und_fallbacks():
                   'id="slot-meldungen"', 'id="meldungen-url"',
                   'id="meldungen-api-key"', 'id="meldungen-tage"',
                   'id="meldungen-speichern"', 'id="meldungen-rueckmeldung"',
-                  "admin.meldungen.url.label", "admin.meldungen.speichern"):
+                  "admin.meldungen.url_label", "admin.meldungen.speichern",
+                  '"admin.meldungen.erfolg"', '"admin.meldungen.fehler"'):
         assert marke in html, f"Template-Marke fehlt: {marke}"
     # Der Nav-Eintrag steht NACH Betrieb (vierter Slot, Spec-Default).
     assert html.index("nav-betrieb") < html.index("nav-meldungen") \
@@ -188,20 +189,16 @@ def test_template_traegt_nav_section_felder_und_fallbacks():
 
 
 def test_i18n_keyspace_in_allen_vier_sprachdateien():
-    """admin.meldungen.* existiert in de/en/fr/de-ch (Parität via
-    bestehenden Paritätstest; hier: Schlüsselbasis probeweise)."""
+    """admin.meldungen.{erfolg,fehler} existiert in de/en/fr/de-ch (die
+    RUNTIME-konsumierten Texte der Rueckmeldung; statische Labels bleiben
+    hardcode-Deutsch mit TODO(i18n) — Panel-Konvention, keine toten
+    Keys). Parität via bestehenden Paritätstest."""
     basis = REPO / "app" / "static" / "i18n"
-    schluesselprobe = ("admin.meldungen.nav", "admin.meldungen.url.label",
-                       "admin.meldungen.key.label",
-                       "admin.meldungen.tage.label",
-                       "admin.meldungen.speichern",
-                       "admin.meldungen.rueckmeldung.ok",
-                       "admin.meldungen.rueckmeldung.fehler")
+    schluesselprobe = ("erfolg", "fehler")
     for sprache in ("de", "en", "fr", "de-ch"):
         datei = basis / f"{sprache}.json"
         texte = json.loads(datei.read_text(encoding="utf-8"))
         fuer_sprache = texte.get("admin", {}).get("meldungen", {})
         for schluessel in schluesselprobe:
-            kurz = schluessel.split(".", 2)[2]
-            assert kurz in fuer_sprache, (
-                f"{datei.name}: {schluessel} fehlt")
+            assert schluessel in fuer_sprache, (
+                f"{datei.name}: admin.meldungen.{schluessel} fehlt")

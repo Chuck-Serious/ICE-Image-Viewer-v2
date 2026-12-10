@@ -16,6 +16,10 @@
     },
     "nav": {
       "zum_panel": "Administration uff mache"
+    },
+    "meldungen": {
+      "erfolg": "Iistellige gspeichert.",
+      "fehler": "Speichere fehlgeschlage (HTTP {status})."
     }
   },
   "leer": {

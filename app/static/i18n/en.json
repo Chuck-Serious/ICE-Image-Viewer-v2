@@ -16,6 +16,10 @@
     },
     "nav": {
       "zum_panel": "Open administration"
+    },
+    "meldungen": {
+      "erfolg": "Settings saved.",
+      "fehler": "Saving failed (HTTP {status})."
     }
   },
   "leer": {
