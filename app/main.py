@@ -108,6 +108,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "medien_watcher": medien_watcher.status,
             # #36: Voll-503-Wartungsmodus beobachtbar machen (Poll-Naht).
             "wartung": ist_wartungsmodus_aktiv(cfg.db_path),
+            # T3 (Welle 6c): Melden-Worker sichtbar wie der Medien-
+            # Watcher (ADR-0010-Punkt-9-Muster, Review 10.12.).
+            "melden_worker": melden_worker.laeuft(),
         }
 
     # Bildindex-Routen (TB-4, additive Einbindung):

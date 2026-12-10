@@ -13,6 +13,9 @@ crasht niemals den Prozess). Je Beat werden die FÄLLIGEN Outbox-Zeilen
   beim misslungenen dritten Versuch 'verworfen' + Journalzeile.
 - Leerer auflösbarer Kreis → Zeile geht ohne Sender-Ruf auf 'versandt'
   (reine Auditzeile verbraucht, keine Zombie-Zeile).
+- Defekte Zeile (kaputtes JSON, nicht renderbarer Text) → 'verworfen',
+  OHNE den Beat/die Charge zu blockieren; versuche bleibt unangetastet,
+  wenn kein Sendeversuch stattfand.
 - Unbekanntes Ereignis (kein Textkatalog-Eintrag) → 'verworfen'.
 
 Sende-Naht ``MeldeSender`` ist injizierbar; der Echt-Sender spricht
@@ -132,21 +135,32 @@ def signal_rpc_sender(
     if "error" in umschlag:
         raise RuntimeError(
             f"MELDEN_SIGNAL_MISSERFOLG Daemon-Antwort: {umschlag['error']}")
+    if "result" not in umschlag:
+        # Hüllenbruch: 200 ohne 'error' ist noch kein Beleg für Versand
+        # (Proxy-Artefakte, zerschnittene Körper) — Journal bleibt Wahrheit.
+        raise RuntimeError(
+            "MELDEN_SIGNAL_MISSERFOLG keine JSON-RPC-Resultathülle")
 
 
 def _nummern_der_empfaenger(conn, ids: list[int]) -> list[str]:
     """Ids → belastbare Nummern BEIM Versand (Spec T3-Ausführungsverträge):
-    gelöschte User und NULL/Trim-leere Nummern still heraus, Doppel-
-    nummern genau einmal."""
+    EIN Sammel-SELECT je Zeile; gelöschte User und NULL/Trim-leere
+    Nummern fallen still heraus, Doppelnummern in Ankunftsreihenfolge
+    genau einmal."""
+    if not ids:
+        return []
+    eindeutig = sorted(set(ids))
+    platze = ",".join("?" for _ in eindeutig)
+    nummer_pro_id = {
+        zeile[0]: zeile[1]
+        for zeile in conn.execute(
+            f"SELECT id, signal_nummer FROM users WHERE id IN ({platze})",
+            eindeutig)
+    }
     nummern: list[str] = []
     gesehen: set[str] = set()
     for id_ in ids:
-        zeile = conn.execute(
-            "SELECT signal_nummer FROM users WHERE id = ?", (id_,)
-        ).fetchone()
-        if not zeile:
-            continue
-        nummer = (zeile[0] or "").strip()
+        nummer = (nummer_pro_id.get(id_) or "").strip()
         if not nummer or nummer in gesehen:
             continue
         gesehen.add(nummer)
@@ -157,6 +171,20 @@ def _nummern_der_empfaenger(conn, ids: list[int]) -> list[str]:
 def _lokal_uhrzeit(erstellt_at: str) -> str:
     """Lokale Ereignisuhrzeit (HH:MM) aus dem UTC-ISO-Zeitstempel."""
     return datetime.fromisoformat(erstellt_at).astimezone().strftime("%H:%M")
+
+
+def _schliesse_ab(conn, outbox_id: int, moment: str, zustand: str,
+                  versuche: int) -> None:
+    """Endzustand schreiben mit Wartezimmer-Guard (nur eine noch-'wartend'
+    Zeile schließt): ein Abschluss-Endpunkt statt vier nahezu wortgleicher
+    UPDATE-Blöcke (Review 10.12. — Drift-Schutz)."""
+    spalte = "versandt_at" if zustand == "versandt" else "verworfen_at"
+    conn.execute(
+        "UPDATE melden_outbox SET zustand = ?,"
+        f" {spalte} = ?, versuche = ?"
+        " WHERE id = ? AND zustand = 'wartend'",
+        (zustand, moment, versuche, outbox_id))
+    conn.commit()
 
 
 def verschicke_faellige(
@@ -182,37 +210,34 @@ def verschicke_faellige(
     versandt = verworfen = 0
     for (id_, ereignis, parameter_json, empfaenger_json,
          versuche, erstellt_at) in zeilen:
-        empfaenger_ids = json.loads(empfaenger_json)
 
-        # 1) Text — ohne Text ist die Zeile für immer kaputt: verwerfen
-        #    (kein Endlos-Retry), unabhängig vom Empfängerkreis.
+        # 1) Parameter-JSON, Empfänger-JSON und Text — zusammen im
+        #    Fangkorb: eine GIFT-Zeile (kaputtes JSON, unbekanntes
+        #    Ereignis, fehlender Pflicht-Platzhalter) landet im
+        #    Verwerfen-Pfad und STALLT weder Beat noch Charge
+        #    (Q5-Geist: keine Endlos-Queue, auch nicht am Kopf der
+        #    LIMIT-Selection). Kein Sendeversuch = kein versuche-Zuwachs.
         try:
+            parameter = json.loads(parameter_json)
+            empfaenger_ids = json.loads(empfaenger_json)
+            if not isinstance(empfaenger_ids, list):
+                raise TypeError("empfaenger kein JSON-Array")
             text = melde_text(
-                ereignis, json.loads(parameter_json),
-                _lokal_uhrzeit(erstellt_at))
-        except KeyError:
-            conn.execute(
-                "UPDATE melden_outbox SET zustand = 'verworfen',"
-                " versuche = ?, verworfen_at = ?"
-                " WHERE id = ? AND zustand = 'wartend'",
-                (versuche + 1, moment, id_))
-            conn.commit()
+                ereignis, parameter, _lokal_uhrzeit(erstellt_at))
+        except (ValueError, TypeError, KeyError):
+            _schliesse_ab(conn, id_, moment, "verworfen", versuche)
             MELDEN_LOGGER.warning(
                 "MELDEN_VERWORFEN id=%d ereignis=%s versuche=%d"
-                " grund=text", id_, ereignis, versuche + 1)
+                " grund=text_mangelhaft", id_, ereignis, versuche)
             verworfen += 1
             continue
 
         # 2) Empfänger beim Versand auflösen; Auditzeilen mit leerem
-        #    Kreis werden konsumiert, nicht pendeln gelassen.
+        #    Kreis werden konsumiert, nicht pendeln gelassen (ebenfalls
+        #    ohne Sendeversuch, daher ohne versuche-Zuwachs).
         nummern = _nummern_der_empfaenger(conn, empfaenger_ids)
         if not nummern:
-            conn.execute(
-                "UPDATE melden_outbox SET zustand = 'versandt',"
-                " versuche = ?, versandt_at = ?"
-                " WHERE id = ? AND zustand = 'wartend'",
-                (versuche + 1, moment, id_))
-            conn.commit()
+            _schliesse_ab(conn, id_, moment, "versandt", versuche)
             MELDEN_LOGGER.info(
                 "MELDEN_OHNE_EMPFAENGER id=%d ereignis=%s", id_, ereignis)
             versandt += 1
@@ -224,12 +249,7 @@ def verschicke_faellige(
         except Exception as fehler:
             neue_versuche = versuche + 1
             if neue_versuche >= MELDEN_RETRY_MAX:
-                conn.execute(
-                    "UPDATE melden_outbox SET zustand = 'verworfen',"
-                    " versuche = ?, verworfen_at = ?"
-                    " WHERE id = ? AND zustand = 'wartend'",
-                    (neue_versuche, moment, id_))
-                conn.commit()
+                _schliesse_ab(conn, id_, moment, "verworfen", neue_versuche)
                 MELDEN_LOGGER.warning(
                     "MELDEN_VERWORFEN id=%d ereignis=%s versuche=%d"
                     " grund=sender (%.200s)", id_, ereignis,
@@ -246,12 +266,7 @@ def verschicke_faellige(
                     (neue_versuche, naechster, id_))
                 conn.commit()
         else:
-            conn.execute(
-                "UPDATE melden_outbox SET zustand = 'versandt',"
-                " versuche = ?, versandt_at = ?"
-                " WHERE id = ? AND zustand = 'wartend'",
-                (versuche + 1, moment, id_))
-            conn.commit()
+            _schliesse_ab(conn, id_, moment, "versandt", versuche + 1)
             MELDEN_LOGGER.info(
                 "MELDEN_VERSANDT id=%d ereignis=%s empfaenger=%d",
                 id_, ereignis, len(nummern))

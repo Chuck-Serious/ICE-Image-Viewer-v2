@@ -132,20 +132,14 @@ _MELDE_TEXTE: Final[dict[str, str]] = {
 }
 
 
-class _Platzhalter(dict):
-    """Format-Fangkorb: fehlende fakultative Parameter (z. B. geraet)
-    rendern als '-', statt den Versand abstürzen zu lassen."""
-
-    def __missing__(self, schluessel: str) -> str:
-        return "-"
-
-
 def melde_text(ereignis: str, parameter: dict, uhrzeit: str) -> str:
     """Rendert den Text einer Meldung als EINZEiligen ASCII-String.
 
-    Unbekanntes Ereignis → KeyError (der Worker wirft die Zeile damit
-    in den Verwerfen-Pfad, statt ewig zu pendeln)."""
-    vorlage = _MELDE_TEXTE[ereignis]
+    Unbekanntes Ereignis ODER fehlender Platzhalter → KeyError (der
+    Worker wirft die Zeile damit in den Verwerfen-Pfad — ein Text mit
+    Lücke, etwa „Invitation code: -“, wäre bei den Admins irreführend;
+    Review 10.12.). Die Hooks tragen ihre Parameter vertraglich
+    (Spec Ergänzung 10.12. III)."""
     felder = dict(parameter)
     felder["uhrzeit"] = uhrzeit
-    return vorlage.format_map(_Platzhalter(felder))
+    return _MELDE_TEXTE[ereignis].format(**felder)

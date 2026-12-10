@@ -36,6 +36,9 @@ Fachbegriffe des Projekts. Neue Begriffe sofort ergänzen (Consumer-Regeln: `doc
 | **Ansichtsfilter** | Auswahl in der Einstellungs-Zone (Alle/Ungesehen/Gesehen/Favoriten, für Admins u. Markierer zusätzlich Nur-Privat/Nur-Gelöschte), die den Filmstreifen streng SELEKTIERT: Filterwechsel bestimmt die sichtbare Menge neu und springt zum ersten Treffer. Filter sind Selektionen, keine Positionshilfen (User-Entscheid 2026-12-08). |
 | **Admin-Panel** | Verwaltungsoberfläche unter `/admin` (Benutzer, Flags, Betrieb, Logos). Einstieg: Leerzustand der Anmeldemaske sowie Eintrag in der Einstellungs-Zone — beide nur mit Adminrechten sichtbar. |
 | **Testversion** | Laufende Entwicklungsinstanz des Viewers auf Port 8000 (systemd-User-Unit `ice-viewer-dev.service`, DB `~/ice-viewer-dev`, Linger aktiv); dient als Teststand für Abnahmen, Runtime-Checks und den nächtlichen Rescan. Hieß früher „Dauerstand" (bestehende ältere Dokumente und Kommentare noch nicht umbenannt). |
+| **Melden-Outbox** | Crash-safe Postausgangs-Tabelle `melden_outbox` für Signal-Meldungen (Welle 6c, Spec-Ergänzung 10.12. III): Hooks reihen synchron via `reise_ein()` ein (Micro-DML IN der Endpunkt-Transaktion, 60-s-Dedupe), Empfänger je Zeile als JSON-Array von user_ids. |
+| **Melden-Worker** | Daemon-Thread im Serverprozess (T3): behandelt fällige Outbox-Zeilen (Beat 10 s), löst Empfänger erst BEIM Versand zu signal_nummern auf, retryt nach Q5 (max. 3 Versuche à 60 s) und verwirft dann mit Journalzeile auf `ice.melden` (Marken `MELDEN_VERSANDT/_VERWORFEN/_OHNE_EMPFAENGER/_KONTO_FEHLT`); Texte pauschal englisch, einzeilig, ohne Emoji/Signatur. |
+| **Melden-Sender-Naht** | Injizierbare Versandnaht (`app/melden_worker.MeldeSender`, Raises = Missfolg); der Echt-Sender `signal_rpc_sender` spricht JSON-RPC `send` gegen den BESTEHENDEN signal-cli-Daemon (127.0.0.1:8099, Account aus `SIGNAL_ACCOUNT`) — keine zweite Signal-Instanz (Q10). |
 
 ### Eltern-Observer (Watcher-Recovery)
 

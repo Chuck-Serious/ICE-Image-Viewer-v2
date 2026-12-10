@@ -317,13 +317,65 @@ def test_textkatalog_liefert_die_spec_literal_nuechtern(tmp_path):
     assert melde_text(
         "einloesung", {"email": "a@b.c", "geraet": "Pixel"}, "08:15"
     ) == "Signed in: a@b.c via Pixel (08:15)."
-    # Fehlender fakultativer Platzhalter fällt auf "-" zurück (robuster
-    # Versand statt Crash), unbekanntes Ereignis bleibt hart.
-    assert melde_text(
-        "einloesung", {"email": "a@b.c"}, "08:15"
-    ) == "Signed in: a@b.c via - (08:15)."
+    # Fehlender Pflicht-Platzhalter → KeyError (Verwerfen-Pfad statt
+    # irreführender Lücke wie „via -“ bei den Admins), unbekanntes
+    # Ereignis ebenfalls.
+    with pytest.raises(KeyError):
+        melde_text("einloesung", {"email": "a@b.c"}, "08:15")
     with pytest.raises(KeyError):
         melde_text("kauderwelsch", {"email": "a@b.c"}, "08:15")
+
+
+def test_giftzeile_blockiert_nicht_die_charge(tmp_path):
+    """Eine Zeile mit kaputtem Empfänger-JSON wird verworfen
+    (grund=text_mangelhaft), und die gesunden nachfolgenden Zeilen der
+    Charge werden dennoch behandelt — eine einzige Giftzeile stockt
+    weder Beat noch Queue (LIMIT-Selection nach id!)."""
+    conn = _frische_db(tmp_path)
+    _satz_benutzer(conn, "chef@example.org", admin=True,
+                   nummer="+4179000110")
+    conn.commit()
+    gift = _reih_ein(conn, "anfrage_neu", {"email": "gift@example.org"})
+    gesund = _reih_ein(conn, "anfrage_neu", {"email": "heil@example.org"})
+    conn.execute(
+        "UPDATE melden_outbox SET empfaenger = '{kaputt' WHERE id = ?",
+        (gift,))
+    conn.commit()
+
+    sender = _AufnehmerSender()
+    _verarbeite(conn, sender)
+
+    assert len(sender.rufe) == 1, "Gesundzeile wird trotzdem versandt"
+    assert "heil@example.org" in sender.rufe[0][1]
+    gift_zeile = _zeile(conn, gift)
+    assert gift_zeile[0] == "verworfen" and gift_zeile[4] is not None
+    gesund_zeile = _zeile(conn, gesund)
+    assert gesund_zeile[0] == "versandt" and gesund_zeile[3] is not None
+    # Kein Sendeversuch an der Giftzeile: der Versuchszähler bleibt unberührt.
+    assert gift_zeile[1] == 0
+
+
+def test_defektes_parameter_json_wird_auch_verworfen(tmp_path):
+    """Auch kaputtes PARAMETER-JSON (nicht nur Empfänger-JSON) führt in
+    den Verwerfen-Pfad — der Fangkorb umschließt beide Lesungen und das
+    Textrendering gemeinsam."""
+    conn = _frische_db(tmp_path)
+    _satz_benutzer(conn, "chef@example.org", admin=True,
+                   nummer="+4179000110")
+    conn.commit()
+    outbox_id = _reih_ein(conn, "anfrage_neu", {"email": "x@example.org"})
+    conn.execute(
+        "UPDATE melden_outbox SET parameter = 'nicht-json' WHERE id = ?",
+        (outbox_id,))
+    conn.commit()
+
+    sender = _AufnehmerSender()
+    _verarbeite(conn, sender)
+
+    assert sender.rufe == []
+    zustand, versuche, _, _, verworfen_at = _zeile(conn, outbox_id)
+    assert zustand == "verworfen" and verworfen_at is not None
+    assert versuche == 0
 
 
 # ── Lebensspanne + Echt-Sender-Protokoll ─────────────────────────────────
@@ -430,6 +482,18 @@ def test_echt_sender_error_huelle_und_fehlender_account_misslingen(
     finally:
         server.shutdown()
         server.server_close()
+
+    # Hüllenbruch: 200 OHNE 'error', aber auch ohne 'result' — zählt
+    # als Missfolg (Review 10.12.: Journal bleibt Wahrheit).
+    huellen_stub = _stub_server({"jsonrpc": "2.0", "id": 1})
+    try:
+        url = f"http://127.0.0.1:{huellen_stub.server_port}/api/v1/rpc"
+        with pytest.raises(RuntimeError):
+            signal_rpc_sender(["+4179000110"], "Text", url=url,
+                              konto="+4199000111")
+    finally:
+        huellen_stub.shutdown()
+        huellen_stub.server_close()
 
     monkeypatch.delenv("SIGNAL_ACCOUNT", raising=False)
     with pytest.raises(RuntimeError):
