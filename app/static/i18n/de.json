@@ -25,7 +25,14 @@
     },
     "meldungen": {
       "erfolg": "Einstellungen gespeichert.",
-      "fehler": "Speichern fehlgeschlagen (HTTP {status})."
+      "fehler": "Speichern fehlgeschlagen (HTTP {status}).",
+      "test": {
+        "knopf": "Testsendung an Admins",
+        "status": "Testsendung läuft…",
+        "erfolg": "Testsendung verschickt ({empfaenger} Empfänger).",
+        "keine_nummer": "Keine Admin hat eine Signal-Nummer hinterlegt — nichts gesendet.",
+        "fehlgeschlagen": "Testsendung fehlgeschlagen (HTTP {status})."
+      }
     }
   },
   "leer": {

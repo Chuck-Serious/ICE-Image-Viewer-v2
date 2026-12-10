@@ -18,6 +18,22 @@ from pydantic import BaseModel
 
 from app.deps import get_connection
 from app.journal import lese_journal
+from app.melden_worker import signal_rpc_sender
+
+# ── Spec-6c/T7 S4: Testknopf ──
+#: Fixer englischer Einzeiler der Testsendung — bewusst KEIN Eintrag im
+#: melde_text-Katalog (T2-Vertrag: „Testmeldung nicht im Katalog"):
+#: sie ist keine Betriebsmeldung, nur ein Lebendigkeitsnachweis der Naht.
+TESTMELDUNG_TEXT: Final[str] = (
+    "ICE-Image-Viewer test message: this is a synchronized round-trip "
+    "probe, no action required.")
+
+#: Sendernaht des Testknopfs — MODULATTRIBUT bewusst (Tests injizieren
+#: einen Fake-Sender via monkeypatch); Werkseinstellung ist der Echt-
+#: Sender der Melden-Naht (erbt SIGNAL_RPC_TIMEOUT_SEKUNDEN intern —
+#: hier dreht der Knopf am GLEICHEN Stellrad wie der Worker):
+_TEST_SENDER = signal_rpc_sender
+
 from app.einstellungen import (
     INVITE_GUELTIGKEIT_TAGE,
     JELLYFIN_API_KEY,
@@ -373,6 +389,67 @@ def meldungen_speichern(payload: MeldungenIn,
     )
     conn.commit()
     return {"status": "ok"}
+
+
+@panel_api_router.post("/admin/meldungen/test")
+def meldungen_testsendung(conn=Depends(get_connection)) -> dict:
+    """Testknopf (Spec-6c/T7 S4): SYNCHRONE Sendung über die Sendernaht
+    (signal_rpc_sender), bewusst OHNE Outbox/Dedupe-Puffer/Worker —
+    das Ergebnis (empfangen oder misslungen) kehrt IM SELBEN Ruf zurück,
+    damit das Panel ehrlich antworten kann (kein stiller ACK).
+
+    - Empfangskreis: RUNDRUF an ALLE Admins mit signal_nummer
+      (User-Entscheid 10.12.); NULL/Trim-leere Nummern fallen still
+      heraus, Doppelnummern genau einmal (Worker-Muster).
+    - Keine erreichbare Nummer im Kreis → 409 mit strukturierter Meldung
+      (NICHT stilleLeere Sendung).
+    - Sendernaht-Missfolg → 502; der MISSFOLG wandert zusätzlich ins
+      Journal (quelle=admin), der Erfolg ebenso — Endzustände bleiben
+      sichtbar (S6b-Philosophie).
+    - Text: fixer englischer Einzeiler ALS MODULKONSTANTE —
+      außerhalb des melde_text-Katalogs (T2-Vertrag: Testmeldung ist
+      keine Betriebsmeldung). Der Timeout steckt in der NAHT
+      (signal_rpc_sender erbt SIGNAL_RPC_TIMEOUT_SEKUNDEN); hier kein
+      eigenes timeout=Nest.
+    """
+    nummern: list[str] = []
+    for zeile in conn.execute(
+            "SELECT signal_nummer FROM users"
+            " WHERE is_admin = 1 AND signal_nummer IS NOT NULL"
+            " ORDER BY id"):
+        wert = (zeile["signal_nummer"] or "").strip()
+        if wert and wert not in nummern:
+            nummern.append(wert)
+
+    if not nummern:
+        raise HTTPException(
+            status_code=409,
+            detail={"key": "admin.meldungen.test.keine_nummer"},
+        )
+
+    from app.journal import journalisiere
+
+    try:
+        _TEST_SENDER(nummern, TESTMELDUNG_TEXT)
+    except Exception as sender_bruch:  # noqa: BLE001 — Naht relativ egal
+        journalisiere(
+            conn, "admin",
+            f"Test-Sendung misslungen ({len(nummern)} Empfänger)",
+            details={"fehler": str(sender_bruch)[:200]},
+        )
+        conn.commit()
+        raise HTTPException(
+            status_code=502,
+            detail={"key": "admin.meldungen.test.fehlgeschlagen",
+                    "platzhalter": {}},
+        ) from sender_bruch
+
+    journalisiere(
+        conn, "admin",
+        f"Test-Sendung: Rundruf an {len(nummern)} Admins",
+    )
+    conn.commit()
+    return {"ok": True, "empfaenger": len(nummern)}
 
 
 @panel_api_router.post("/admin/sperren/{benutzer_id}")

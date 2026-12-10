@@ -25,7 +25,14 @@
     },
     "meldungen": {
       "erfolg": "Paramètres enregistrés.",
-      "fehler": "Échec de l’enregistrement (HTTP {status})."
+      "fehler": "Échec de l’enregistrement (HTTP {status}).",
+      "test": {
+        "knopf": "Envoi de test aux admins",
+        "status": "Envoi de test en cours…",
+        "erfolg": "Message de test envoyée ({empfaenger} destinataires).",
+        "keine_nummer": "Aucun admin n'a de numéro Signal enregistré — rien n'a été envoyé.",
+        "fehlgeschlagen": "Échec de l'envoi de test (HTTP {status})."
+      }
     }
   },
   "leer": {

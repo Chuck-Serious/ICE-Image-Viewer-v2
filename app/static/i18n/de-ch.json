@@ -25,7 +25,14 @@
     },
     "meldungen": {
       "erfolg": "Iistellige gspeichert.",
-      "fehler": "Speichere fehlgeschlage (HTTP {status})."
+      "fehler": "Speichere fehlgeschlage (HTTP {status}).",
+      "test": {
+        "knopf": "Teschtsändig a d'Admins",
+        "status": "Teschtsändig louft…",
+        "erfolg": "Teschtsändig verschickt ({empfaenger} Empfänger).",
+        "keine_nummer": "Chainer Admin hät chainer Signal-Nummer hinterleit — nüt gsändet.",
+        "fehlgeschlagen": "Teschtsändig nid gange (HTTP {status})."
+      }
     }
   },
   "leer": {

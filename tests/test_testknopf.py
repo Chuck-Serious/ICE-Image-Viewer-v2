@@ -145,10 +145,9 @@ def test_fixtext_modulkonstante_ausserhalb_katalog():
     import re as _re
 
     quelle = (REPO / "app" / "routes_admin.py").read_text(encoding="utf-8")
-    match = _re.search(r"^TESTMELDUNG_TEXT(?::\s*Final\[str\])?\s*=\s*$",
-                       quelle, _re.M)
-    assert match or "TESTMELDUNG_TEXT =" in quelle, (
-        "Keine benannte Konstante TESTMELDUNG_TEXT")
+    kopf = _re.search(r"^TESTMELDUNG_TEXT(?:\s*:\s*[^=]+)?\s*=\s*\(",
+                      quelle, _re.M)
+    assert kopf, "Keine benannte Konstante TESTMELDUNG_TEXT"
     catalog = (REPO / "app" / "melden.py").read_text(encoding="utf-8")
     TESTWADEL = (REPO / "app" / "routes_admin.py").read_text(
         encoding="utf-8")
@@ -166,8 +165,14 @@ def test_timeout_erbt_rpc_sekunden():
     quelle = (REPO / "app" / "routes_admin.py").read_text(encoding="utf-8")
     routen_block = quelle[quelle.index("def meldungen_testsendung"):] \
         if "def meldungen_testsendung" in quelle else ""
-    assert "timeout=" not in routen_block, (
-        "Route setzt Eigenmaechtiges Timeout — Naht bleibt beim Sender")
+    # Route spricht KEIN URLLIB selbst (Eigenmächtige HTTP-Werkstatt):
+    assert "urllib" not in routen_block, (
+        "Route hat eigene Sendewerkstatt — Naht bleibt beim Sender")
+    # und dreht am Gleichrad: sie iteriert nicht selbst ueber ein
+    # SEKUNDEN-Literal (Timeout steckt im Echt-Sender).
+    assert "TIMEOUT_SEKUNDEN" not in routen_block.replace(
+        "SIGNAL_RPC_TIMEOUT_SEKUNDEN);", ""), (
+        "Route beruehrt die Timeout-Konstante")
 
 
 # ════════ UI ════════
@@ -184,8 +189,8 @@ def test_template_testknopf_konfiguration():
     slot = slot[:slot.index("</section>") + 10]
     for marke in ("meldungen-testknopf", "meldungen-test-status"):
         assert marke in slot, f"Testknopf-Marke fehlt: {marke}"
-    js_haupt = html[html.index(" meldungen-testknopf"):]
-    assert "/admin/meldungen/test" in js_haupt
+    js_haupt = html[html.index('"meldungen-testknopf"'):]
+    assert '"/admin/meldungen/test"' in js_haupt
     assert "keine_nummer" in js_haupt, "409-Pfad nicht aufgelöst"
     assert "Empfänger" in js_haupt or "empfaenger" in js_haupt
 

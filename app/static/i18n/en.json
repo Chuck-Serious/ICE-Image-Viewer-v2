@@ -25,7 +25,14 @@
     },
     "meldungen": {
       "erfolg": "Settings saved.",
-      "fehler": "Saving failed (HTTP {status})."
+      "fehler": "Saving failed (HTTP {status}).",
+      "test": {
+        "knopf": "Send test to admins",
+        "status": "Sending test…",
+        "erfolg": "Test message sent ({empfaenger} recipients).",
+        "keine_nummer": "No admin has a signal number on file — nothing sent.",
+        "fehlgeschlagen": "Test message failed (HTTP {status})."
+      }
     }
   },
   "leer": {

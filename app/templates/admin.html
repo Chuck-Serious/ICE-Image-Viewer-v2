@@ -294,6 +294,17 @@
       <button id="meldungen-speichern" type="button">Speichern</button>
     </p>
     <p id="meldungen-rueckmeldung" class="still" role="status"></p>
+    <!-- ════════ Spec-6c/T7 S4: Testknopf ════════
+         SYNCHRON über die Sendernaht (OHNE Outbox/Worker): Rundruf an
+         ALLE Admins mit Signal-Nummer; Erfolg = Zahl der Empfänger,
+         Missfolg (409 keine Nummer / 502 Sendernaht) zeigt die
+         Statuszeile SICHTBAR — kein stiller ACK. -->
+    <hr>
+    <p>
+      <!-- TODO(i18n): key admin.meldungen.test.knopf -->
+      <button id="meldungen-testknopf" type="button">Testsendung an Admins</button>
+      <span id="meldungen-test-status" class="still" role="status"></span>
+    </p>
   </section>
   <!-- ════════ Logo-Verwaltung (TB-19g, Issue #25) ════════
        Pflege des Logo-POOLS: Bilddateien direkt im MEDIA_PATH-Root
@@ -1841,6 +1852,54 @@
         false);
     } finally {
       KNOPF.disabled = false;
+    }
+  });
+
+  /* ════════ Spec-6c/T7 S4: Testknopf ════════
+     SYNCHRON: POST /admin/meldungen/test kehrt erst zurück, wenn die
+     Sendernaht geantwortet hat — kein Outbox-Zwischenreich. Erfolg
+     zeigt die Empfängerzahl, Missfolg (409 keine Nummer im Kreis /
+     502 Sendernaht brach) landet SICHTBAR in der Statuszeile; der
+     Knopf sperrt im Flug gegen Doppeldrücke. */
+  const TESTKNOPF = document.getElementById("meldungen-testknopf");
+  const TESTSTATUS = document.getElementById("meldungen-test-status");
+
+  function testText(schluessel, platzhalter) {
+    return meldungsText(schluessel, platzhalter);
+  }
+
+  TESTKNOPF.addEventListener("click", async () => {
+    TESTKNOPF.disabled = true;
+    TESTSTATUS.textContent = testText("admin.meldungen.test.status");
+    TESTSTATUS.hidden = false;
+    try {
+      const antwort = await fetch("/admin/meldungen/test", {
+        method: "POST",
+      });
+      if (antwort.ok) {
+        const korpus = await antwort.json().catch(() => ({}));
+        TESTSTATUS.textContent = testText(
+          "admin.meldungen.test.erfolg",
+          { empfaenger: String(korpus.empfaenger ?? "?") });
+        return;
+      }
+      const korpus = await antwort.json().catch(() => ({}));
+      const inhalt = (korpus.detail && typeof korpus.detail === "object")
+        ? korpus.detail : {};
+      if (antwort.status === 409 && inhalt.key ===
+          "admin.meldungen.test.keine_nummer") {
+        TESTSTATUS.textContent =
+          testText("admin.meldungen.test.keine_nummer");
+      } else {
+        TESTSTATUS.textContent = testText(
+          "admin.meldungen.test.fehlgeschlagen",
+          { status: String(antwort.status) });
+      }
+    } catch (_) {
+      TESTSTATUS.textContent = testText(
+        "admin.meldungen.test.fehlgeschlagen", { status: "Netz" });
+    } finally {
+      TESTKNOPF.disabled = false;
     }
   });
 
