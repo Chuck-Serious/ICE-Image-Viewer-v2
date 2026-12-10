@@ -8,9 +8,14 @@ Tabelle). Versand-Spalten (zustand/versuche/…) trägt die Migration
 EINSTIG; der Worker füttert sie, dieses Modul setzt die Defaults.
 
 Meldungstexte: PAUSCHAL ENGLISCH (User-Entscheid 10.12.) — sie leben
-erst ab T3 als Literale, NICHT als i18n-Keys (bewusste Hausregel-
+hier als Literale (melde_text), NICHT als i18n-Keys (bewusste Hausregel-
 Ausnahme, vier Locale-Dateien mit identischem englischen Text wären
-reine Duplikatpflege).
+reine Duplikatpflege). Nüchtern und informativ: einzeilig, ASCII, kein
+Emoji, keine Signaturzeile (Schmuckfrage, User-Entscheid 10.12.).
+
+Das EINREIHEN bleibt hier beheimatet; der VERSAND-Zustand ('wartend' →
+'versandt'/'verworfen', Versuche) wird vom T3-Worker gefüttert
+(app/melden_worker.py, Daemon-Thread im Serverprozess).
 """
 
 import json
@@ -114,3 +119,33 @@ def reise_ein(conn, ereignis: str, parameter: dict) -> int | None:
          jetzt_iso()),
     )
     return cursor.lastrowid
+
+
+# ── Meldungstexte (T3): englische Literale, einzeilig, ASCII ─────────────
+
+#: Katalog der Texte (Spec T3-Ausführungsverträge, Schmuckfrage
+#: User-Entscheid 10.12.: nüchtern und informativ, kein Schmuck).
+_MELDE_TEXTE: Final[dict[str, str]] = {
+    EREIGNIS_ANFRAGE_NEU: "New access request: {email} ({uhrzeit}).",
+    EREIGNIS_FREIGABE: "Access granted: {email}. Invitation code: {code}",
+    EREIGNIS_EINLOESUNG: "Signed in: {email} via {geraet} ({uhrzeit}).",
+}
+
+
+class _Platzhalter(dict):
+    """Format-Fangkorb: fehlende fakultative Parameter (z. B. geraet)
+    rendern als '-', statt den Versand abstürzen zu lassen."""
+
+    def __missing__(self, schluessel: str) -> str:
+        return "-"
+
+
+def melde_text(ereignis: str, parameter: dict, uhrzeit: str) -> str:
+    """Rendert den Text einer Meldung als EINZEiligen ASCII-String.
+
+    Unbekanntes Ereignis → KeyError (der Worker wirft die Zeile damit
+    in den Verwerfen-Pfad, statt ewig zu pendeln)."""
+    vorlage = _MELDE_TEXTE[ereignis]
+    felder = dict(parameter)
+    felder["uhrzeit"] = uhrzeit
+    return vorlage.format_map(_Platzhalter(felder))

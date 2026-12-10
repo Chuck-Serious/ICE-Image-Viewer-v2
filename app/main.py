@@ -33,6 +33,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     medien_watcher = MedienWatcher(
         Medienziele(media_path=cfg.media_path, db_path=cfg.db_path))
 
+    # T3 (Welle 6c): Melden-Worker — Daemon-Thread über die Outbox
+    # (melden_outbox, Versand via bestehender signal-cli-Daemon);
+    # Montage/Demontage im Lifespan-Hook wie der MedienWatcher. Das
+    # ice.melden-Protokoll wird wie das Resilienz-Protokoll pro Prozess
+    # aufgerüstet, damit die INFO-Marken ins journald kommen.
+    from app.melden_worker import MeldenWorker, rueste_melden_protokoll_auf
+
+    melden_worker = MeldenWorker(cfg.db_path)
+    rueste_melden_protokoll_auf()
+
     # Befund 2026-12-09: ice.resilienz erreichte journald nie (kein
     # Handler -> INFO wie RESCAN_STATISTIK fiel still weg). Einmal pro
     # Prozess anrichten, VOR dem Watcher-Start, damit die Rekke
@@ -59,10 +69,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Live-Erkennung neuer/geaenderter Medien (Ticket #13, ADR-0010);
         # Misserfolgsfaelle degradieren mit Warnlog, kein App-Start-Crash.
         medien_watcher.start()
+        # T3: Melden-Worker montieren (NACH der Schema-Anlage, damit
+        # der Beat auf das fertige Portal-Schema trifft).
+        melden_worker.start()
         try:
             yield
         finally:
             medien_watcher.stop()  # sauberer Shutdown, kein Thread-Leak
+            melden_worker.stop()
 
     app = FastAPI(
         title="ICE Image Viewer v2",
@@ -73,6 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Settings für DI in Routen-Modulen verfügbar machen (TB-4):
     app.state.settings = cfg
     app.state.medien_watcher = medien_watcher
+    app.state.melden_worker = melden_worker
 
     @app.get("/healthz", tags=["Betrieb"])
     def healthz() -> dict:
