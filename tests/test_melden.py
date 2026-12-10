@@ -156,10 +156,25 @@ def test_reise_ein_dedupe_innerhalb_60_sekunden_kein_zweites_schreiben(
     assert conn.execute("SELECT COUNT(*) FROM melden_outbox"
                         ).fetchone()[0] == 1, "Dedupe-Treffer schreibt nicht"
 
-    # Anders Parametrisierung = anderer Anlass, kein Treffer:
-    anders = reise_ein(conn, "einloesung",
+    # T4-Auslegung: geraet ist METRIK, nicht Anlass-Identität — derselbe
+    # Anlass (E-Mail) mit anderem Label binnen 60 s bleibt stumm (das ist
+    # der Cross-Hook-Fall redeem→autologin im echten Ablauf).
+    tablet = reise_ein(conn, "einloesung",
                        {"email": "x@example.org", "geraet": "Tablet"})
-    assert isinstance(anders, int)
+    assert tablet is None, (
+        "Geraetelabel darf die Dedupe-Identitaet nicht sprengen")
+
+    # Anders Parametrisierung = anderer Anlass, kein Treffer: die
+    # Identität trägt der Parameter-KERN (freigabe: der Code); ein
+    # anderer Code ist eine andere Freigabe.
+    freigabe_a = reise_ein(conn, "freigabe",
+                           {"email": "x@example.org", "code": "aaa111"})
+    freigabe_b = reise_ein(conn, "freigabe",
+                           {"email": "x@example.org", "code": "bbb222"})
+    assert isinstance(freigabe_a, int) and isinstance(freigabe_b, int) \
+        and freigabe_a != freigabe_b, (
+        "Der Parameter-KERN bleibt dedupe-wirksam (anderer Code = "
+        "anderer Anlass)")
     # Altes Fenster: Zeile außerhalb der 60 s darf wieder zählen — der
     # Seed benutzt DASSELBE isoformat wie die Produktion (kein
     # SQLite-datetime-Kreuzformat, sonst bewiese der Test nur die

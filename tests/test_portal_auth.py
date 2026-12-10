@@ -495,3 +495,26 @@ def test_devlogin_misserfolg_reiht_nichts_ein(tmp_path):
 
     assert _outbox_zeilen(tmp_path / "viewer.sqlite3") == [], (
         "Abgelehnte Autologins duerfen die Outbox nicht beruehren")
+
+
+def test_cross_hook_redeem_dann_devlogin_eine_meldung(tmp_path):
+    """T4-CROSS-Nagel (Spec: 'redeem+devlogin gleiche Mail < 60 s ->
+    1 Meldung'): der reale Ablauf — Einlösen, Neuladen, Autologin —
+    produziert trotz natuerlich verschiedener Geraetelabels GENAU EINE
+    'einloesung'-Zeile (T4-Auslegung: geraet ist Metrik, die Dedupe-
+    Identitaet ist die E-Mail)."""
+    client = _gate_client(tmp_path, ["cross@example.org"])
+    with client:
+        seed_einladung(tmp_path / "viewer.sqlite3", "eing-cross",
+                       email="cross@example.org")
+        client.post(
+            "/auth/redeem",
+            json={"code": "eing-cross", "label": "Pixel Max"})
+        client.post("/dev/login", json={"email": "cross@example.org"})
+
+    zeilen = _outbox_zeilen(tmp_path / "viewer.sqlite3", "einloesung")
+    assert len(zeilen) == 1, (
+        "Cross-Hook-Doppel Feuer muss auf EINE Meldung gekuerzt werden")
+    # Das Label der ERSTEN Zeile bleibt Rendermetrik (Payloaderbe des
+    # Einloesens), nicht das zweite:
+    assert zeilen[0][2]["geraet"] == "Pixel Max"
