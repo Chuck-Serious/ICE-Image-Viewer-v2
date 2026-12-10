@@ -81,6 +81,19 @@
   #benutzer-tabelle .flags-implizit-hinweis { font-size: .8rem; font-style: italic; }
   /* Spec-6c/T7 S3: Signal-Feld in der Admin-Zeile — schmal neben dem Knopf: */
   #benutzer-tabelle .signal-zelle { white-space: nowrap; }
+
+  /* Journal-Eigenscroll (User-Befund 10.12.): feste Höhe, innen rollen;
+     der Behälter ist tastatur-fokussierbar (tabindex). */
+  #journal-scroll {
+    max-height: 28rem;
+    overflow-y: auto;
+    border: 1px solid var(--linie, #ccc);
+  }
+  #journal-scroll thead th {
+    position: sticky;
+    top: 0;
+    background: var(--karte, #fff);
+  }
   tr.flag-editor-zeile > td { background: var(--zeile); }
   .flag-editor-formular { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; }
   .flag-editor-formular label { white-space: nowrap; }
@@ -365,12 +378,18 @@
       </label>
     </div>
     <p id="journal-status" class="still" hidden></p>
-    <table class="benutzer-tabelle">
-      <thead>
-        <tr><th>Zeit (UTC)</th><th>Quelle</th><th>Ereignis</th></tr>
-      </thead>
-      <tbody id="journal-liste"></tbody>
-    </table>
+    <!-- User-Befund 10.12.: bei vielen Einträgen rollte der GANZE
+         Bildschirm — die Liste rollt jetzt IN SICH (Eigenscrollbehälter
+         mit fester Höhe), Kopfzeile bleibt dabei stehen (sticky).
+         Mehr-laden-Knopf liegt außen und bleibt so immer erreichbar. -->
+    <div id="journal-scroll" tabindex="0">
+      <table class="benutzer-tabelle">
+        <thead>
+          <tr><th>Zeit (UTC)</th><th>Quelle</th><th>Ereignis</th></tr>
+        </thead>
+        <tbody id="journal-liste"></tbody>
+      </table>
+    </div>
     <p id="journal-leer" class="still" hidden>Noch keine Einträge.</p>
     <p><button type="button" id="journal-mehr" hidden>Mehr laden</button></p>
   </section>

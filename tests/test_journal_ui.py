@@ -25,8 +25,22 @@ def test_journal_reiter_markup_struktur():
         "journal-mehr",
         "journal-leer",
         "journal-status",
+        # User-Befund 10.12.: Eigenscrollbehälter statt Ganzseiten-Rolle
+        "journal-scroll",
     ):
         assert f'id="{id_teil}"' in slot, f"Fehlt: {id_teil}"
+
+    # Die Tabelle lebt INNERHALB des Scrollbehälters (Markup-Nest):
+    behaelter = slot[slot.index('id="journal-scroll"'):]
+    tabelle = behaelter[:behaelter.index("</div>")]
+    assert 'id="journal-liste"' in tabelle
+
+    # CSS: der Behälter rollt in sich (feste Höhe), Kopf bleibt stehen:
+    stil_anfang = html.index("#journal-scroll {")
+    stil = html[stil_anfang:html.index("}", stil_anfang)]
+    assert "overflow-y: auto" in stil
+    assert "max-height:" in stil
+    assert "position: sticky" in html[html.index("#journal-scroll thead"):]
 
     filter_anfang = slot.index('id="journal-filter"')
     filter_block = slot[filter_anfang:filter_anfang + 900]
