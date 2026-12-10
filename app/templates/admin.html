@@ -47,9 +47,16 @@
   nav.admin-nav a.reiter {
     display: inline-flex; align-items: center;
     min-height: 2.5rem; padding: .25rem .75rem;
+    /* F1: aktive Navigation — Pointer statt Verbotssignal (die
+       not-allowed-Regel oben war Disabled-Platzhalter-Erbe): */
+    cursor: pointer;
   }
   .tabellen-wrapper { overflow-x: auto; }
   .feld-breit { width: min(100%, 34rem); }
+  /* F2: Titelzeile — h2 links, Code-Reveal rechts: */
+  .titel-zeile { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+  #benutzer-code-anzeige { font-size: .9rem; }
+  #benutzer-code-anzeige:empty { display: none; }
   section.slot { background: var(--karte); border: 1px dashed var(--kartenlinie); border-radius: 6px; min-height: 3rem; margin-bottom: 1rem; padding: .75rem; }
   .still { color: var(--still); font-size: .85rem; }
   /* TB-19e Betriebsbereich (minimaler Inline-Skin wie TB-19a): */
@@ -120,7 +127,12 @@
       <ul id="benutzer-pending-liste"></ul>
     </section>
 
-    <h2>Benutzer</h2>
+    <!-- Punkt-Fix F2: der Code-Reveal lebt OBEN rechts vom Titel
+         (titel-zeile), nicht mehr im unteren rueckmeldung-Absatz. -->
+    <div class="titel-zeile">
+      <h2>Benutzer</h2>
+      <span id="benutzer-code-anzeige" aria-live="polite"></span>
+    </div>
     <table id="benutzer-tabelle">
       <thead>
         <tr>
@@ -868,22 +880,19 @@
     zeile.dataset.benutzerId = String(nutzer.id);
     zeile.appendChild(zelle(nutzer.email));
 
-    /* TB-19c: Flags-Zelle — bei Admins ABGEBLENDET mit Bypass-Hinweis
-       (ADR-0003: is_admin impliziert alle Flags wirksam; Spalten wären
-       Sekundärinfo), bei Normalbenutzern die wirksamen Titel. */
+    /* Punkt-Fix F6 (User 10.12.): Admin-Zeilen zeigen in der Flags-
+       Spalte KOMPAKT 'Administrator' — die sechs Einzeltitel sind
+       Sekundärinfo, deren Bypass-Hinweis allein im fliegenden Editor
+       lebt (ADR-0003 unverändert). */
     const flagsCell = document.createElement("td");
-    const wirksameTitel = FLAG_NAMEN
-      .filter((flag) => nutzer.flags && nutzer.flags[flag])
-      .map((flag) => FLAG_TITEL[flag] || flag)
-      .join(", ") || "–";
     if (nutzer.is_admin) {
       flagsCell.className = "flags-implizit";
-      flagsCell.textContent = wirksameTitel;
-      const hinweis = document.createElement("span");
-      hinweis.className = "flags-implizit-hinweis";
-      hinweis.textContent = " (implizit alle)";
-      flagsCell.appendChild(hinweis);
+      flagsCell.textContent = "Administrator";
     } else {
+      const wirksameTitel = FLAG_NAMEN
+        .filter((flag) => nutzer.flags && nutzer.flags[flag])
+        .map((flag) => FLAG_TITEL[flag] || flag)
+        .join(", ") || "–";
       flagsCell.textContent = wirksameTitel;
     }
     zeile.appendChild(flagsCell);
@@ -1265,13 +1274,19 @@
   }
 
   function zeigeInviteCode(code) {
-    rueckmeldung.innerHTML = "";
+    /* Punkt-Fix F2 (User 10.12.): der Code-Reveal wohnt OBEN rechts
+       vom Titel 'Benutzer' (benutzer-code-anzeige) — nicht mehr im
+       unteren rueckmeldung-Absatz, der allein Fehler-/Meldefeedback
+       traegt (ladeBenutzer-Melde("") wischt dort auf, ohne den Code
+       anzutasten). Alte Unterplatzierung ist Geschichte. */
+    const anzeige = document.getElementById("benutzer-code-anzeige");
+    anzeige.innerHTML = "";
     const beschreibung = document.createElement("span");
     beschreibung.textContent = "Einladungscode für "; /* bleibt DE bis TB-23a */
-    rueckmeldung.appendChild(beschreibung);
+    anzeige.appendChild(beschreibung);
     const codeKnospe = document.createElement("code");
     codeKnospe.textContent = code;
-    rueckmeldung.appendChild(codeKnospe);
+    anzeige.appendChild(codeKnospe);
     const kopie = document.createElement("button");
     kopie.type = "button";
     kopie.textContent = "Kopieren";
@@ -1286,7 +1301,7 @@
       }
       setTimeout(() => { kopie.textContent = "Kopieren"; }, 2500);
     });
-    rueckmeldung.appendChild(kopie);
+    anzeige.appendChild(kopie);
   }
 
   document.getElementById("admin-inhalt").addEventListener("click", (ereignis) => {
