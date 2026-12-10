@@ -62,22 +62,28 @@ def test_journal_tabelle_check_und_idempotenz(frische_db):
     assert {"id", "zeit_utc", "quelle", "text", "details_json"} <= spalten
 
     journalisiere(frische_db, "rescan", "erster Eintrag")
-    frische_db.init_once = None  # Rauschen vermeiden
     init_database(frische_db)  # zweiter Lauf — idempotent
     assert lese_journal(frische_db)["eintraege"][0]["text"] == \
         "erster Eintrag"
 
-    with pytest.raises(sqlite3.IntegrityError):
+    # App-Schicht: journalisiere wehrt fremde Quellen ab (ValueError);
+    # DDL-Schicht: die CHECK-Zwangsjacke verwirft per SQL-Insert ebenso
+    # (beide Jacken hängen am gleichen Tupel, QUELLEN ↔ DDL):
+    with pytest.raises(ValueError):
         journalisiere(frische_db, "journalctl", "unbekannte Quelle")
+    with pytest.raises(sqlite3.IntegrityError):
+        frische_db.execute(
+            "INSERT INTO journal (zeit_utc, quelle, text)"
+            " VALUES ('2026-12-10T19:00:00+00:00', 'journalctl', 'x')")
 
 
 def test_zeit_utc_default_und_details_json_rundtransport(frische_db):
     """zeit_utc wird serverseitig auf UTC-ISO gesetzt (kein leeres Feld),
     details nimmt ein Dict und kommt identisch zurück (JSON-Rundtrip);
     details=None bleibt NULL → im Leser None."""
+    journalisiere(frische_db, "outbox", "ohne Details")
     journalisiere(frische_db, "admin", "mit Details",
                   details={"aktion": "freigabe", "email": "a@b.c"})
-    journalisiere(frische_db, "outbox", "ohne Details")
     eintraege = lese_journal(frische_db)["eintraege"]
     neueste, aeltere = eintraege[0], eintraege[1]
     assert neueste["details"] == {"aktion": "freigabe", "email": "a@b.c"}
@@ -144,17 +150,19 @@ def test_rotiere_journal_standard_und_konfiguration(frische_db):
         "SELECT text FROM journal")}
     assert uebrig == {"Alter 1d", "Alter 29d"}
 
-    # Mit Konfiguration: journal_retention_tage = 7.
+    # Mit Konfiguration: journal_retention_tage = 7 — jetzt fallen auch
+    # die 29-Tage-Zeile (Rest vom Standardlauf) und die frische 8-Tage-
+    # Zeile; 1d und 2d bleiben.
     frische_db.execute(
         "INSERT INTO einstellungen (key, wert)"
         " VALUES ('journal_retention_tage', '7')")
     einfuegen(8)
     einfuegen(2)
     frische_db.commit()
-    assert rotiere_journal(frische_db, jetzt=jetzt.isoformat()) == 1
+    assert rotiere_journal(frische_db, jetzt=jetzt.isoformat()) == 2
     uebrig2 = {zeile["text"] for zeile in frische_db.execute(
         "SELECT text FROM journal")}
-    assert "Alter 8d" not in uebrig2 and "Alter 2d" in uebrig2
+    assert uebrig2 == {"Alter 1d", "Alter 2d"}
 
 
 def test_rotiere_journal_schrottige_konfiguration_faellt_auf_standard(
@@ -270,7 +278,7 @@ def test_schreiber_c_nachtlauf_stati_im_rescan_cli():
     quelldir = __import__("pathlib").Path(__file__).resolve().parents[1]
     cli = (quelldir / "app" / "rescan_cli.py").read_text(
         encoding="utf-8")
-    haupt = cli[cli.index("def main"):]
+    haupt = cli[cli.index("def naechtlicher_rescan"):]
     assert 'quelle="nachtlauf"' in haupt or '"nachtlauf"' in haupt
     assert "rotiere_journal" in haupt, (
         "Der Nachtlauf rotiert das Journal nicht")
@@ -284,11 +292,11 @@ def test_schreiber_d_admin_aktionen_im_panel():
     quelltext = (quelldir / "app" / "routes_admin.py").read_text(
         encoding="utf-8")
     for aktion, marke in (
-        ("freigabe", "def freigabe"),
-        ("sperren", "sperre_benutzer"),
-        ("hartloeschen", "def loesche_benutzer"),
+        ("freigabe", "def freigabe_kern"),
+        ("sperren", "def sperre_um"),
+        ("hartloeschen", "def loesche_benutzer_hart"),
         ("signal", "def setze_signal_nummer"),
-        ("einstellungen", "speichere_meldungen"),
+        ("einstellungen", "def meldungen_speichern"),
     ):
         stelle = quelltext.find(marke)
         assert stelle != -1, f"Aktionsroute {aktion} nicht gefunden"

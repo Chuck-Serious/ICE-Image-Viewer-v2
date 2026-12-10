@@ -146,6 +146,35 @@ def guarded_rescan(ziele: Medienziele, herkunft: str) -> dict[str, int] | None:
         merke_scan_menge(gescannt)
         statistik = ingest(gescannt, conn, root=ziele.media_path)
         conn.commit()
+        # Spec-6c/T7 S6b Schreiber A: JE Scanlauf journalisiert die
+        # SUMMEN (added/updated/deleted_soft) — bewusst KEINE Pfadlisten
+        # und KEINE Verschiebungs-Erkennung (User-Bescheid 10.12.);
+        # ``herkunft`` trennt Nacht- von Handrescan im Text. SANFT: das
+        # Journal ist ein Zuschauer — fehlt es in der isolierten
+        # Test-/Minimal-DB, kippt der SCAN nicht mit (Stumm-Muster wie
+        # NACHTLAUF_JOURNAL_STUMM), nur eine Warnung auf ice.resilienz.
+        try:
+            from app.journal import journalisiere
+
+            journalisiere(
+                conn, "rescan",
+                f"Scan ({_KONTEXT_LABEL[herkunft]}): "
+                f"{statistik['added']} neu, "
+                f"{statistik['updated']} aktualisiert, "
+                f"{statistik['deleted_soft']} als gelöscht markiert",
+                details={
+                    "herkunft": herkunft,
+                    "added": statistik["added"],
+                    "updated": statistik["updated"],
+                    "deleted_soft": statistik["deleted_soft"],
+                },
+            )
+            conn.commit()
+        except Exception as journal_bruch:  # noqa: BLE001
+            RESCAN_LOGGER.warning(
+                "RESCAN_JOURNAL_STUMM Journal-Eintrag gescheitert: %s",
+                journal_bruch,
+            )
     finally:
         conn.close()
 

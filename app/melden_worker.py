@@ -198,11 +198,25 @@ def _schliesse_ab(conn, outbox_id: int, moment: str, zustand: str,
     Zeile schließt): ein Abschluss-Endpunkt statt vier nahezu wortgleicher
     UPDATE-Blöcke (Review 10.12. — Drift-Schutz)."""
     spalte = "versandt_at" if zustand == "versandt" else "verworfen_at"
-    conn.execute(
+    cursorende = conn.execute(
         "UPDATE melden_outbox SET zustand = ?,"
         f" {spalte} = ?, versuche = ?"
         " WHERE id = ? AND zustand = 'wartend'",
         (zustand, moment, versuche, outbox_id))
+    # Spec-6c/T7 S6b Schreiber B: der GEWONNENE Übergang journalisiert
+    # (Guard-Verlust — 0 Zeilen — schreibt nichts, sonst käme Echo);
+    # verworfen trägt den Versuchszähler als Anhang (Missbrauch sichtbar,
+    # ohne den Fließtext aufzublähen).
+    if cursorende.rowcount == 1:
+        from app.journal import journalisiere
+
+        journalisiere(
+            conn, "outbox",
+            f"Meldung #{outbox_id} {zustand}",
+            details={"versuche": versuche} if zustand == "verworfen"
+            else None,
+            moment=moment,
+        )
     conn.commit()
 
 

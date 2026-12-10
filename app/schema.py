@@ -120,6 +120,23 @@ CREATE TABLE IF NOT EXISTS einstellungen (
     key TEXT PRIMARY KEY,
     wert TEXT
 );
+
+-- Spec-6c/T7 S6b (T7-Ausführungsnachträge, bindend): Panel-Journal —
+-- vier Quellenkategorien mit CHECK, freier Text + optionaler JSON-Anhang
+-- (details). GENERISCH bewusst: neue Ereignisarten brauchen KEINE
+-- Migration; die Schreiberdisziplin (Summen statt Pfadlisten etc.)
+-- lebt in app/journal.py, nicht im DDL.
+CREATE TABLE IF NOT EXISTS journal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    zeit_utc TEXT NOT NULL,
+    quelle TEXT NOT NULL
+        CHECK (quelle IN ('rescan', 'outbox', 'nachtlauf', 'admin')),
+    text TEXT NOT NULL,
+    details_json TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_journal_zeit ON journal (zeit_utc);
+CREATE INDEX IF NOT EXISTS idx_journal_quelle_id ON journal (quelle, id);
 """
 
 # ── Spalten-Nachrüstung (ALTER-Blöcke) ────────────────────────────────────

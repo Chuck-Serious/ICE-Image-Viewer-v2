@@ -10,13 +10,14 @@ import shutil
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 from app.deps import get_connection
+from app.journal import lese_journal
 from app.einstellungen import (
     INVITE_GUELTIGKEIT_TAGE,
     JELLYFIN_API_KEY,
@@ -127,6 +128,16 @@ def freigabe_kern(conn, email_roh: str,
     # GETEILTEN Kern (TB-19b) feuert der Hook automatisch für BEIDE
     # Route-Oberflächen (Panel-Session UND X-Admin-Token).
     reise_ein(conn, EREIGNIS_FREIGABE, {"email": email, "code": code})
+    # Spec-6c/T7 S6b Schreiber D: die Freigabe journalisiert (WER-/WEM-
+    # Kontext email; der CODE bleibt AUs dem Journal — Nur-Reproduktions-
+    # Prinzip für geheime Zeichenketten).
+    from app.journal import journalisiere
+
+    journalisiere(
+        conn, "admin",
+        f"Freigabe: {email} (Einlösecode erzeugt)",
+        details={"benutzer_id": int(benutzer_id)},
+    )
     conn.commit()
     return {"email": email, "code": code}
 
@@ -249,6 +260,15 @@ def setze_signal_nummer(benutzer_id: int, satz: SignalNummerIn,
         "UPDATE users SET signal_nummer = ? WHERE id = ?",
         (nummer or None, benutzer_id),
     )
+    # Spec-6c/T7 S6b Schreiber D: Nummern-Setzen/Löschen journalisieren —
+    # die NUMMER selbst bleibt draußen (Secret-Disziplin des Journals).
+    from app.journal import journalisiere
+
+    journalisiere(
+        conn, "admin",
+        f"Signal-Nummer {'gesetzt' if nummer else 'gelöscht'} "
+        f"für Benutzer #{benutzer_id}",
+    )
     conn.commit()
     return {"id": benutzer_id, "signal_nummer": nummer or None}
 
@@ -315,6 +335,14 @@ def meldungen_speichern(payload: MeldungenIn,
     setzen(conn, JELLYFIN_URL, payload.jellyfin_url)
     setzen(conn, JELLYFIN_API_KEY, payload.jellyfin_api_key)
     setzen(conn, INVITE_GUELTIGKEIT_TAGE, str(tage))
+    # Spec-6c/T7 S6b Schreiber D: Konfiguration-Speichern journalisieren —
+    # die WERTE (URL/Key) bleiben draußen, nur die AKTION ist Geschichte.
+    from app.journal import journalisiere
+
+    journalisiere(
+        conn, "admin",
+        f"Konfiguration gespeichert (Gültigkeit {tage} Tage)",
+    )
     conn.commit()
     return {"status": "ok"}
 
@@ -341,6 +369,14 @@ def sperre_um(benutzer_id: int, conn=Depends(get_connection)) -> dict:
     neuer_wert = 0 if zeile["gesperrt"] else 1
     conn.execute(
         "UPDATE users SET gesperrt = ? WHERE id = ?", (neuer_wert, benutzer_id)
+    )
+    # Spec-6c/T7 S6b Schreiber D: Sperren/Entsperren journalisieren.
+    from app.journal import journalisiere
+
+    journalisiere(
+        conn, "admin",
+        f"Benutzer #{benutzer_id} "
+        f"{'gesperrt' if neuer_wert else 'entsperrt'}",
     )
     conn.commit()
     return {"id": benutzer_id, "gesperrt": bool(neuer_wert)}
@@ -416,6 +452,17 @@ def setze_flags(benutzer_id: int, satz: FlagsSatzIn,
         f"UPDATE users SET {zuweisungen}, is_admin = ? WHERE id = ?",
         (*[int(getattr(satz, flag)) for flag in FLAG_COLUMNS],
          int(satz.is_admin), benutzer_id),
+    )
+    # Spec-6c/T7 S6b Schreiber D: Flags-Satz journalisieren (als AMPEL-
+    # Satz, nicht six-Column-Rohbau — schlicht, nachvollziehbar).
+    from app.journal import journalisiere
+
+    journalisiere(
+        conn, "admin",
+        f"Flags gesetzt für Benutzer #{benutzer_id} "
+        f"({'Administrator' if satz.is_admin else 'Basis'})",
+        details={flag: int(getattr(satz, flag)) for flag in FLAG_COLUMNS}
+        | {"is_admin": int(satz.is_admin)},
     )
     conn.commit()
 
@@ -565,6 +612,16 @@ def loesche_benutzer_hart(benutzer_id: int,
                  (benutzer_id,))
     # pending_requests bleibt (E-Mail-Ebene, Wiederanlauf — ADR-0013).
     conn.execute("DELETE FROM users WHERE id = ?", (benutzer_id,))
+    # Spec-6c/T7 S6b Schreiber D: Hartlöschen journalisieren (Variante
+    # AND Markerzahlen als Anhang — der berichtete Kontext aus Issue #22).
+    from app.journal import journalisiere
+
+    journalisiere(
+        conn, "admin",
+        f"Benutzer #{benutzer_id} ({zeile['email']}) hart gelöscht "
+        f"(Marker {'mit' if marker_mit else 'ohne'})",
+        details={name: int(count) for name, count in entfernt.items()},
+    )
     conn.commit()
 
     return {
@@ -574,6 +631,35 @@ def loesche_benutzer_hart(benutzer_id: int,
         "marker_mit": bool(marker_mit),
         "marker_entfernt": entfernt,
     }
+
+
+# ══════════ Journal-Leseendpoint (Spec-6c/T7 S6b) ══════════
+
+
+@panel_api_router.get("/admin/journal")
+def journal_lesen(
+    quelle: Literal[
+        "rescan", "outbox", "nachtlauf", "admin"] | None = Query(
+        default=None),
+    limit: int = Query(default=100, ge=1),
+    offset: int = Query(default=0, ge=0),
+    conn=Depends(get_connection)) -> dict:
+    """Journalzeilen NEUESTE-ZUERST für den gleichnamigen Reiter (S6c
+    dockt an; der Reiter ist der ZIELPUNKT, hier nur derLESNAHT).
+
+    - quelle (optional): eine der VIER Katalogkategorien — ein fremder
+      Wert antwortet 422 (Pydantic-Validation, NIE String-Interpolation
+      in die Query; Panel-AJAX-Konvention 404 ohne Admin-Session läuft
+      über die Router-Dependency erfordere_panel_admin).
+    - limit deckelt HARTE 200 (Mehr-laden arbeitet über offset, nicht
+      über billige Vergrößerung); offset ist zustandslos paginierend.
+    """
+    return lese_journal(
+        conn,
+        quelle=quelle,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @panel_router.get("/admin", response_class=HTMLResponse)

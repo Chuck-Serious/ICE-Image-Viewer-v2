@@ -157,6 +157,14 @@ def reise_ein(conn, ereignis: str, parameter: dict) -> int | None:
          parameter_json,
          jetzt_iso()),
     )
+    # Spec-6c/T7 S6b Schreiber B: eingereihte Meldungen journalisieren
+    # (ohne Empfaengerzahlen-Wiedergabe im Text — zustandsorientiert).
+    from app.journal import journalisiere
+
+    kreis = f"{len(empfaenger)} Empfänger" if empfaenger \
+        else "kein Empfänger-Ergebnis"
+    journalisiere(conn, "outbox",
+                  f"Meldung eingereiht: {ereignis} ({kreis})")
     return cursor.lastrowid
 
 

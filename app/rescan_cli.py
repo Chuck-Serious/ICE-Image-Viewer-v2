@@ -89,6 +89,25 @@ def naechtlicher_rescan(
             logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         LOGGER.addHandler(handler)
 
+    # Spec-6c/T7 S6b: das Journal gehört zur PORTAL-Schema-Hälfte — VOR
+    # dem Scan sicherstellen (idempotent), damit Schreiber A (guarded_
+    # rescan) sauber buchen kann und NICHT ins Stumm-Fell rutscht, wenn
+    # die DB noch nie die Portal-App sah (frische Deployments, isolierte
+    # Tests). SANFT gekapselt: ein Schema-Vorlaufbruch kostet nur eine
+    # Warnung, nie den Lauf.
+    try:
+        import sqlite3 as _sqlite3
+
+        from app.schema import init_database as _init_portal
+
+        with _sqlite3.connect(medienziele.db_path) as vorlauf:
+            _init_portal(vorlauf)
+    except Exception as vorlauf_bruch:  # noqa: BLE001
+        LOGGER.warning(
+            "NACHTLAUF_JOURNAL_VORLAUF Schema-Vorlauf gescheitert: %s",
+            vorlauf_bruch,
+        )
+
     start = datetime.now(timezone.utc)
     protokoll = LaufProtokoll()
     scan_fehler = 0
@@ -190,6 +209,45 @@ def naechtlicher_rescan(
                             or sync_phase_gebrochen)
                         else STATUS_OK))
         )
+        # Spec-6c/T7 S6b Schreiber C + RETENTION (bindend): der Nachtlauf
+        # journalisiert seinen Status (auch SKIP/abgebrochen — der Bericht
+        # ist Quallen-frei hier, weil dies NACH dem Status-Schnitt steht)
+        # und ROTIERT das Journal (Standard 30 Tage, journal_retention_tage).
+        try:
+            import sqlite3 as _sqlite3
+
+            from app.journal import journalisiere, rotiere_journal
+
+            with _sqlite3.connect(medienziele.db_path) as nacht:
+                nacht.row_factory = _sqlite3.Row
+                # (Schema-Vorlauf erfolgte am LAUFANFANG — hier bürgt
+                #  nur noch das Schreiben/Rotieren.)
+                if skip:
+                    journalisiere(
+                        nacht, "nachtlauf",
+                        "Nachtlauf übersprungen: Medienstamm fehlt (RESKIP)")
+                elif status == STATUS_OK:
+                    journalisiere(
+                        nacht, "nachtlauf",
+                        "Nachtlauf ok "
+                        f"(dauer {round((ende - start).total_seconds(), 1)} s)")
+                else:
+                    journalisiere(
+                        nacht, "nachtlauf",
+                        f"Nachtlauf mit Fehlern (status {status}, "
+                        f"{gesamt_fehler} Fehlergruppen)",
+                        details={"fehlergruppen": fehler_gruppen},
+                    )
+                rotiert = rotiere_journal(nacht, jetzt=ende.isoformat())
+                journalisiere(
+                    nacht, "nachtlauf",
+                    f"Journal-Rotation: {rotiert} Zeilen geräumt")
+        except Exception as journal_bruch:  # noqa: BLE001 — Journal schützt
+            # der Berichtspflicht NICHT die Hand; Status läuft unverändert
+            LOGGER.warning(
+                "NACHTLAUF_JOURNAL_STUMM Journal/Nachtrag gescheitert: %s",
+                journal_bruch,
+            )
         try:
             schreibe_bericht(medienziele.db_path, {
                 "started_at": start.isoformat(),
