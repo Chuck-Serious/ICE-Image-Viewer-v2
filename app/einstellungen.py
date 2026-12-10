@@ -8,9 +8,9 @@ ENV-Zeilen des Drop-ins wurden entfernt, SIGNAL_ACCOUNT bleibt ENV).
 Verträge (Muster ``melden.reise_ein``): ``setzen`` ist Micro-DML OHNE
 Eigen-Commit — der aufrufende Panel-Endpunkt bleibt Transaktionsherr
 und committet seine eigene Sache samt Einstellung atomar. ``lesen``
-stiehlt nichts und legt nichts an: unbekannte Schlüssel liefern den
-Default, ohne eine Zeile zu erzeugen. Werte werden VERBATIM gehalten
-(leerer Wert ist legal — z. B. bewusste Leerung).
+ändert nichts: unbekannte Schlüssel liefern den Default, ohne eine
+Zeile zu erzeugen. Werte werden VERBATIM gehalten (leerer Wert ist
+legal — z. B. bewusste Leerung).
 """
 
 import sqlite3
