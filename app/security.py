@@ -29,7 +29,7 @@ def generate_device_token() -> str:
 
 
 def generate_invite_code() -> str:
-    """Neuer zufälliger Einösecode (16 Hexzeichen) für die Weitergabe durch den Admin."""
+    """Neuer zufälliger Einlösecode (16 Hexzeichen) für die Weitergabe durch den Admin."""
     return secrets.token_hex(8)
 
 

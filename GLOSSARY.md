@@ -12,7 +12,7 @@ Fachbegriffe des Projekts. Neue Begriffe sofort ergänzen (Consumer-Regeln: `doc
 | **Tracer Bullet** | Ticket-Typ: vertikal durch alle Schichten gehender Minimal-Schnitt (nach Matt Pocock `to-tickets`). |
 | **Legacy** | Der v0.1-Code, unverändert unter `legacy/` archiviert als Referenz für den Neubau. |
 | **Gerätetoken** | Langlebiges Authentifizierungs-Token pro Gerät, nach einmaliger Code-Einlösung im Benutzerportal hinterlegt (ADR-0003). |
-| **Einösecode (Invite-Code)** | Kurzlebiger Einmalcode, den der Admin nach Freigabe/Voreintrag weitergibt; dessen Einlösung (`/auth/redeem`) erzeugt das Gerätetoken (ADR-0003). |
+| **Einlösecode (Invite-Code; User-Sicht: „Einladungscode")** | Kurzlebiger Einmalcode, den der Admin nach Freigabe/Voreintrag weitergibt; dessen Einlösung (`/auth/redeem`) erzeugt das Gerätetoken (ADR-0003). Terminologie-Ebenen (Schreibkonvention 10.12.): TECHNISCH `invite_code`/Einlösecode (Schema, Docstrings, Specs); BENUTZERSICHT stets „Einladungscode" (i18n, Panel, Portal) — NIEMALS „Freigabecode". |
 | **Flag** | Einzelne Benutzerberechtigung (`download`, `upload`, `rotate`, `mark_private`, `edit_description`, `edit_capture_date`) – kein Rollensystem (ADR-0003). |
 | **Admin-Bypass** | Vereinbarung (TB-3, ADR-0003): `is_admin = 1` impliziert sämtliche Flags **wirksam**, auch wenn die Flag-Spalten der DB auf 0 stehen; Guards und Flags-Serialisierung bilden das identisch ab. |
 | **Filmstreifen** | Horizontale Bildfolge um das aktuelle Bild: links Chronik, rechts Warteschlange gemäß Filter/Sortierung (ADR-0005). |

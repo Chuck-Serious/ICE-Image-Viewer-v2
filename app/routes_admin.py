@@ -78,7 +78,7 @@ def approve_freigaben(payload: EmailIn, request: Request,
 
 def freigabe_kern(conn, email_roh: str,
                   accept_language: str | None = None) -> dict:
-    """Gibt eine E-Mail frei und erzeugt einen weitergebenden Einösecode (ADR-0003).
+    """Gibt eine E-Mail frei und erzeugt einen weitergebenden Einlösecode (ADR-0003).
 
     Existiert eine pending_request, wird sie auf 'approved' gesetzt. Der
     Benutzer wird benötigt, damit der Code direkt an ein Konto gebunden
@@ -940,7 +940,7 @@ class NewUserIn(BaseModel):
 @router.post("/users", status_code=201)
 def lege_benutzer_an(payload: NewUserIn, request: Request,
                      conn=Depends(get_connection)) -> dict:
-    """Trägt einen Benutzer vorab mit Flags ein und erzeugt seinen Einösecode (ADR-0003).
+    """Trägt einen Benutzer vorab mit Flags ein und erzeugt seinen Einlösecode (ADR-0003).
 
     Dies ist der Weg „Admin hinterlegt E-Mails vorab“: Der Account existiert
     ab sofort mit seinen Flags, erst die Einlösung des Codes legt ein Gerät an.
