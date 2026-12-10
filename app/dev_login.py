@@ -106,6 +106,17 @@ def dev_login(
         " VALUES (?, ?, ?, ?, ?)",
         (benutzer["id"], hash_token(token), DEV_AUTOLOGIN_LABEL, moment, moment),
     )
+    # T4-Hook (Spec-Anschluss): der Autologin meldet sich als
+    # 'einloesung' (Gerätesignatur 'dev-autologin') — synchrones
+    # Micro-DML im selben Commit-Kreis wie redeem (EINE Schaltstelle pro
+    # Login-Weg; Dedupe kürzt Doppel-Feuer auf die E-Mail, siehe
+    # Spec T4-Auslegung).
+    from app.melden import EREIGNIS_EINLOESUNG, reise_ein
+
+    reise_ein(conn, EREIGNIS_EINLOESUNG, {
+        "email": email,
+        "geraet": DEV_AUTOLOGIN_LABEL,
+    })
     conn.commit()
 
     response.set_cookie(
