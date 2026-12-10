@@ -19,6 +19,7 @@ Verträge:
   (Deploy ohne Jellyfin ist Normalfall, T7 liefert Panel-Felder nach).
 """
 
+import json
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Final
@@ -125,3 +126,26 @@ def poll_einmal(
     # bleibt das Erstinitial-Lawinenfenster permanent bestehen.
     _schreibe_position(conn, juengstes.isoformat())
     return len([n for _, n in treffer if n])
+
+
+def erzeuge_http_transport(api_key: str) -> Callable[[str], list[dict]]:
+    """Produkttransport: echter HTTP-GET gegen die Jellyfin-REST-API mit
+    X-Emby-Token-Header (Q6); liest das Items-JSON (Version der API
+    trägt Jellyfin) — Fehler schlagen kontrolliert hoch (stille
+    Retry-Spur liegt beim Beat)."""
+    import urllib.error
+    import urllib.request
+
+    def transport(url: str) -> list[dict]:
+        anfrage = urllib.request.Request(url, method="GET")
+        anfrage.add_header("X-Emby-Token", api_key)
+        anfrage.add_header("Accept", "application/json")
+        try:
+            with urllib.request.urlopen(anfrage, timeout=10) as antwort:
+                daten = json.loads(antwort.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+            raise RuntimeError(f"Jellyfin-Abfrage misslang: {exc}") from exc
+        items = daten.get("Items")
+        return items if isinstance(items, list) else []
+
+    return transport

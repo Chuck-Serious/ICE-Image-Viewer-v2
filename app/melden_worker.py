@@ -30,12 +30,18 @@ import logging
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Final
 
 from app.db import open_database
+from app.jellyfin_poll import (
+    JELLYFIN_POLL_SEKUNDEN,
+    erzeuge_http_transport,
+    poll_einmal,
+)
 from app.melden import jetzt_iso, melde_text
 
 MELDEN_LOGGER = logging.getLogger("ice.melden")
@@ -278,13 +284,19 @@ def verschicke_faellige(
 class MeldenWorker:
     """Daemon-Thread über der Outbox (Muster MedienWatcher): startet/
     stoppt sauber im Lifespan-Hook, degradiert graceful — ein Beat-
-    Problem wird je Zustandswechsel EINMAL gewarnt, niemals zum Crash."""
+    Problem wird je Zustandswechsel EINMAL gewarnt, niemals zum Crash.
+    Seit T6 führt derselbe Beat den Jellyfin-ActivityLog-Poll im
+    eigenen 30-s-Takt (JELLYFIN_POLL_SEKUNDEN) — ein Thread, eine
+    Datenbanköffnung je Beat."""
 
     def __init__(
         self,
         db_path: str,
         sender: MeldeSender | None = None,
         takt_sekunden: int = VERSAND_TAKT_SEKUNDEN,
+        *,
+        jellyfin_lies_konfig: Callable[[], tuple[str, str]] | None = None,
+        jellyfin_transport_fabrik: Callable[[str], Callable[[str], list[dict]]] | None = None,
     ) -> None:
         self._db_path = db_path
         self._sender: MeldeSender = sender or signal_rpc_sender
@@ -292,6 +304,33 @@ class MeldenWorker:
         self._stopp = threading.Event()
         self._arbeiter: threading.Thread | None = None
         self._beat_warnung_offen = False
+        #: T6: Konfigleserin (Default: Umgebung JELLYFIN_URL/API_KEY;
+        #: T7 legt die Lesung später auf die Panel-Settings in der DB).
+        self._lies_jellyfin_konfig = (
+            jellyfin_lies_konfig or self._default_jellyfin_konfig)
+        #: T6: Transportfabrik (injektierbar für Tests).
+        self._jellyfin_transport_fabrik = (
+            jellyfin_transport_fabrik or erzeuge_http_transport)
+        #: Monotoner Zeitstempel des letzten Jellyfin-Polls (taktbewacht).
+        self._jellyfin_zuletzt = 0.0
+
+    @staticmethod
+    def _default_jellyfin_konfig() -> tuple[str, str]:
+        return (os.environ.get("JELLYFIN_URL", "").strip(),
+                os.environ.get("JELLYFIN_API_KEY", "").strip())
+
+    def _beat(self, conn) -> None:
+        """Ein Beat: Outbox versenden + Jellyfin-Poll im 30-s-Takt."""
+        verschicke_faellige(conn, self._sender)
+
+        jetzt_uhr = time.monotonic()
+        if jetzt_uhr - self._jellyfin_zuletzt >= JELLYFIN_POLL_SEKUNDEN:
+            self._jellyfin_zuletzt = jetzt_uhr
+            base_url, api_key = self._lies_jellyfin_konfig()
+            if base_url and api_key:
+                transport = self._jellyfin_transport_fabrik(api_key)
+                poll_einmal(conn, base_url, api_key, transport)
+                conn.commit()
 
     def start(self) -> None:
         if self._arbeiter is not None and self._arbeiter.is_alive():
@@ -321,7 +360,7 @@ class MeldenWorker:
             try:
                 conn = open_database(self._db_path)
                 try:
-                    verschicke_faellige(conn, self._sender)
+                    self._beat(conn)
                 finally:
                     conn.close()
                 self._beat_warnung_offen = False
