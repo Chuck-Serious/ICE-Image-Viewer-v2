@@ -520,7 +520,7 @@ def test_admin_panel_rendert_logo_verwaltung_marker(client_factory):
 
     nav_tag = re.search(r'<a [^>]*id="nav-logo"[^>]*>', html)
     assert nav_tag, "Nav-Item 'Logo' fehlt"
-    assert 'href="#slot-logo"' in nav_tag.group(0)
+    assert 'href="#/logo"' in nav_tag.group(0)
     assert "disabled" not in nav_tag.group(0) \
         and "aria-disabled" not in nav_tag.group(0)
 

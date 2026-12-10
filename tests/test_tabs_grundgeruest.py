@@ -105,8 +105,12 @@ def test_meldungen_heisst_konfiguration_und_felder_breit(client):
         'aria-label="Konfigurationsbereich"' in html)
     css_block = html[html.index("<style>"):html.index("</style>")]
     assert "tabellen-wrapper" in css_block
+    # Felder selbst tragen die Breite im HTML (class="feld-breit"),
+    # CSS-Regel kommt in denselben Style-Block:
     for feld_id in ("meldungen-url", "meldungen-api-key"):
-        css_block.index(feld_id)  # breite regelt CSS-Klasse unten
+        feld_stelle = html.index(f'id="{feld_id}"')
+        assert 'class="feld-breit"' in html[feld_stelle:feld_stelle + 200], (
+            f"Feld {feld_id} trägt feld-breit nicht")
     assert ".feld-breit" in css_block
 
 

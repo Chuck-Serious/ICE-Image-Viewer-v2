@@ -321,10 +321,10 @@ def test_panel_rendert_betriebsbereich_marker(client_factory):
         html = client.get("/admin").text
         for marker in MARKER_BETRIEB:
             assert marker in html, f"Betreiberbereich-Marker fehlt: {marker}"
-        # Nav-Item aktiviert (kein disabled mehr):
+        # Nav-Item aktiviert (kein disabled mehr; S6a: Hash-Reiter-Form):
         nav_tag = re.search(r'<a [^>]*id="nav-betrieb"[^>]*>', html)
         assert nav_tag, "Nav-Item 'Betrieb' fehlt"
-        assert 'href="#slot-betrieb"' in nav_tag.group(0)
+        assert 'href="#/betrieb"' in nav_tag.group(0)
         assert "disabled" not in nav_tag.group(0)
         # Render-on-load: Script fragt den Status-Endpoint beim Laden:
         assert '/api/admin/betrieb/status' in html

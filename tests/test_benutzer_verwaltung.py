@@ -559,10 +559,10 @@ def test_panel_html_benutzerbereich_struktur(client):
     als_angemeldet(client, EMAIL_ADMIN, is_admin=True, token="tok-admin")
     html = client.get("/admin").text
 
-    # Nav-Item 'Benutzer' aktiviert:
+    # Nav-Item 'Benutzer' aktiviert (S6a: echte Reiter, Hash-Form):
     nav_start = html.index('id="nav-benutzer"')
     nav = html[nav_start - 240 : nav_start + 80]
-    assert 'href="#slot-benutzer"' in nav and 'class="aktiv"' in nav
+    assert 'href="#/benutzer"' in nav and 'class="reiter aktiv"' in nav
     fragment = html[nav_start - 240 : nav_start + 80]
     assert 'aria-disabled' not in fragment
 

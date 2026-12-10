@@ -171,20 +171,22 @@ def test_worker_naht_liest_db_und_ignoriert_env(tmp_path, monkeypatch):
 
 
 def test_template_traegt_nav_section_felder_und_fallbacks():
-    """admin.html: vierter Nav-Slot nach Betrieb, Section mit den drei
-    Feldern + Speichern + Rueckmeldung, deutsches FALLBACK-Objekt für
+    """admin.html: Konfigurations-Panel (S6a-Umbenennung aus „Meldungen",
+    Endpoint /admin/meldungen bleibt wortgleich) mit den drei Feldern +
+    Speichern + Rueckmeldung, deutsches FALLBACK-Objekt für
     admin.meldungen.* (Muster admin.users.loeschen)."""
     html = (REPO / "app" / "templates" / "admin.html").read_text(
         encoding="utf-8")
-    for marke in ('href="#slot-meldungen"', 'id="nav-meldungen"',
-                  'id="slot-meldungen"', 'id="meldungen-url"',
-                  'id="meldungen-api-key"', 'id="meldungen-tage"',
-                  'id="meldungen-speichern"', 'id="meldungen-rueckmeldung"',
+    for marke in ('href="#/konfiguration"', 'id="nav-konfiguration"',
+                  'data-reiter="konfiguration"', 'id="slot-meldungen"',
+                  'id="meldungen-url"', 'id="meldungen-api-key"',
+                  'id="meldungen-tage"', 'id="meldungen-speichern"',
+                  'id="meldungen-rueckmeldung"',
                   "admin.meldungen.url_label", "admin.meldungen.speichern",
                   '"admin.meldungen.erfolg"', '"admin.meldungen.fehler"'):
         assert marke in html, f"Template-Marke fehlt: {marke}"
-    # Der Nav-Eintrag steht NACH Betrieb (vierter Slot, Spec-Default).
-    assert html.index("nav-betrieb") < html.index("nav-meldungen") \
+    # Der Reiter steht NACH Betrieb (S6a-Reihenfolge bindend):
+    assert html.index("nav-betrieb") < html.index("nav-konfiguration") \
         < html.index("nav-logo")
 
 

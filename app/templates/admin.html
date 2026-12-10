@@ -40,6 +40,16 @@
   /* TB-19b/19e/19g werden die Items aktivieren (disabled-Platzhalter). */
   nav.admin-nav a { color: var(--still); text-decoration: none; padding: .25rem .5rem; border: 1px solid transparent; border-radius: 4px; cursor: not-allowed; }
   nav.admin-nav a.aktiv { color: inherit; cursor: pointer; border-color: var(--linie); }
+  /* Spec-6c/T7 S6a: Reiter statt Anker — Mobil-Basis (Maßstab
+     Smartphone-Portrait): Leiste bricht um, Touchtargets ≥ 40px
+     (2.5rem), große Tabellen horizontal scrollbar statt gequetscht. */
+  nav.admin-nav { display: flex; flex-wrap: wrap; gap: .25rem; }
+  nav.admin-nav a.reiter {
+    display: inline-flex; align-items: center;
+    min-height: 2.5rem; padding: .25rem .75rem;
+  }
+  .tabellen-wrapper { overflow-x: auto; }
+  .feld-breit { width: min(100%, 34rem); }
   section.slot { background: var(--karte); border: 1px dashed var(--kartenlinie); border-radius: 6px; min-height: 3rem; margin-bottom: 1rem; padding: .75rem; }
   .still { color: var(--still); font-size: .85rem; }
   /* TB-19e Betriebsbereich (minimaler Inline-Skin wie TB-19a): */
@@ -76,16 +86,21 @@
 </header>
 
 <nav class="admin-nav" aria-label="Verwaltungsbereiche">
-  <!-- TB-19b aktiviert das Benutzer-Item (Anker #slot-benutzer), TB-19e
-       das Betrieb-Item (Anker #slot-betrieb) — beide Bereiche sind da. -->
-  <!-- TODO(i18n): keys admin.nav.benutzer / admin.nav.betrieb / admin.nav.logo -->
-  <a href="#slot-benutzer" id="nav-benutzer" class="aktiv">Benutzer</a>
-  <a href="#slot-betrieb" id="nav-betrieb" class="aktiv">Betrieb</a>
-  <!-- TODO(i18n): key admin.meldungen.nav -->
-  <a href="#slot-meldungen" id="nav-meldungen" class="aktiv">Meldungen</a>
-  <a href="#slot-logo" id="nav-logo" class="aktiv">Logo</a>
-  <a href="/" class="aktiv" id="nav-zurueck">Zurück zum Betrachter</a>
-  <a href="#" id="nav-abmelden" class="aktiv">Abmelden</a>
+  <!-- Spec-6c/T7 S6a: ECHTE Reiter (kein Scroll-Anker mehr) — GENAU
+       EIN Panel je Reiter sichtbar, Hash je Reiter (#/benutzer usw.)
+       macht Reload deep-linkable; JS unten (wechseleReiter). -->
+  <a href="#/benutzer" id="nav-benutzer" class="reiter aktiv" role="tab"
+     aria-selected="true" data-reiter="benutzer">Benutzer</a>
+  <a href="#/betrieb" id="nav-betrieb" class="reiter" role="tab"
+     aria-selected="false" data-reiter="betrieb">Betrieb</a>
+  <a href="#/konfiguration" id="nav-konfiguration" class="reiter" role="tab"
+     aria-selected="false" data-reiter="konfiguration">Konfiguration</a>
+  <a href="#/logo" id="nav-logo" class="reiter" role="tab"
+     aria-selected="false" data-reiter="logo">Logo</a>
+  <a href="#/journal" id="nav-journal" class="reiter" role="tab"
+     aria-selected="false" data-reiter="journal">Journal</a>
+  <a href="/" class="reiter" id="nav-zurueck">Zurück zum Betrachter</a>
+  <a href="#" id="nav-abmelden" class="reiter">Abmelden</a>
 </nav>
 
 <main id="admin-inhalt">
@@ -96,7 +111,9 @@
        Freigabe / Sperren / Entsperren. Bedienung per Inline-Skript unten
        (Sammlung DEUTSCH hardcoded wie viewer.js TEXTE; TB-23a zieht die
        Keys später in die Sprachdateien). -->
-  <section id="slot-benutzer" class="slot" aria-label="Benutzerverwaltung">
+  <section id="slot-benutzer" class="slot" data-reiter="benutzer"
+           role="tabpanel" aria-label="Benutzerverwaltung">
+    <div class="tabellen-wrapper">
     <section id="benutzer-pending-block" aria-labelledby="benutzer-pending-titel">
       <h2 id="benutzer-pending-titel">Offene Anmeldungen</h2>
       <p class="still">Wartende Anfragen werden zuerst bedient; nach der Freigabe erhält die Person einen Einladungscode.</p>
@@ -113,6 +130,7 @@
       </thead>
       <tbody id="benutzer-tabellenkoerper"></tbody>
     </table>
+    </div><!-- /tabellen-wrapper -->
     <p id="benutzer-rueckmeldung" class="still" role="status"></p>
   </section>
 
@@ -122,7 +140,8 @@
        Render-on-load via fetch /api/admin/betrieb/status; der Rescan-
        Button feuert das EXISTIERENDE POST /api/admin/rescan (kein
        zweiter Mutationspfad, ADR-0012). -->
-  <section id="slot-betrieb" class="slot" aria-label="Betriebsbereich">
+  <section id="slot-betrieb" class="slot" data-reiter="betrieb"
+           role="tabpanel" aria-label="Betriebsbereich" hidden>
     <!-- TODO(i18n): key admin.betrieb.titel -->
     <h2>Betrieb</h2>
     <!-- POLISH 0.8: Versionszeile (Wert aus zentraler APP_VERSION,
@@ -234,19 +253,24 @@
        Kommunikation über GET/POST /admin/meldungen (Panel-Session-Gate,
        404-Konvention). Eigene Element-IDs mit Präfix meldungen-,
        Bedienung per eigenem Script-Block unten (ein Block je Bereich). -->
-  <section id="slot-meldungen" class="slot" aria-label="Meldungen">
-    <!-- TODO(i18n): key admin.meldungen.titel -->
-    <h2>Meldungen</h2>
+  <section id="slot-meldungen" class="slot" data-reiter="konfiguration"
+           role="tabpanel" aria-label="Konfigurationsbereich" hidden>
+    <!-- TODO(i18n): key admin.meldungen.titel — F5: heisst ab S6a
+         „Konfiguration" (Reiter gleicher Name); der ENDPOINT
+         /admin/meldungen bleibt wortgleich (stabile API). -->
+    <h2>Konfiguration</h2>
     <p>
       <!-- TODO(i18n): key admin.meldungen.url_label -->
       <label for="meldungen-url">Jellyfin-URL</label>
-      <input id="meldungen-url" type="text" autocomplete="off"
+      <input id="meldungen-url" type="text" class="feld-breit"
+             autocomplete="off"
              spellcheck="false" placeholder="http://localhost:8096">
     </p>
     <p>
       <!-- TODO(i18n): key admin.meldungen.key_label -->
       <label for="meldungen-api-key">Jellyfin-API-Schlüssel</label>
-      <input id="meldungen-api-key" type="text" autocomplete="off"
+      <input id="meldungen-api-key" type="text" class="feld-breit"
+             autocomplete="off"
              spellcheck="false">
     </p>
     <p>
@@ -269,7 +293,8 @@
        der inotify-Watcher selbst in die App-Logik (ADR-0012) — hier
        NIEMALS ein Rescan anstoßen; die Liste refreshed simpel per
        Re-Fetch. Eigene Element-IDs mit Präfix logo-, eigenes IIFE. -->
-  <section id="slot-logo" class="slot" aria-label="Logo-Verwaltung">
+  <section id="slot-logo" class="slot" data-reiter="logo"
+           role="tabpanel" aria-label="Logo-Verwaltung" hidden>
     <!-- TODO(i18n): key admin.logo.titel -->
     <h2>Logo</h2>
     <!-- TODO(i18n): key admin.logo.erklaerung -->
@@ -287,12 +312,22 @@
     </p>
     <p id="logo-rueckmeldung" class="still" role="status"></p>
     <!-- TODO(i18n): keys admin.logo.spalte.* -->
+    <div class="tabellen-wrapper">
     <table id="logo-tabelle">
       <thead>
         <tr><th>Name</th><th>Größe</th><th>Datum</th><th>Aktionen</th></tr>
       </thead>
       <tbody id="logo-tabellenkoerper"></tbody>
     </table>
+    </div>
+  </section>
+
+  <!-- Spec-6c/T7 S6a: Journal-Platzhalter (Reiter 5, bindend) — S6b
+       liefert das Backend (Tabelle + GET /admin/journal), S6c die
+       zeilenweise Ansicht; hier nur stabile Hook-IDs, bewusst LEER
+       (kein Gerüst-Text), damit S6c ohne Bestandsmigrationslast baut. -->
+  <section id="slot-journal" class="slot" data-reiter="journal"
+           role="tabpanel" aria-label="Journal" hidden>
   </section>
 </main>
 
@@ -1488,6 +1523,42 @@
     if (dunkel) document.body.dataset.theme = "dunkel";
   })();
 </script>
+<script>
+/* ════════ Reiter-Routing (Spec-6c/T7 S6a) ════════
+   Echte Reiter statt Scroll-Anker: GENAU EIN Panel je Reiter sichtbar
+   (hidden-Attribut), URL-Hash #/<reiter> macht Reload deep-linkable;
+   unbekannter/fehlender Hash fällt auf BENUTZER zurück. Innerhalb
+   eines Reiters scrollt die Seite normal — das Routing fasst
+   NICHTS an. */
+(function () {
+  "use strict";
+
+  const REITER = ["benutzer", "betrieb", "konfiguration", "logo", "journal"];
+
+  function panelsJeReiter() {
+    return document.querySelectorAll("[data-reiter]");
+  }
+
+  function wechseleReiter(hash) {
+    /* '#/logo' → 'logo'; alles ohne bekannte Reiter → Benutzer. */
+    const kandidat = (hash || "").replace(/^#\//, "");
+    const ziel = REITER.includes(kandidat) ? kandidat : "benutzer";
+
+    for (const panel of panelsJeReiter()) {
+      panel.hidden = panel.dataset.reiter !== ziel;
+    }
+    for (const link of document.querySelectorAll("a.reiter[data-reiter]")) {
+      const aktiv = link.dataset.reiter === ziel;
+      link.classList.toggle("aktiv", aktiv);
+      link.setAttribute("aria-selected", aktiv ? "true" : "false");
+    }
+  }
+
+  window.addEventListener("hashchange", () => wechseleReiter(location.hash));
+  wechseleReiter(location.hash);
+})();
+</script>
+
 <script>
   /* Direkter Log-out im Panel (User-Befund 09.12., Finding 1): gerade wenn
      der Medien-Pfad tot ist, muss die Verwaltung verlassen werden können,
