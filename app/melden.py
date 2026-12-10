@@ -81,32 +81,46 @@ def _empfaenger_ids(conn, ereignis: str, parameter: dict) -> list[int]:
     return ids
 
 
+def _anlass_schluessel(ereignis: str, parameter: dict) -> str:
+    """Dedupe-Identität eines Anlasses (T4-Auslegung, Spec): das
+    EREIGNIS plus der Parameter-KERN — `geraet` ist METRIK (nicht jeder
+    Geräteintritt binnen 60 s ist ein neuer Anlass; der Cross-Hook
+    redeem→autologin soll stumm bleiben), `code`/`email` u. a. zählen
+    voll (anderer Code = andere Freigabe)."""
+    kern = {k: v for k, v in parameter.items() if k != "geraet"}
+    return ereignis + "\x1f" + _kanonisieren(kern)
+
+
 def reise_ein(conn, ereignis: str, parameter: dict) -> int | None:
     """Reiht eine Meldung in die Outbox ein (Micro-DML, kein Commit).
 
-    Contract (Spec 10.12. III): innerhalb des Dedupe-Fensters
-    (EREIGNIS + kanonisierter Parameterinhalt) gibt ein zweiter Aufruf
-    None zurück und schreibt NICHTS; sonst trägt die neue Zeile
+    Contract (Spec 10.12. III + T4-Auslegung): innerhalb des Dedupe-
+    Fensters (EREIGNIS + Parameter-KERN ohne geraet) gibt ein zweiter
+    Aufruf None zurück und schreibt NICHTS; sonst trägt die neue Zeile
     zustand='wartend', versuche=0 und den ermittelten Empfänger-JSON-
-    Array, und die Outbox-Id kehrt zurück. Der Aufrufer besitzt die
-    Transaktion (KEIN commit hier — der Endpunkt committet seine
-    Sacheinstellung samt Meldung atomar).
+    Array, und die Outbox-Id kehrt zurück. Das VOLLSTÄNDIGE Parameter-
+    dict (inkl. geraet) wandert in die Zeile — der Worker rendert daraus.
+    Der Aufrufer besitzt die Transaktion (KEIN commit hier — der
+    Endpunkt committet seine Sacheinstellung samt Meldung atomar).
     """
     parameter_normalisiert = dict(parameter)
     if "email" in parameter_normalisiert:
         parameter_normalisiert["email"] = _normalisiere_email(
             parameter_normalisiert["email"])
     parameter_json = _kanonisieren(parameter_normalisiert)
+    anlass = _anlass_schluessel(ereignis, parameter_normalisiert)
 
     grenze = (datetime.now(timezone.utc)
               - timedelta(seconds=DEDUPE_FENSTER_SEKUNDEN)).isoformat()
-    treffer = conn.execute(
-        "SELECT id FROM melden_outbox"
-        " WHERE ereignis = ? AND parameter = ? AND erstellt_at >= ?",
-        (ereignis, parameter_json, grenze),
-    ).fetchone()
-    if treffer:
-        return None
+    for zeile in conn.execute(
+            "SELECT ereignis, parameter FROM melden_outbox"
+            " WHERE erstellt_at >= ?",
+            (grenze,),
+    ):
+        # positionsweise: Testverbindungen liefern Tupel, keine Row-objekte
+        if _anlass_schluessel(zeile[0],
+                              json.loads(zeile[1])) == anlass:
+            return None
 
     empfaenger = _empfaenger_ids(conn, ereignis, parameter_normalisiert)
     cursor = conn.execute(
