@@ -212,7 +212,9 @@ def test_benutzerliste_zeigt_alle_nutzer_mit_status(client):
         "Liste muss ALLE Nutzer tragen (auch die Admins selbst)")
 
     normal = emails[EMAIL_NORMAL]
-    assert set(normal) == {"id", "email", "flags", "is_admin", "gesperrt", "pending"}
+    assert set(normal) == {
+        "id", "email", "flags", "is_admin", "gesperrt", "pending",
+        "signal_nummer"}
     assert isinstance(normal["gesperrt"], bool)
     assert normal["gesperrt"] is False
     assert normal["is_admin"] is False
