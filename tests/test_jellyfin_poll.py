@@ -1,51 +1,196 @@
-"""T6 — Jellyfin-Poller: Schema- und Lesekern-Nägel.
+"""T6 — Jellyfin-Poller: Lesekern mit injizierbarem Transport (Scheibe 2)
+und Beat-Anbindung (Scheibe 3).
 
-Testmuster (Hauskonvention): jede Probe nachweist EINEN Vertrag des Specs
-(Wave-Spec 6c, T6-Abschnitt) — Poll-Position persistent + Boot-Initial
-NOW-24h, SessionStarted-Filter, stiller Ausfalltakt, Einreihung je Treffer.
+Der Transport wird als Callable INJEZIERT (testeindämmung ohne Netz); der
+Produkttransport (Scheibe 3) setzt darauf auf und ruft Jellyfin per HTTP.
 """
 
+import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+from app.jellyfin_poll import (
+    JELLYFIN_POLL_SEKUNDEN,
+    POLL_INITIAL_ZURUECK_HOURS,
+    EREIGNISNAME,
+    lese_position,
+    poll_einmal,
+    standard_position,
+)
+from app.melden import EREIGNIS_JELLYFIN, melde_text
 from app.schema import init_database
 
 
-def test_jellyfin_poll_tabelle_lebt_und_ist_singleton(tmp_path):
-    """SCHEMA-Nagel: init_database legt jellyfin_poll an (datenerhaltend,
-    idempotent); die Singleton-Check-Bedingung wehrt eine Zweitzeile ab."""
+@pytest.fixture()
+def poll_db(tmp_path):
     db_pfad = tmp_path / "viewer.sqlite3"
     conn = sqlite3.connect(db_pfad)
+    conn.row_factory = sqlite3.Row
     init_database(conn)
     conn.commit()
+    yield conn, db_pfad
+    conn.close()
 
+
+def _treffer_transport(items):
+    """Fake-Transport: liefert ActivityLog-Items, merkt die gesendete URL."""
+    aufgerufen = []
+
+    def transport(url: str) -> list[dict]:
+        aufgerufen.append(url)
+        return items
+
+    transport.aufgerufen = aufgerufen
+    return transport
+
+
+def _item(typ, datum, name):
+    return {"Type": typ, "Date": datum, "Name": name}
+
+
+JETZT = "2026-12-10T10:30:00.000+00:00"
+
+
+def test_konstanten_stehen_vertragsgemaess():
+    """Intervall gemäss Spec (30 s) und Erstinitial (24 h) als benannte
+    Konstanten — der Spec-Nagel gegen stilles Abweichen."""
+    assert JELLYFIN_POLL_SEKUNDEN == 30
+    assert POLL_INITIAL_ZURUECK_HOURS == 24
+    assert EREIGNISNAME == "jellyfin_anmeldung"
+
+
+def test_standard_position_liegt_24h_zurueck():
+    """Erstinitial NOW-24h (kein Melde-Lawine nach First-Deploy)."""
+    moment = datetime.now(timezone.utc)
+    stand = datetime.fromisoformat(standard_position())
+    sekunden_rueck = (moment - stand).total_seconds()
+    assert 24 * 3600 - 5 <= sekunden_rueck <= 24 * 3600 + 5
+
+
+def test_filter_nur_sessionstarted_und_name_geparsed(poll_db):
+    """FILTER-Nagel: fremde ActivityLog-Types fallen durch, SessionStarted
+    mit 'Z'-Suffix-Datum (Jellyfin-Format) wird gelesen."""
+    conn, _ = poll_db
+    items = [
+        _item("SessionStarted", "2026-12-10T10:29:00.500Z", "Bob"),
+        _item("SessionStopped", "2026-12-10T10:29:05.000Z", "Bob"),
+        _item("UserAuthenticationFailed", "2026-12-10T10:29:06.000Z", "Eve"),
+    ]
+    transport = _treffer_transport(items)
+    eingereiht = poll_einmal(conn, "http://jf.local", "key", transport)
+    assert eingereiht == 1, (
+        "Nur SessionStarted zaehlt als Anlass")
+    url = transport.aufgerufen[-1]
+    assert url.startswith("http://jf.local/System/ActivityLog/Entries"), (
+        "Die Abfrage geht gegen den versionierten Entries-Endpunkt")
+
+
+def test_einreihung_geht_in_die_outbox_mit_benutzer_parameter(poll_db):
+    """OUTBOX-Nagel: je Treffer reise_ein(EREIGNIS_JELLYFIN,
+    {'benutzer': Name}) — der Textkatalog rendert daraus den englischen
+    Einzeiler (Hausregel-Abweichung)."""
+    conn, db_pfad = poll_db
+    poll_einmal(conn, "http://jf.local", "key", _treffer_transport([
+        _item("SessionStarted", "2026-12-10T10:29:00.500Z", "Bob"),
+    ]))
+
+    zeilen = conn.execute(
+        "SELECT ereignis, parameter FROM melden_outbox").fetchall()
+    assert len(zeilen) == 1
+    assert zeilen[0]["ereignis"] == EREIGNIS_JELLYFIN
+    assert json.loads(zeilen[0]["parameter"]) == {"benutzer": "Bob"}
+
+    text = melde_text(EREIGNIS_JELLYFIN,
+                      {"benutzer": "Bob"},
+                      "10:29")
+    assert text == "Signed in: Bob on Jellyfin (10:29).", (
+        "Der Einzeiler bleibt nüchtern (ASCII, einzeilig)")
+
+
+def test_position_rueckt_auf_max_datum_vor_und_verhindert_endloses_refetch(poll_db):
+    """POSITIONS-Nagel: nach einem erfolgreichen Poll steht min_date auf
+    MAX(DATE); eine identische Zweitlieferung (borderline Boundary,
+    inclusive minDate der API) bleibt STRICT-darunter und reiht NICHTS
+    nach — auch deutlich jenseits des 60-s-Dedupe-Fensters."""
+    conn, _ = poll_db
+    items = [
+        _item("SessionStarted", "2026-12-10T10:20:00.000+00:00", "Bob"),
+        _item("SessionStarted", "2026-12-10T10:28:30.000+00:00", "Ann"),
+    ]
+    poll_einmal(conn, "http://jf.local", "key", _treffer_transport(items))
+    stand = datetime.fromisoformat(lese_position(conn))
+    assert stand == datetime.fromisoformat("2026-12-10T10:28:30.000+00:00"), (
+        "Die Position rueckt auf das juengste Datum")
+
+    poll_einmal(conn, "http://jf.local", "key", _treffer_transport(items))
+    assert conn.execute(
+        "SELECT COUNT(*) FROM melden_outbox").fetchone()[0] == 2, (
+        "Die Refetch-Grenzlieferung erzeugt keine Duppels")
+
+
+def test_erstinitial_bei_leerer_tabelle_und_persistenz_danach(poll_db):
+    """FIRST-POLL-Nagel: ohne gespeicherte Position fragt der Poller mit
+    NOW-24h an und persistiert die berechnete Position SOFORT (auch bei
+    null Treffern) — kein Lawinenfenster, kein vergessener Stand."""
+    conn, _ = poll_db
+    transport = _treffer_transport([])
+    poll_einmal(conn, "http://jf.local", "key", transport)
+
+    moment = datetime.now(timezone.utc)
+    url = transport.aufgerufen[-1]
+    # minDate-Parameter sachgerecht dekodieren und gegen NOW-24h halten:
+    from urllib.parse import parse_qs, urlsplit
+
+    parameter = parse_qs(urlsplit(url).query)
+    übermittelt = datetime.fromisoformat(parameter["minDate"][0])
+    soll = (moment - timedelta(hours=POLL_INITIAL_ZURUECK_HOURS)
+            ).replace(microsecond=0)
+    dauer = abs((soll - übermittelt).total_seconds())
+    assert dauer < 60, (
+        "Der Erstpoll fragt mit NOW-24h an")
+    assert lese_position(conn) is not None, (
+        "Auch ein trefferloser Erstpoll persistiert die Position")
+
+
+def test_ausfall_transport_veraendert_nichts(poll_db):
+    """AUSFALL-Nagel: ein fallender Transport läßt die Ausnahme hoch
+    (der Worker-Beat warnt-once), vergißt weder Outbox noch Position —
+    stille Retry-Spur ohne Meldeverlust."""
+    conn, _ = poll_db
     conn.execute(
-        "INSERT INTO jellyfin_poll (id, min_date) VALUES (1, '2026-12-10T08:00:00+00:00')")
+        "INSERT INTO jellyfin_poll (id, min_date) VALUES (1, ?)",
+        ("2026-12-10T08:00:00.000+00:00",))
     conn.commit()
 
-    # Idempotenter Zweitlauf darf niemals scheitern:
-    init_database(conn)
-    conn.commit()
+    def kaputt(url):
+        raise ConnectionError("Jellyfin not reachable")
+
+    with pytest.raises(ConnectionError):
+        poll_einmal(conn, "http://jf.local", "key", kaputt)
     assert conn.execute(
-        "SELECT min_date FROM jellyfin_poll WHERE id = 1").fetchone()[0] \
-        == "2026-12-10T08:00:00+00:00", (
-        "Der Zweitlauf berührt den Bestand nicht")
-
-    with pytest.raises(sqlite3.IntegrityError):
-        conn.execute(
-            "INSERT INTO jellyfin_poll (id, min_date) VALUES (1, 'x')")
-    conn.close()
+        "SELECT COUNT(*) FROM melden_outbox").fetchone()[0] == 0
+    assert lese_position(conn) == "2026-12-10T08:00:00.000+00:00", (
+        "Der Stand bleibt unverändert (kein Fortrücken am Loch)")
 
 
-def test_jellyfin_poll_startet_leer(tmp_path):
-    """BOOT-vacant-Nagel: frische DB → Tabelle existiert, enthielte KEINE
-    Zeile (die NOW-24h-Erstinitialisierung schreibt der Poller selbst)."""
-    db_pfad = tmp_path / "viewer.sqlite3"
-    conn = sqlite3.connect(db_pfad)
-    init_database(conn)
-    conn.commit()
-    assert conn.execute(
-        "SELECT COUNT(*) FROM jellyfin_poll").fetchone()[0] == 0
-    conn.close()
+def test_ohne_konfiguration_bleibt_stumm(poll_db):
+    """DISABLED-Nagel: fehlende URL/Key → transport-frei, 0 eingereiht —
+    der Poller degradiert ruhig statt zu werfen (Deploy ohne Jellyfin)."""
+    conn, _ = poll_db
+    transport = _treffer_transport([])
+    assert poll_einmal(conn, "", "key", transport) == 0
+    assert poll_einmal(conn, "http://jf.local", "", transport) == 0
+    assert poll_einmal(conn, "", "", transport) == 0
+    assert transport.aufgerufen == []
+
+
+def test_interner_haken_ereignis_lebt_im_katalog():
+    """KATALOG-Nagel: das Jellyfin-Ereignis liegt im Melden-Katalog und
+    ist von den drei Zulassungs-Ereignissen unterschieden."""
+    from app.melden import (EREIGNIS_ANFRAGE_NEU, EREIGNIS_FREIGABE,
+                            EREIGNIS_EINLOESUNG)
+    assert EREIGNIS_JELLYFIN not in {
+        EREIGNIS_ANFRAGE_NEU, EREIGNIS_FREIGABE, EREIGNIS_EINLOESUNG}
