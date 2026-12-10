@@ -7,6 +7,7 @@ ohne globale Mutation.
 """
 
 import hashlib
+import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -399,3 +400,53 @@ def test_erfolgserkundung_und_antrag_haben_breite_riegel(portal):
     assert zeilen == 0, (
         "Im Riegel-Fall duldet die Stillannahme keinen INSERT "
         "(sonst waere Spam trotz Limite durchgelassen)")
+
+
+def _outbox_zeilen(db_pfad, ereignis=None):
+    """Outbox-Inhalt kompakt lesen ((ereignis, empfaenger_json, parameter_dict))."""
+    conn = sqlite3.connect(db_pfad)
+    try:
+        if ereignis is None:
+            zeilen = conn.execute(
+                "SELECT ereignis, empfaenger, parameter FROM melden_outbox"
+            ).fetchall()
+        else:
+            zeilen = conn.execute(
+                "SELECT ereignis, empfaenger, parameter FROM melden_outbox"
+                " WHERE ereignis = ?", (ereignis,)
+            ).fetchall()
+        return [
+            (ereignis_, json.loads(empfaenger), json.loads(parameter))
+            for ereignis_, empfaenger, parameter in zeilen
+        ]
+    finally:
+        conn.close()
+
+
+def test_redeem_erfolg_reiht_genau_eine_einloesung_ein(portal):
+    """T4-POSITIV-Nagel (Spec-Anschluss): nach dem Token-INSERT reiht
+    /auth/redeem genau EINE 'einloesung'-Meldung ein — Parameter: E-Mail
+    normalisiert, Geraetelabel aus dem Body."""
+    seed_einladung(portal.db_pfad, "eing-hook1", email="Hook@example.org")
+    portal.client.post(
+        "/auth/redeem", json={"code": "eing-hook1", "label": "iPad Küche"})
+
+    zeilen = _outbox_zeilen(portal.db_pfad, "einloesung")
+    assert len(zeilen) == 1, (
+        "Ein gelungener Einloesefeuert exakt eine Meldung")
+    parameter = zeilen[0][2]
+    assert parameter["email"] == "hook@example.org", (
+        "Die E-Mail geht normalisiert in die Meldung")
+    assert parameter["geraet"] == "iPad Küche", (
+        "Das Geraetelabel stammt aus dem Einloese-Body")
+
+
+def test_redeem_misserfolg_reiht_nichts_ein(portal):
+    """T4-NEGATIV-Nagel: ein scheiterndes Einloesen (unbekannter Code)
+    erzeugt KEINE Meldung — Einreihung haengt am Erfolgszyclus."""
+    seed_einladung(portal.db_pfad, "eing-hook2", email="lisa@example.org")
+    portal.client.post(
+        "/auth/redeem", json={"code": "voellig-falsch", "label": "Testgeraet"})
+
+    assert _outbox_zeilen(portal.db_pfad) == [], (
+        "Ein Misserfolg darf die Outbox nicht beruehren")
