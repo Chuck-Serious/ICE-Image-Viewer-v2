@@ -33,6 +33,8 @@ DEDUPE_FENSTER_SEKUNDEN: Final[int] = 60
 EREIGNIS_ANFRAGE_NEU: Final[str] = "anfrage_neu"
 EREIGNIS_FREIGABE: Final[str] = "freigabe"
 EREIGNIS_EINLOESUNG: Final[str] = "einloesung"
+#: Spec-6c/T6: Jellyfin-ActivityLog-SessionStarted (Poll, kein Hook).
+EREIGNIS_JELLYFIN: Final[str] = "jellyfin_anmeldung"
 
 
 def jetzt_iso() -> str:
@@ -143,6 +145,7 @@ _MELDE_TEXTE: Final[dict[str, str]] = {
     EREIGNIS_ANFRAGE_NEU: "New access request: {email} ({uhrzeit}).",
     EREIGNIS_FREIGABE: "Access granted: {email}. Invitation code: {code}",
     EREIGNIS_EINLOESUNG: "Signed in: {email} via {geraet} ({uhrzeit}).",
+    EREIGNIS_JELLYFIN: "Signed in: {benutzer} on Jellyfin ({uhrzeit}).",
 }
 
 
